@@ -80,6 +80,19 @@
   {
     "bindings": [
       {
+        "provider": "alibaba",
+        "provider_model_id": "decision-model",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/decision-model",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "alibaba/happyhorse-1.0",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -128,6 +141,19 @@
     "canonical_id": "alibaba/happywan-prime",
     "observed_at": "2026-12-08T07:30:48.328526778Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen-audio-3.0-asr-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen-audio-3.0-asr-flash",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "aliases": [
@@ -323,6 +349,12 @@
         "provider_model_id": "qwen/qwen-image-3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen-image-3.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen-image-3.0",
@@ -343,10 +375,29 @@
         "provider_model_id": "qwen/qwen-image-3-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen-image-3.0-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen-image-3.0-pro",
     "observed_at": "2026-12-26T22:31:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen-mt-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen-mt-plus",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -423,6 +474,12 @@
         "provider_model_id": "qwen/qwen-2.5-7b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "qwen/qwen-2.5-7b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen2.5-7b-instruct",
@@ -543,6 +600,12 @@
         "provider_model_id": "qwen/qwen3-30b-a3b-instruct-2507",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "ambient",
+        "provider_model_id": "qwen/qwen3-30b-a3b-instruct-2507",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-30b-a3b-instruct-2507",
@@ -723,6 +786,18 @@
         "provider_model_id": "qwen/qwen3-embedding-8b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "qwen3-embedding-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "qwen3-embedding-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-embedding-8b",
@@ -843,6 +918,18 @@
         "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-vl-30b-a3b-instruct",
@@ -890,6 +977,19 @@
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3-vl-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3-vl-plus",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "qwen/qwen3.5-122b-a10b",
@@ -903,6 +1003,12 @@
         "provider_model_id": "qwen/qwen3.5-122b-a10b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3.5-122b-a10b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-122b-a10b",
@@ -963,6 +1069,12 @@
         "provider_model_id": "qwen/qwen3.5-35b-a3b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3.5-35b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-35b-a3b",
@@ -983,6 +1095,18 @@
         "provider_model_id": "qwen/qwen3.5-397b-a17b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3.5-397b-a17b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "qwen/qwen3.5-397b-a17b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-397b-a17b",
@@ -1010,6 +1134,19 @@
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen3.5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3.5-flash",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "qwen/qwen3.5-flash-02-23",
@@ -1028,6 +1165,45 @@
     "canonical_id": "alibaba/qwen3.5-flash-02-23",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen3.5-omni-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3.5-omni-flash",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen3.5-omni-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3.5-omni-plus",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "qwen3.5-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3.5-plus",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "aliases": [
@@ -1123,6 +1299,18 @@
         "provider_model_id": "qwen/qwen3.6-35b-a3b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen3.6-35b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "qwen/qwen3.6-35b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.6-35b-a3b",
@@ -1344,6 +1532,19 @@
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen3.7-text-embedding",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/qwen3.7-text-embedding",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "qwen/qwen3.8-2.4t-a95b",
@@ -1381,6 +1582,12 @@
         "provider_model_id": "Qwen/Qwen3.8-2.4T-A95B",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "Qwen/Qwen3.8-2.4T-A95B",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
@@ -1519,6 +1726,12 @@
         "provider_model_id": "Qwen/Qwen3.8-Flash",
         "source_url": "https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "Qwen/Qwen3.8-Flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.8-flash",
@@ -1595,6 +1808,18 @@
         "provider_model_id": "qwen/qwen3.8-max-0902",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen3.8-max-0902",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "Qwen/Qwen3.8-Max-0902",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.8-max-0902",
@@ -1647,6 +1872,12 @@
         "provider_model_id": "qwen/qwen3.8-omni-flash",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "qwen3.8-omni-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.8-omni-flash",
@@ -1707,10 +1938,60 @@
         "provider_model_id": "qwen/qwen4-max",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-16T03:29:37.622809704Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "qwen4-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "Qwen/Qwen4-Max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "qwen/qwen4-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "qwen4-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "alibaba/qwen4-max",
     "observed_at": "2026-12-26T20:39:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "text-embedding-v3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/text-embedding-v3",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "text-embedding-v4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/text-embedding-v4",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -1791,6 +2072,19 @@
     ],
     "canonical_id": "alibaba/wan3.0-video-prime",
     "observed_at": "2026-12-26T22:31:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "alibaba",
+        "provider_model_id": "z-image-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "alibaba/z-image-turbo",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -2081,6 +2375,12 @@
         "provider_model_id": "anthropic/claude-fable-5.2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-fable-5-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-fable-5-2",
@@ -2272,6 +2572,12 @@
         "provider_model_id": "anthropic/claude-opus-4.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-opus-4-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-opus-4-5",
@@ -2292,6 +2598,12 @@
         "provider_model_id": "anthropic/claude-opus-4.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-opus-4-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-opus-4-6",
@@ -2312,6 +2624,12 @@
         "provider_model_id": "anthropic/claude-opus-4.7",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-opus-4-7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-opus-4-7",
@@ -2505,6 +2823,12 @@
         "provider_model_id": "anthropic/claude-opus-5.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-22T03:12:13.687556568Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-opus-5-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-opus-5-6",
@@ -2736,6 +3060,12 @@
         "provider_model_id": "anthropic/claude-sonnet-5.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-22T03:12:13.687556568Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "claude-sonnet-5-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "anthropic/claude-sonnet-5-6",
@@ -2797,6 +3127,19 @@
   {
     "bindings": [
       {
+        "provider": "phala",
+        "provider_model_id": "ath-maas/ovisocr3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "ath-maas/ovisocr3",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "baai/bge-base-en-v1.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -2827,11 +3170,43 @@
         "provider_model_id": "baai/bge-m3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "bge-m3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "baai/bge-m3",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "baichuan/baichuan-m2-32b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "baichuan/baichuan-m2-32b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "baidu/cobuddy",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "baidu/cobuddy",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -3361,6 +3736,12 @@
         "provider_model_id": "bytedance/seedance-2.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "seedance-2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "bytedance-seed/seedance-2.5",
@@ -3381,6 +3762,12 @@
         "provider_model_id": "bytedance/seedance-2.5-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-17T04:24:33.223538646Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "seedance-2.5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "bytedance-seed/seedance-2.5-flash",
@@ -3514,6 +3901,12 @@
         "provider_model_id": "bytedance-seed/seedream-5-5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "seedream-5.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "bytedance-seed/seedream-5.5",
@@ -3552,6 +3945,19 @@
     "canonical_id": "canopylabs/orpheus-3b-0.1-ft",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "sonic-3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "cartesia/sonic-3",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -4033,11 +4439,30 @@
         "provider_model_id": "deepseek/deepseek-r1-0528",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "deepseek/deepseek-r1-0528",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-r1-0528",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "deepseek/deepseek-r1-0528-qwen3-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "deepseek/deepseek-r1-0528-qwen3-8b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -4078,6 +4503,12 @@
         "provider_model_id": "deepseek-ai/DeepSeek-V3.2",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "deepseek/deepseek-v3.2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v3.2",
@@ -4123,6 +4554,30 @@
         "provider_model_id": "deepseek/deepseek-v4-flash-0731",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "deepseek-v4-flash-0731",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "deepseek/deepseek-v4-flash-0731",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "deepseek/deepseek-v4-flash-0731",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-flash-0731",
@@ -4155,6 +4610,42 @@
         "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "deepseek-v4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "deepseek/deepseek-v4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "deepseek-v4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "deepseek-v4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "deepseek-v4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-pro",
@@ -4168,6 +4659,30 @@
         "provider_model_id": "deepseek/deepseek-v4-pro-0813",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "deepseek-v4-pro-0813",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "deepseek/deepseek-v4-pro-0813",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "deepseek-v4-pro-0813",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-pro-0813",
@@ -4229,6 +4744,18 @@
         "provider_model_id": "accounts/fireworks/models/deepseek-v4p1-flash",
         "source_url": "https://docs.fireworks.ai/serverless/pricing",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "deepseek-v4.1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4.1-flash",
@@ -4725,10 +5252,42 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "deep-research-max-preview-04-2026",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/deep-research-max-preview-04-2026",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "deep-research-preview-04-2026",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/deep-research-preview-04-2026",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-2.5-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-2.5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-2.5-flash",
@@ -4742,6 +5301,12 @@
         "provider_model_id": "google/gemini-2.5-flash-image",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-2.5-flash-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-2.5-flash-image",
@@ -4760,6 +5325,19 @@
     "canonical_id": "google/gemini-2.5-flash-lite",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-2.5-flash-native-audio-preview-12-2025",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-2.5-flash-native-audio-preview-12-2025",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -4839,6 +5417,12 @@
         "provider_model_id": "google/gemini-3-pro-image",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3-pro-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3-pro-image",
@@ -4865,6 +5449,12 @@
         "provider_model_id": "google/gemini-3.1-flash-image",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.1-flash-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.1-flash-image",
@@ -4904,6 +5494,12 @@
         "provider_model_id": "google/gemini-3.1-flash-lite-image",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.1-flash-lite-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.1-flash-lite-image",
@@ -4926,10 +5522,29 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "gemini-3.1-flash-live-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-3.1-flash-live-preview",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-3.1-flash-tts-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.1-flash-tts-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.1-flash-tts-preview",
@@ -4969,6 +5584,12 @@
         "provider_model_id": "google/gemini-3.5-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-3.5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.5-flash",
@@ -4982,6 +5603,18 @@
         "provider_model_id": "google/gemini-3.5-flash-lite",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.5-flash-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-3.5-flash-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.5-flash-lite",
@@ -4991,10 +5624,29 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "gemini-3.5-live-translate-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-3.5-live-translate-preview",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-3.5-transcribe",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.5-transcribe",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.5-transcribe",
@@ -5004,10 +5656,35 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "gemini-3.5-transcribe-live",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-3.5-transcribe-live",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-3.6-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-3.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.6-flash",
@@ -5083,6 +5760,18 @@
         "provider_model_id": "google/gemini-3.8-flash-lite-tts",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.8-flash-lite-tts",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-3.8-flash-lite-tts",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.8-flash-lite-tts",
@@ -5096,11 +5785,49 @@
         "provider_model_id": "google/gemini-3.8-flash-tts",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.8-flash-tts",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-3.8-flash-tts",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-3.8-flash-tts",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.8-live",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-3.8-live",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-3.8-live-extended-thinking",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-3.8-live-extended-thinking",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -5171,6 +5898,18 @@
         "provider_model_id": "google/gemini-4-hydrogen",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-4-hydrogen",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-4-hydrogen",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-4-hydrogen",
@@ -5180,10 +5919,48 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "gemini-4-live",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-4-live",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-4-live-translate",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-4-live-translate",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-4-neon",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-19T03:04:48.272434795Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-4-neon",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-4-neon",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-4-neon",
@@ -5197,6 +5974,24 @@
         "provider_model_id": "google/gemini-decision-1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-decision-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "gemini-decision-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-decision-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-decision-1",
@@ -5210,6 +6005,24 @@
         "provider_model_id": "google/gemini-decision-2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-16T09:45:43.973148437Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-decision-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "gemini-decision-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-decision-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-decision-2",
@@ -5223,6 +6036,12 @@
         "provider_model_id": "google/gemini-embedding-001",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-embedding-001",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-embedding-001",
@@ -5236,6 +6055,24 @@
         "provider_model_id": "google/gemini-embedding-2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-embedding-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "gemini-embedding-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-embedding-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-embedding-2",
@@ -5262,6 +6099,18 @@
         "provider_model_id": "google/gemini-helium",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-19T01:07:56.346582523Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-helium",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-helium",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-helium",
@@ -5271,10 +6120,48 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "gemini-live-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-live-1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-live-duplex-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-live-duplex-1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/gemini-nano-banana-2.1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-nano-banana-2.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-nano-banana-2.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-nano-banana-2.1",
@@ -5288,6 +6175,18 @@
         "provider_model_id": "google/gemini-nano-banana-3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-09T06:33:48.897885837Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-nano-banana-3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-nano-banana-3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-nano-banana-3",
@@ -5301,6 +6200,12 @@
         "provider_model_id": "google/gemini-omni-1.1-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-omni-1.1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-omni-1.1-flash",
@@ -5314,11 +6219,81 @@
         "provider_model_id": "google/gemini-omni-1.2-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-omni-1.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-omni-1.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemini-omni-1.2-flash",
     "observed_at": "2026-11-14T05:57:19.269024984Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-robotics-er-2-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-robotics-er-2-preview",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-robotics-er-2-streaming-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-robotics-er-2-streaming-preview",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-transcribe-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-transcribe-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-transcribe-1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-transcribe-live-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/gemini-transcribe-live-1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -5340,6 +6315,12 @@
         "provider_model_id": "google/gemma-3-12b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "google/gemma-3-12b-it",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/gemma-3-12b-it",
@@ -5453,10 +6434,29 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "genie-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/genie-4",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/lyria-3-clip-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "lyria-3-clip-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/lyria-3-clip-preview",
@@ -5470,6 +6470,12 @@
         "provider_model_id": "google/lyria-3-pro-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "lyria-3-pro-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/lyria-3-pro-preview",
@@ -5479,10 +6485,29 @@
   {
     "bindings": [
       {
+        "provider": "google",
+        "provider_model_id": "lyria-3.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "google/lyria-3.5",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "google/lyria-4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-16T09:45:43.973148437Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "lyria-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/lyria-4",
@@ -5496,6 +6521,12 @@
         "provider_model_id": "google/veo-3.1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "veo-3.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/veo-3.1",
@@ -5509,6 +6540,12 @@
         "provider_model_id": "google/veo-3.1-fast",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "veo-3.1-fast",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "google/veo-3.1-fast",
@@ -5535,6 +6572,12 @@
         "provider_model_id": "gryphe/mythomax-l2-13b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "gryphe/mythomax-l2-13b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "gryphe/mythomax-l2-13b",
@@ -5548,6 +6591,12 @@
         "provider_model_id": "hexgrad/kokoro-82m",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "kokoro-82m",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "hexgrad/kokoro-82m",
@@ -5750,6 +6799,12 @@
         "provider_model_id": "inclusionai/ling-3.0-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "inclusionai/ling-3.0-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "inclusionai/ling-3.0-flash",
@@ -5759,10 +6814,42 @@
   {
     "bindings": [
       {
+        "provider": "novita",
+        "provider_model_id": "inclusionai/ling-3.0-flash-fin",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "inclusionai/ling-3.0-flash-fin",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "inclusionai/ling-3.0-flash-sante",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "inclusionai/ling-3.0-flash-sante",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "inclusionai/ling-3.0-flash-vl",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "inclusionai/ling-3.0-flash-vl",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "inclusionai/ling-3.0-flash-vl",
@@ -5958,6 +7045,12 @@
         "provider_model_id": "jaredpalmer/kev-4b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "jaredpalmer/kev-4b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "jaredpalmer/kev-4b",
@@ -6345,6 +7438,12 @@
         "provider_model_id": "meituan/longcat-2.0",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "longcat-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meituan/longcat-2.0",
@@ -6385,6 +7484,12 @@
         "provider_model_id": "meta-llama/llama-3.1-8b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "meta-llama/llama-3.1-8b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/llama-3.1-8b-instruct",
@@ -6445,6 +7550,12 @@
         "provider_model_id": "meta-llama/llama-3.3-70b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "meta-llama/llama-3.3-70b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/llama-3.3-70b-instruct",
@@ -6525,6 +7636,12 @@
         "provider_model_id": "meta/muse-ember",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-ember-1.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-ember-1.0",
@@ -6617,6 +7734,12 @@
         "provider_model_id": "meta/muse-image-2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-17T02:08:58.361304956Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-image-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-image-2.0",
@@ -6643,6 +7766,12 @@
         "provider_model_id": "meta/muse-spark-1.2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-spark-1.2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-spark-1.2",
@@ -6669,6 +7798,12 @@
         "provider_model_id": "meta/muse-spark-1.3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-spark-1.3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-spark-1.3",
@@ -6715,6 +7850,12 @@
         "provider_model_id": "meta/muse-video-2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-17T02:08:58.361304956Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-video-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-video-2.0",
@@ -6748,6 +7889,12 @@
         "provider_model_id": "meta/muse-wonder",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "muse-wonder-1.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "meta/muse-wonder-1.0",
@@ -6976,6 +8123,45 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "microsoft/wizardlm-2-8x22b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "microsoft/wizardlm-2-8x22b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "mindai/macaron-v1-tall",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "mindlab/macaron-v1-tall",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "mindai/macaron-v1-venti",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "mindlab/macaron-v1-venti",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "minimax/hailuo-3",
@@ -6996,6 +8182,19 @@
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "minimax-h3-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "minimax/MiniMax-H3-Highspeed",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "minimax/minimax-h3-image",
@@ -7009,6 +8208,12 @@
         "provider_model_id": "minimax/minimax-h3-image",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "minimax-h3-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-H3-Image",
@@ -7033,6 +8238,19 @@
     ],
     "canonical_id": "minimax/MiniMax-H3-Image-Highspeed",
     "observed_at": "2026-12-26T20:39:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "minimax-h3-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "minimax/MiniMax-H3-Lite",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -7155,6 +8373,18 @@
         "provider_model_id": "MiniMaxAI/MiniMax-M2.5",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "minimax/minimax-m2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "minimax-m2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M2.5",
@@ -7233,6 +8463,19 @@
     ],
     "canonical_id": "minimax/MiniMax-M2.7",
     "observed_at": "2026-12-26T20:39:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "minimax/minimax-m2.7-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "minimax/MiniMax-M2.7-highspeed",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -7353,6 +8596,12 @@
         "provider_model_id": "minimax/minimax-m3.1-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/blob/66cd3b8d7aa33aa9828b4de3dbe9a7fbf454dbd7/registry/providers/openrouter.yaml",
         "verified_at": "2026-10-28T19:35:49Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "minimax-m3.1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M3.1-Flash",
@@ -7374,10 +8623,47 @@
         "provider_model_id": "minimax/minimax-m4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-03T21:26:31.829668685Z"
+      },
+      {
+        "provider": "minimax",
+        "provider_model_id": "MiniMax-M4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "minimax-m4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "minimax-m4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M4",
     "observed_at": "2026-12-26T20:39:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "minimax",
+        "provider_model_id": "MiniMax-M4-Highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "minimax-m4-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "minimax/MiniMax-M4-Highspeed",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -7624,6 +8910,12 @@
         "provider_model_id": "mistralai/mistral-embed-2312",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "mistral-embed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "mistral/mistral-embed",
@@ -7710,6 +9002,12 @@
         "provider_model_id": "mistral-large-4-0",
         "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "mistral-large-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "mistral/mistral-large-4",
@@ -8221,6 +9519,12 @@
         "provider_model_id": "moonshotai/kimi-k2-0905",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "moonshotai/kimi-k2-0905",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2-0905",
@@ -8230,10 +9534,29 @@
   {
     "bindings": [
       {
+        "provider": "novita",
+        "provider_model_id": "moonshotai/kimi-k2-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k2-instruct",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "moonshotai/kimi-k2-thinking",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "moonshotai/kimi-k2-thinking",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2-thinking",
@@ -8253,6 +9576,12 @@
         "provider_model_id": "moonshotai/Kimi-K2.5",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "kimi-k2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.5",
@@ -8272,6 +9601,36 @@
         "provider_model_id": "moonshotai/Kimi-K2.6",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "moonshotai",
+        "provider_model_id": "kimi-k2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "moonshotai/kimi-k2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "kimi-k2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "moonshotai/kimi-k2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.6",
@@ -8345,11 +9704,48 @@
         "provider_model_id": "moonshotai/Kimi-K2.7-Code",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "kimi-k2.7-code",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "moonshotai/Kimi-K2.7-Code",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k2.7-code",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.7-code",
     "observed_at": "2026-10-22T17:30:00Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "moonshotai",
+        "provider_model_id": "kimi-k2.7-code-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k2.7-code-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -8448,6 +9844,12 @@
         "provider_model_id": "moonshotai/Kimi-K3",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3",
@@ -8489,6 +9891,31 @@
   {
     "bindings": [
       {
+        "provider": "moonshotai",
+        "provider_model_id": "kimi-k3.1-pro-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "moonshotai/kimi-k3.1-pro-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k3.1-pro-highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "moonshotai/kimi-k3.1-pro:tee",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -8498,6 +9925,25 @@
     "canonical_id": "moonshotai/kimi-k3.1-pro:tee",
     "observed_at": "2026-12-22T03:12:13.687556568Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "kimi-k3.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "openrouter",
+        "provider_model_id": "moonshotai/kimi-k3.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k3.2-flash",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -8693,6 +10139,19 @@
     "canonical_id": "nex-agi/nex-n2.6",
     "observed_at": "2026-11-14T05:57:19.269024984Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "nousresearch/hermes-2-pro-llama-3-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "nousresearch/hermes-2-pro-llama-3-8b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -9268,11 +10727,30 @@
         "provider_model_id": "openai/gpt-5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5-codex",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-5-codex",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -9320,6 +10798,12 @@
         "provider_model_id": "openai/gpt-5-nano",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5-nano",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5-nano",
@@ -9346,6 +10830,12 @@
         "provider_model_id": "openai/gpt-5.1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.1",
@@ -9359,6 +10849,12 @@
         "provider_model_id": "openai/gpt-5.1-codex",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.1-codex",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.1-codex",
@@ -9372,6 +10868,12 @@
         "provider_model_id": "openai/gpt-5.1-codex-max",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.1-codex-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.1-codex-max",
@@ -9385,6 +10887,12 @@
         "provider_model_id": "openai/gpt-5.1-codex-mini",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.1-codex-mini",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.1-codex-mini",
@@ -9398,6 +10906,12 @@
         "provider_model_id": "openai/gpt-5.2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.2",
@@ -9424,6 +10938,12 @@
         "provider_model_id": "openai/gpt-5.2-codex",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.2-codex",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.2-codex",
@@ -9450,6 +10970,12 @@
         "provider_model_id": "openai/gpt-5.3-codex",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.3-codex",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.3-codex",
@@ -9459,10 +10985,29 @@
   {
     "bindings": [
       {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.3-codex-spark",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-5.3-codex-spark",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "openai/gpt-5.4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.4",
@@ -9489,6 +11034,12 @@
         "provider_model_id": "openai/gpt-5.4-mini",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.4-mini",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.4-mini",
@@ -9502,6 +11053,12 @@
         "provider_model_id": "openai/gpt-5.4-nano",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.4-nano",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.4-nano",
@@ -9515,6 +11072,12 @@
         "provider_model_id": "openai/gpt-5.4-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.4-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.4-pro",
@@ -9528,6 +11091,12 @@
         "provider_model_id": "openai/gpt-5.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.5",
@@ -9541,6 +11110,12 @@
         "provider_model_id": "openai/gpt-5.5-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-5.5-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-5.5-pro",
@@ -10143,6 +11718,12 @@
         "provider_model_id": "openai/gpt-6.3-astra",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-12T11:47:37.765663127Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-6.3-astra",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-6.3-astra",
@@ -10247,6 +11828,12 @@
         "provider_model_id": "openai/gpt-image-2.5-sunburst",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-image-2.5-sunburst",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-image-2.5-sunburst",
@@ -10278,6 +11865,32 @@
     "canonical_id": "openai/gpt-image-2.6-sunburst",
     "observed_at": "2026-11-14T05:57:19.269024984Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-live-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-live-1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-live-1.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-live-1.1",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -10322,6 +11935,18 @@
         "provider_model_id": "openai/gpt-oss-120b",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "phala",
+        "provider_model_id": "openai/gpt-oss-120b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tinfoil",
+        "provider_model_id": "gpt-oss-120b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-oss-120b",
@@ -10344,6 +11969,19 @@
   {
     "bindings": [
       {
+        "provider": "tinfoil",
+        "provider_model_id": "gpt-oss-safeguard-120b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-oss-safeguard-120b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "openai/gpt-oss-safeguard-20b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -10361,6 +11999,12 @@
         "provider_model_id": "openai/gpt-transcribe",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gpt-transcribe",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/gpt-transcribe",
@@ -10400,6 +12044,12 @@
         "provider_model_id": "openai/text-embedding-3-large",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "text-embedding-3-large",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/text-embedding-3-large",
@@ -10413,6 +12063,18 @@
         "provider_model_id": "openai/text-embedding-3-small",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "text-embedding-3-small",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "text-embedding-3-small",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/text-embedding-3-small",
@@ -10452,6 +12114,12 @@
         "provider_model_id": "openai/whisper-large-v3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "whisper-large-v3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/whisper-large-v3",
@@ -10465,6 +12133,12 @@
         "provider_model_id": "openai/whisper-large-v3-turbo",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "whisper-large-v3-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "openai/whisper-large-v3-turbo",
@@ -10561,6 +12235,32 @@
     "canonical_id": "openrouter/pareto-code",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "novita",
+        "provider_model_id": "paddlepaddle/paddleocr-vl",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "paddlepaddle/paddleocr-vl",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "phala",
+        "provider_model_id": "paddlepaddle/paddleocr-vl-1.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "paddlepaddle/paddleocr-vl-1.6",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -11688,6 +13388,12 @@
         "provider_model_id": "stepfun/step-3.7-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "stepfun/step-3.7-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "stepfun/step-3.7-flash",
@@ -11701,6 +13407,24 @@
         "provider_model_id": "stepfun/step-5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-01T10:34:15.471860369Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "stepfun/step-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "step-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "step-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "stepfun/step-5",
@@ -11714,6 +13438,24 @@
         "provider_model_id": "stepfun/step-5-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "stepfun/step-5-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "step-5-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "step-5-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "stepfun/step-5-preview",
@@ -11753,6 +13495,12 @@
         "provider_model_id": "subquadratic/subq-savant-1.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-22T03:12:13.687556568Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "subq-savant-1.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "subquadratic/subq-savant-1.5",
@@ -11883,6 +13631,24 @@
         "provider_model_id": "tencent/hy3",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "tencent/hy3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "hy3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "hy3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "tencent/hy3",
@@ -11909,6 +13675,30 @@
         "provider_model_id": "tencent/hy4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "tencent/hy4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "hy4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "hy4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "hy4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "tencent/hy4",
@@ -11922,6 +13712,18 @@
         "provider_model_id": "tencent/hy4-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-17T04:24:33.223538646Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "tencent/hy4-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "hy4-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "tencent/hy4-flash",
@@ -11935,6 +13737,18 @@
         "provider_model_id": "tencent/hy4-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "tencent/hy4-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "hy4-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "tencent/hy4-preview",
@@ -11953,6 +13767,58 @@
     "canonical_id": "tencent/hy4.1-flash",
     "observed_at": "2026-12-25T09:38:41.324293243Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "kinfra-text-embedding-0.6b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "tencent/kinfra-text-embedding-0.6b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "kinfra-text-embedding-4b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "tencent/kinfra-text-embedding-4b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "kinfra-vl-embedding-2b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "tencent/kinfra-vl-embedding-2b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "kinfra-vl-embedding-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "tencent/kinfra-vl-embedding-8b",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
@@ -12203,6 +14069,18 @@
         "provider_model_id": "typesafe/jev-1.14",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "jev-1.14",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "jev-1.14",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "typesafe/jev-1.14.0",
@@ -12223,6 +14101,18 @@
         "provider_model_id": "typesafe/jev-1.16",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-17T02:08:58.361304956Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "jev-1.16",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "jev-1.16",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "typesafe/jev-1.16.0",
@@ -12496,6 +14386,12 @@
         "provider_model_id": "mongodb/voyage-4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "voyage-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "voyageai/voyage-4",
@@ -12574,6 +14470,12 @@
         "provider_model_id": "mongodb/voyage-code-4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "voyage-code-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "voyageai/voyage-code-4",
@@ -12928,6 +14830,19 @@
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
+    "bindings": [
+      {
+        "provider": "xai",
+        "provider_model_id": "grok-imagine-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xai/grok-imagine-image",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "x-ai/grok-imagine-image-2.0",
@@ -12941,6 +14856,18 @@
         "provider_model_id": "x-ai/grok-imagine-image-2.0",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "grok-imagine-image-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "xai",
+        "provider_model_id": "grok-imagine-image-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xai/grok-imagine-image-2.0",
@@ -12981,6 +14908,12 @@
         "provider_model_id": "x-ai/grok-imagine-video",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "xai",
+        "provider_model_id": "grok-imagine-video",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xai/grok-imagine-video",
@@ -13001,6 +14934,18 @@
         "provider_model_id": "x-ai/grok-imagine-video-1.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "grok-imagine-video-1.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "xai",
+        "provider_model_id": "grok-imagine-video-1.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xai/grok-imagine-video-1.5",
@@ -13021,6 +14966,18 @@
         "provider_model_id": "x-ai/grok-imagine-video-1.5-lite",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "grok-imagine-video-1.5-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "xai",
+        "provider_model_id": "grok-imagine-video-1.5-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xai/grok-imagine-video-1.5-lite",
@@ -13068,6 +15025,19 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "bindings": [
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "grok-voice-transcribe-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xai/grok-voice-transcribe-2.0",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
     "aliases": [
       {
         "id": "x-ai/grok-voice-tts-1.0",
@@ -13081,6 +15051,12 @@
         "provider_model_id": "x-ai/grok-voice-tts-1.0",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "grok-voice-tts-1.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xai/grok-voice-tts-1.0",
@@ -13196,6 +15172,19 @@
   {
     "bindings": [
       {
+        "provider": "xiaomi",
+        "provider_model_id": "mimo-v2.5-asr",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xiaomi/mimo-v2.5-asr",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "xiaomi_token_plan_eu",
         "provider_model_id": "mimo-v2.5-pro",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -13239,6 +15228,45 @@
   {
     "bindings": [
       {
+        "provider": "xiaomi",
+        "provider_model_id": "mimo-v2.5-tts",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xiaomi/mimo-v2.5-tts",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "xiaomi",
+        "provider_model_id": "mimo-v2.5-tts-voiceclone",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xiaomi/mimo-v2.5-tts-voiceclone",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "xiaomi",
+        "provider_model_id": "mimo-v2.5-tts-voicedesign",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xiaomi/mimo-v2.5-tts-voicedesign",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "xiaomi_token_plan_eu",
         "provider_model_id": "mimo-v2.6-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -13273,6 +15301,18 @@
         "provider_model_id": "mimo-v2.6-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "xiaomimimo/mimo-v2.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "mimo-v2.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xiaomi/mimo-v2.6-flash",
@@ -13329,6 +15369,18 @@
         "provider_model_id": "mimo-v2.6-pro",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "xiaomimimo/mimo-v2.6-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "mimo-v2.6-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "xiaomi/mimo-v2.6-pro",
@@ -13357,6 +15409,19 @@
   {
     "bindings": [
       {
+        "provider": "phala",
+        "provider_model_id": "xiaomi/xiaomi-ocr-0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "xiaomi/xiaomi-ocr-0",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "xingchen-agi/xing4.0-29b-a4b:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -13381,6 +15446,12 @@
         "provider_model_id": "z-ai/glm-4.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-4.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.5",
@@ -13401,6 +15472,18 @@
         "provider_model_id": "z-ai/glm-4.5-air",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-4.5-air",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-4.5-air",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.5-air",
@@ -13441,6 +15524,18 @@
         "provider_model_id": "z-ai/glm-4.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-4.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-4.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.6",
@@ -13481,6 +15576,18 @@
         "provider_model_id": "z-ai/glm-4.7",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-4.7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-4.7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.7",
@@ -13527,6 +15634,24 @@
         "provider_model_id": "zai-org/GLM-5",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "glm-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5",
@@ -13547,6 +15672,12 @@
         "provider_model_id": "z-ai/glm-5-turbo",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-5-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5-turbo",
@@ -13897,6 +16028,18 @@
         "provider_model_id": "glm-5.3-flashx",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-5.3-flashX",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "glm-5.3-flashx",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.3-flashx",
@@ -13917,6 +16060,12 @@
         "provider_model_id": "z-ai/glm-5.3-flashx-legal",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-5.3-flashx-legal",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.3-flashx-legal",
@@ -13997,6 +16146,42 @@
         "provider_model_id": "z-ai/glm-5.4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-02T11:35:22.174441042Z"
+      },
+      {
+        "provider": "alibaba",
+        "provider_model_id": "glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "chutes",
+        "provider_model_id": "zai-org/GLM-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "novita",
+        "provider_model_id": "zai-org/glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "opencode-go",
+        "provider_model_id": "glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "zai",
+        "provider_model_id": "glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.4",
@@ -14021,6 +16206,19 @@
     ],
     "canonical_id": "zhipuai/glm-5v-turbo",
     "observed_at": "2026-12-26T20:39:00Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "phala",
+        "provider_model_id": "z-ai/glm-ocr",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-28T02:00:22.326972641Z"
+      }
+    ],
+    "canonical_id": "zhipuai/glm-ocr",
+    "observed_at": "2026-12-28T02:00:22.326972641Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {

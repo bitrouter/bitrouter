@@ -356,6 +356,7 @@
         "scope": "account",
         "source_url": "https://api.xiaomimimo.com/v1/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.5-asr",
       "interfaces": [],
       "provider_model_id": "mimo-v2.5-asr",
       "status": "active",
@@ -445,6 +446,7 @@
         "scope": "account",
         "source_url": "https://api.xiaomimimo.com/v1/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.5-tts",
       "interfaces": [],
       "provider_model_id": "mimo-v2.5-tts",
       "status": "active",
@@ -461,6 +463,7 @@
         "scope": "account",
         "source_url": "https://api.xiaomimimo.com/v1/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.5-tts-voiceclone",
       "interfaces": [],
       "provider_model_id": "mimo-v2.5-tts-voiceclone",
       "status": "active",
@@ -477,6 +480,7 @@
         "scope": "account",
         "source_url": "https://api.xiaomimimo.com/v1/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.5-tts-voicedesign",
       "interfaces": [],
       "provider_model_id": "mimo-v2.5-tts-voicedesign",
       "status": "active",

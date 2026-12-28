@@ -303,6 +303,7 @@
         "scope": "public",
         "source_url": "https://inference.tinfoil.sh/v1/models"
       },
+      "canonical_id": "openai/gpt-oss-120b",
       "description": "Open-weight model designed for powerful reasoning, agentic tasks, and versatile developer use cases",
       "interfaces": [],
       "name": "GPT-OSS 120B",
@@ -323,6 +324,7 @@
         "scope": "public",
         "source_url": "https://inference.tinfoil.sh/v1/models"
       },
+      "canonical_id": "openai/gpt-oss-safeguard-120b",
       "description": "Safety reasoning model for content classification and trust & safety applications",
       "interfaces": [],
       "name": "GPT-OSS Safeguard 120B",

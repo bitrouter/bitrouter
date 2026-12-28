@@ -94,6 +94,54 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen3-30B-A3B-Instruct-2507-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen3-Coder-Next-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen3-VL-30B-A3B-Instruct-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
@@ -146,6 +194,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "interfaces": [],
       "provider_model_id": "Qwen/Qwen3.8-2.4T-A95B",
       "status": "active",
@@ -178,6 +227,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.8-flash",
       "interfaces": [],
       "provider_model_id": "Qwen/Qwen3.8-Flash",
       "status": "active",
@@ -194,6 +244,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.8-max-0902",
       "interfaces": [],
       "provider_model_id": "Qwen/Qwen3.8-Max-0902",
       "status": "active",
@@ -226,6 +277,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "alibaba/qwen4-max",
       "interfaces": [],
       "provider_model_id": "Qwen/Qwen4-Max",
       "status": "active",
@@ -350,6 +402,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-flash-0731",
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
       "status": "active",
@@ -382,6 +435,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro",
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
       "status": "active",
@@ -398,6 +452,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro-0813",
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "status": "active",
@@ -414,6 +469,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4.1-flash",
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
       "status": "active",
@@ -522,6 +578,38 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-28T02:00:14.216606685Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "meta/Muse-Glimmer-1.5-30B-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "mistralai/Mistral-Nemo-Instruct-2407-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
@@ -542,6 +630,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.7-code",
       "interfaces": [],
       "provider_model_id": "moonshotai/Kimi-K2.7-Code",
       "status": "active",
@@ -560,6 +649,38 @@
       },
       "interfaces": [],
       "provider_model_id": "moonshotai/Kimi-K3-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "moonshotai/Kimi-K3.1-Pro-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "openai/gpt-oss-120b-TEE",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -608,6 +729,22 @@
       },
       "interfaces": [],
       "provider_model_id": "tencent/Hy4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-27T00:39:45.462916490Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "tencent/Hy4.1-Flash-TEE",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -718,6 +855,7 @@
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
+      "canonical_id": "zhipuai/glm-5.4",
       "interfaces": [],
       "provider_model_id": "zai-org/GLM-5.4",
       "status": "active",
