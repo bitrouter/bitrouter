@@ -207,6 +207,1246 @@
       "sync": {
         "field_owners": {}
       }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Amazon-FMR/Ergo",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "bytedance-seed/ui-tars-1.5-7b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "ByteDance-Seed/UI-TARS-1.5-7B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "CohereLabs/c4ai-command-a-03-2025",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "CohereLabs/c4ai-command-r-plus-08-2024",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "CohereLabs/c4ai-command-r7b-12-2024",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "CohereLabs/command-a-plus-05-2026-bf16",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-r1-0528",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-R1-0528",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v3",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v3-0324",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V3-0324",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v3.1",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V3.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4-flash-0731",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4-flash-vision-exp",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4-pro-0813",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4.1-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4.1-flash-1017",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "google/gemma-3-12b-it",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "google/gemma-3-12b-it",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "google/gemma-3-27b-it",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "google/gemma-3-27b-it",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "google/gemma-3-4b-it",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "google/gemma-3-4b-it",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "google/gemma-4-26b-a4b-it",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "google/gemma-4-26B-A4B-it",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "google/gemma-4-31b-it",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "google/gemma-4-31B-it",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "gryphe/mythomax-l2-13b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Gryphe/MythoMax-L2-13b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "ibm/granite-4.2-8b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "ibm-granite/granite-4.2-8b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "inclusionai/lingsante-3.1-air-vl",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "inclusionAI/LingSante-3.1-air-VL",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "liquid/lfm2.5-24b-a2b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "LiquidAI/LFM2.5-24B-A2B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "liquid/lfm3-1.7b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "LiquidAI/LFM3-1.7B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/llama-3.1-70b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-3.1-70B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/llama-3.1-8b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-3.1-8B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/llama-3.2-3b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-3.2-3B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/llama-3.3-70b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-3.3-70B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/llama-guard-4-12b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-llama/Llama-Guard-4-12B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-models/Muse-Glimmer-1.5-30B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/muse-glimmer-30b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-models/Muse-Glimmer-30B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "meta-models/Muse-Spark-Open-816B-A42B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "microsoft/phi-4",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "microsoft/phi-4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/MiniMax-M3",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "MiniMaxAI/MiniMax-M3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "MiniMaxAI/MiniMax-M3.1-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistralai/Mistral-Large-4-1T-A52B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistralai/NemoChonk-Flash-422B-A24B-Preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k2.7-code",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "moonshotai/Kimi-K2.7-Code",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k3.1-pro",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "moonshotai/Kimi-K3.1-Pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "openai/gpt-oss-20b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "openai/gpt-oss-20b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "openai/gpt-oss-safeguard-20b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "openai/gpt-oss-safeguard-20b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "prime-intellect/intellect-4",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "PrimeIntellect/INTELLECT-4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen2.5-72b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen2.5-72B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen2.5-coder-32b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen2-5-vl-72b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen2.5-VL-72B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-14b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-14B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-235b-a22b-instruct-2507",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-30b-a3b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-30B-A3B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-32b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-32B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-coder-30b-a3b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-coder-480b-a35b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-Coder-480B-A35B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-coder-next",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-Coder-Next",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-next-80b-a3b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-Next-80B-A3B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-vl-235b-a22b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-vl-30b-a3b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3-vl-8b-instruct",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3-VL-8B-Instruct",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.5-27b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.5-27B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.5-35b-a3b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.5-35B-A3B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.5-397b-a17b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.5-397B-A17B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.5-9b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.5-9B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.6-27b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.6-27B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen3.6-35b-a3b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.6-35B-A3B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen4-35b-a3b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen4-35B-A3B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "radixark/daisyrose-27b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "RadixArk/DaisyRose-27B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "reflection/beam-1.0-501b-a23b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "reflection/Beam-1.0-501B-A23B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "RekaAI/reka-edge-2603",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Sao10K/L3-8B-Lunaris-v1",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "tencent/hy4",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "tencent/Hy4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "tencent/hy4-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "tencent/Hy4-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "tencent/hy4.1-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "tencent/Hy4.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "thinkingmachines/inkling-2-mini",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "thinkingmachines/Inkling-2-Mini",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "thinkingmachines/inkling-2-small",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "thinkingmachines/Inkling-2-Small",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "tngtech/deepseek-tng-r1t2-chimera",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "tngtech/DeepSeek-TNG-R1T2-Chimera",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "xiaomi/mimo-v2.6-flash-mopd",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "XiaomiMiMo/MiMo-V2.6-Flash-RL",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "XiaomiMiMo/MiMo-V2.6-Pro-RL",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-4.6",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-4.6",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-4.7",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-4.7",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-4.7-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-4.7-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.3-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-5.3-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.4",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-5.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
     }
   ],
   "name": "huggingface",

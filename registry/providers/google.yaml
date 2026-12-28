@@ -167,6 +167,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/deep-research-max-preview-04-2026",
       "description": "Preview release (April 21st, 2026) of Deep Research Max",
       "interfaces": [],
       "name": "Deep Research Max Preview (Apr-21-2026)",
@@ -187,6 +188,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/deep-research-preview-04-2026",
       "description": "Preview release (April 21th, 2026) of Deep Research",
       "interfaces": [],
       "name": "Deep Research Preview (Apr-21-2026)",
@@ -247,6 +249,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-2.5-flash",
       "description": "Stable version of Gemini 2.5 Flash, our mid-size multimodal model that supports up to 1 million tokens, released in June of 2025.",
       "interfaces": [],
       "name": "Gemini 2.5 Flash",
@@ -267,6 +270,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-2.5-flash-image",
       "description": "Gemini 2.5 Flash Preview Image",
       "interfaces": [],
       "name": "Nano Banana",
@@ -347,6 +351,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-2.5-flash-native-audio-preview-12-2025",
       "description": "Gemini 2.5 Flash Native Audio Preview 12-2025",
       "interfaces": [],
       "name": "Gemini 2.5 Flash Native Audio Preview 12-2025",
@@ -469,6 +474,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3-pro-image",
       "description": "Gemini 3 Pro Image",
       "interfaces": [],
       "name": "Nano Banana Pro",
@@ -509,6 +515,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.1-flash-image",
       "description": "Gemini 3.1 Flash Image.",
       "interfaces": [],
       "name": "Nano Banana 2",
@@ -569,6 +576,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.1-flash-lite-image",
       "description": "Gemini 3.1 Flash Lite Image.",
       "interfaces": [],
       "name": "Nano Banana 2 Lite",
@@ -609,6 +617,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.1-flash-live-preview",
       "description": "Gemini 3.1 Flash Live Preview",
       "interfaces": [],
       "name": "Gemini 3.1 Flash Live Preview",
@@ -629,6 +638,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.1-flash-tts-preview",
       "description": "Gemini 3.1 Flash TTS Preview",
       "interfaces": [],
       "name": "Gemini 3.1 Flash TTS Preview",
@@ -709,6 +719,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.5-flash-lite",
       "description": "Gemini 3.5 Flash Lite",
       "interfaces": [],
       "name": "Gemini 3.5 Flash Lite",
@@ -729,6 +740,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.5-live-translate-preview",
       "description": "Gemini 3.5 Live Translate Preview",
       "interfaces": [],
       "name": "Gemini 3.5 Live Translate Preview",
@@ -749,6 +761,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.5-transcribe",
       "description": "Gemini 3.5 Transcribe",
       "interfaces": [],
       "name": "Gemini 3.5 Transcribe",
@@ -769,6 +782,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.5-transcribe-live",
       "description": "Gemini 3.5 Transcribe Live",
       "interfaces": [],
       "name": "Gemini 3.5 Transcribe Live",
@@ -789,6 +803,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.6-flash",
       "description": "Gemini 3.6 Flash",
       "interfaces": [],
       "name": "Gemini 3.6 Flash",
@@ -900,6 +915,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.8-flash-lite-tts",
       "description": "Gemini 3.8 Flash Lite TTS",
       "interfaces": [],
       "name": "Gemini 3.8 Flash Lite TTS",
@@ -920,6 +936,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.8-flash-tts",
       "description": "Gemini 3.8 Flash TTS",
       "interfaces": [],
       "name": "Gemini 3.8 Flash TTS",
@@ -940,6 +957,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.8-live",
       "description": "Gemini 3.8 Live",
       "interfaces": [],
       "name": "Gemini 3.8 Live",
@@ -960,6 +978,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-3.8-live-extended-thinking",
       "description": "Gemini 3.8 Live Extended Thinking",
       "interfaces": [],
       "name": "Gemini 3.8 Live Extended Thinking",
@@ -1091,6 +1110,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-hydrogen",
       "description": "Gemini 4 Hydrogen",
       "interfaces": [],
       "name": "Gemini 4 Hydrogen",
@@ -1111,6 +1131,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-live",
       "description": "Gemini 4 Live",
       "interfaces": [],
       "name": "Gemini 4 Live",
@@ -1131,6 +1152,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-live-translate",
       "description": "Gemini 4 Live Translate",
       "interfaces": [],
       "name": "Gemini 4 Live Translate",
@@ -1151,6 +1173,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-neon",
       "description": "Gemini 4 Neon",
       "interfaces": [],
       "name": "Gemini 4 Neon",
@@ -1171,6 +1194,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-decision-1",
       "description": "Gemini Decision 1",
       "interfaces": [],
       "name": "Gemini Decision 1",
@@ -1191,6 +1215,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-decision-2",
       "description": "Gemini Decision 2",
       "interfaces": [],
       "name": "Gemini Decision 2",
@@ -1231,6 +1256,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-embedding-2",
       "description": "Obtain a distributed representation of multimodal content.",
       "interfaces": [],
       "name": "Gemini Embedding 2",
@@ -1311,6 +1337,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-helium",
       "description": "Gemini Helium",
       "interfaces": [],
       "name": "Gemini Helium",
@@ -1331,6 +1358,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-live-1",
       "description": "Gemini Live 1",
       "interfaces": [],
       "name": "Gemini Live 1",
@@ -1351,6 +1379,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-live-duplex-1",
       "description": "Gemini Live Duplex 1",
       "interfaces": [],
       "name": "Gemini Live Duplex 1",
@@ -1371,6 +1400,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-nano-banana-2.1",
       "description": "Gemini Nano Banana 2.1.",
       "interfaces": [],
       "name": "Nano Banana 2.1",
@@ -1391,6 +1421,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-nano-banana-3",
       "description": "Gemini Nano Banana 3.",
       "interfaces": [],
       "name": "Nano Banana 3",
@@ -1411,6 +1442,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-omni-1.1-flash",
       "description": "Gemini Omni 1.1 Flash",
       "interfaces": [],
       "name": "Gemini Omni 1.1 Flash",
@@ -1431,6 +1463,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-omni-1.2-flash",
       "description": "Gemini Omni 1.2 Flash",
       "interfaces": [],
       "name": "Gemini Omni 1.2 Flash",
@@ -1491,6 +1524,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-robotics-er-2-preview",
       "description": "Gemini Robotics-ER 2 Preview",
       "interfaces": [],
       "name": "Gemini Robotics-ER 2 Preview",
@@ -1511,6 +1545,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-robotics-er-2-streaming-preview",
       "description": "Gemini Robotics-ER 2 Streaming Preview",
       "interfaces": [],
       "name": "Gemini Robotics-ER 2 Streaming Preview",
@@ -1531,6 +1566,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-transcribe-1",
       "description": "Gemini Transcribe 1",
       "interfaces": [],
       "name": "Gemini Transcribe 1",
@@ -1551,6 +1587,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-transcribe-live-1",
       "description": "Gemini Transcribe Live 1",
       "interfaces": [],
       "name": "Gemini Transcribe Live 1",
@@ -1611,6 +1648,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/genie-4",
       "description": "Real-time audio-video generation model",
       "interfaces": [],
       "name": "Genie 4",
@@ -1631,6 +1669,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/lyria-3-clip-preview",
       "description": "Lyria 3 30s model Preview",
       "interfaces": [],
       "name": "Lyria 3 Clip Preview",
@@ -1651,6 +1690,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/lyria-3-pro-preview",
       "description": "Lyria 3 Pro Preview",
       "interfaces": [],
       "name": "Lyria 3 Pro Preview",
@@ -1671,6 +1711,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/lyria-3.5",
       "description": "Music Generation model",
       "interfaces": [],
       "name": "Lyria 3.5",
@@ -1691,6 +1732,7 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/lyria-4",
       "description": "Music Generation model",
       "interfaces": [],
       "name": "Lyria 4",

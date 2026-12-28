@@ -211,6 +211,7 @@
         "scope": "public",
         "source_url": "https://api.ambient.xyz/v1/models"
       },
+      "canonical_id": "alibaba/qwen3-30b-a3b-instruct-2507",
       "description": "Qwen3 30B A3B Instruct 2507 - non-thinking MoE (30B total / 3B active). Served FP8 at 131K context, up to 32K output.",
       "interfaces": [],
       "name": "Qwen3 30B A3B Instruct 2507",

@@ -493,7 +493,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -502,7 +502,7 @@
       "model_types": [],
       "name": "Alibaba: Wan 2.6",
       "provider_model_id": "alibaba/wan-2.6",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -515,7 +515,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -524,7 +524,7 @@
       "model_types": [],
       "name": "Alibaba: Wan 2.7",
       "provider_model_id": "alibaba/wan-2.7",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -879,7 +879,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -908,7 +908,7 @@
       ],
       "name": "Amazon: Nova Premier 1.0",
       "provider_model_id": "amazon/nova-premier-v1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -1109,7 +1109,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -1138,7 +1138,7 @@
       ],
       "name": "Magnum v4 72B",
       "provider_model_id": "anthracite-org/magnum-v4-72b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -3142,7 +3142,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -3172,7 +3172,7 @@
       ],
       "name": "Baidu: ERNIE-5.5-Flash-Preview (free)",
       "provider_model_id": "baidu/ernie-5.5-flash-preview:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -3627,7 +3627,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -3659,7 +3659,7 @@
       ],
       "name": "ByteDance Seed: Seed 1.6",
       "provider_model_id": "bytedance-seed/seed-1.6",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -3687,7 +3687,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -3719,7 +3719,7 @@
       ],
       "name": "ByteDance Seed: Seed 1.6 Flash",
       "provider_model_id": "bytedance-seed/seed-1.6-flash",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -3808,7 +3808,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -3840,7 +3840,7 @@
       ],
       "name": "ByteDance Seed: Seed-2.0-Code",
       "provider_model_id": "bytedance-seed/seed-2.0-code",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -4174,7 +4174,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -4183,7 +4183,7 @@
       "model_types": [],
       "name": "ByteDance: Seedance 1.5 Pro",
       "provider_model_id": "bytedance/seedance-1-5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -5039,7 +5039,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5068,7 +5068,7 @@
       ],
       "name": "Cohere: North Mini Code (free)",
       "provider_model_id": "cohere/north-mini-code:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -5710,6 +5710,65 @@
       ],
       "name": "DeepSeek: DeepSeek V3.2 Exp",
       "provider_model_id": "deepseek/deepseek-v3.2-exp",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "DeepSeek-V3.2 is a large language model designed to harmonize high computational efficiency with strong reasoning and agentic tool-use performance. It introduces DeepSeek Sparse Attention (DSA), a fine-grained sparse attention mechanism...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 163840
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "DeepSeek: DeepSeek V3.2 (TEE)",
+      "provider_model_id": "deepseek/deepseek-v3.2:tee",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -6422,7 +6481,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -6453,7 +6512,7 @@
       ],
       "name": "Dots Studio: Dots3-Note Preview (free)",
       "provider_model_id": "dots-studio/dots-3-note-preview:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7133,7 +7192,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7167,7 +7226,7 @@
       ],
       "name": "Google: Gemini 2.5 Flash",
       "provider_model_id": "google/gemini-2.5-flash",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7304,7 +7363,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7338,7 +7397,7 @@
       ],
       "name": "Google: Gemini 2.5 Pro",
       "provider_model_id": "google/gemini-2.5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10083,7 +10142,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10113,7 +10172,7 @@
       ],
       "name": "Inception: Mercury 2",
       "provider_model_id": "inception/mercury-2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10141,7 +10200,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10171,7 +10230,7 @@
       ],
       "name": "Inception: Mercury 2.5",
       "provider_model_id": "inception/mercury-2.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10199,7 +10258,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10229,7 +10288,7 @@
       ],
       "name": "Inception: Mercury 3",
       "provider_model_id": "inception/mercury-3",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10257,7 +10316,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10266,7 +10325,7 @@
       "model_types": [],
       "name": "Inception: Mercury Decide",
       "provider_model_id": "inception/mercury-decide",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10279,7 +10338,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-25T04:51:11.325116214Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10310,7 +10369,7 @@
       ],
       "name": "inclusionAI: Ling 3.0 Flash",
       "provider_model_id": "inclusionai/ling-3.0-flash",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10338,7 +10397,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10370,7 +10429,7 @@
       ],
       "name": "inclusionAI: Ling 3.0 Flash VL",
       "provider_model_id": "inclusionai/ling-3.0-flash-vl",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10398,7 +10457,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10429,7 +10488,7 @@
       ],
       "name": "inclusionAI: Ling 3.0 Tiny",
       "provider_model_id": "inclusionai/ling-3.0-tiny",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -10636,7 +10695,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10667,7 +10726,7 @@
       ],
       "name": "inclusionAI: Ling 3.2 Flash (free)",
       "provider_model_id": "inclusionai/ling-3.2-flash:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11238,7 +11297,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11247,7 +11306,7 @@
       "model_types": [],
       "name": "Kling: Video v3.0 Pro",
       "provider_model_id": "kwaivgi/kling-v3.0-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11260,7 +11319,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11269,7 +11328,7 @@
       "model_types": [],
       "name": "Kling: Video v3.0 Standard",
       "provider_model_id": "kwaivgi/kling-v3.0-std",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11282,7 +11341,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11291,7 +11350,7 @@
       "model_types": [],
       "name": "Kling: Video O1",
       "provider_model_id": "kwaivgi/kling-video-o1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11350,7 +11409,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11359,7 +11418,7 @@
       "model_types": [],
       "name": "LiquidAI: d1",
       "provider_model_id": "liquid/d1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11395,7 +11454,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11404,7 +11463,7 @@
       "model_types": [],
       "name": "LiquidAI: d1.1",
       "provider_model_id": "liquid/d1.1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11440,7 +11499,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-17T04:24:33.223538646Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11449,7 +11508,7 @@
       "model_types": [],
       "name": "LiquidAI: d1.2-ultra",
       "provider_model_id": "liquid/d1.2-ultra",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11508,7 +11567,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11539,7 +11598,7 @@
       ],
       "name": "LiquidAI: LFM2.5-2.6B",
       "provider_model_id": "liquid/lfm-2.5-2.6b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11567,7 +11626,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11598,7 +11657,7 @@
       ],
       "name": "LiquidAI: LFM2.5-2.6B (free)",
       "provider_model_id": "liquid/lfm-2.5-2.6b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11686,7 +11745,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11695,7 +11754,7 @@
       "model_types": [],
       "name": "LiquidAI: LFM2.5-Embedding-350M (free)",
       "provider_model_id": "liquid/lfm-2.5-embedding-350m:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11828,7 +11887,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11856,7 +11915,7 @@
       ],
       "name": "Mancer: Weaver (alpha)",
       "provider_model_id": "mancer/weaver",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11884,7 +11943,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11913,7 +11972,7 @@
       ],
       "name": "Meituan: LongCat 2.0",
       "provider_model_id": "meituan/longcat-2.0",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -12057,7 +12116,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -12083,7 +12142,7 @@
       ],
       "name": "Meta: Llama 3.2 1B Instruct",
       "provider_model_id": "meta-llama/llama-3.2-1b-instruct",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -12529,7 +12588,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-09T06:33:48.897885837Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -12563,7 +12622,7 @@
       ],
       "name": "Meta: Muse Ember 1.1 (free)",
       "provider_model_id": "meta/muse-ember-1.1:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -12625,6 +12684,67 @@
       ],
       "name": "Meta: Muse Glimmer 1.5",
       "provider_model_id": "meta/muse-glimmer-1.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "Muse Glimmer 1.5 is a 30B dense, open-weight multimodal model from Meta Superintelligence Labs, built for agentic and coding workflows that run locally on a single consumer GPU. Compared with...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Meta: Muse Glimmer 1.5 (TEE)",
+      "provider_model_id": "meta/muse-glimmer-1.5:tee",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -12884,7 +13004,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -12917,7 +13037,7 @@
       ],
       "name": "Meta: Muse Spark 1.2 Contributor",
       "provider_model_id": "meta/muse-spark-1.2-contributor",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13007,7 +13127,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13040,7 +13160,7 @@
       ],
       "name": "Meta: Muse Spark 1.3 Contributor",
       "provider_model_id": "meta/muse-spark-1.3-contributor",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13264,7 +13384,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13273,7 +13393,7 @@
       "model_types": [],
       "name": "Microsoft AI: MAI-Image-2.5",
       "provider_model_id": "microsoft/mai-image-2.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13286,7 +13406,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13295,7 +13415,7 @@
       "model_types": [],
       "name": "Microsoft AI: MAI-Image-2.5 Pro",
       "provider_model_id": "microsoft/mai-image-2.5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13400,7 +13520,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13409,7 +13529,7 @@
       "model_types": [],
       "name": "Microsoft AI: MAI-Transcribe 1.5",
       "provider_model_id": "microsoft/mai-transcribe-1.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13732,7 +13852,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13759,7 +13879,7 @@
       ],
       "name": "MiniMax: MiniMax-01",
       "provider_model_id": "minimax/minimax-01",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13833,7 +13953,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13862,7 +13982,7 @@
       ],
       "name": "MiniMax: MiniMax M1",
       "provider_model_id": "minimax/minimax-m1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13890,7 +14010,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13919,7 +14039,7 @@
       ],
       "name": "MiniMax: MiniMax M2",
       "provider_model_id": "minimax/minimax-m2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13947,7 +14067,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13973,7 +14093,7 @@
       ],
       "name": "MiniMax: MiniMax M2-her",
       "provider_model_id": "minimax/minimax-m2-her",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -14001,7 +14121,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -14030,7 +14150,7 @@
       ],
       "name": "MiniMax: MiniMax M2.1",
       "provider_model_id": "minimax/minimax-m2.1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -14603,7 +14723,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -14633,7 +14753,7 @@
       ],
       "name": "Mistral: Devstral 2 2512",
       "provider_model_id": "mistralai/devstral-2512",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -14983,7 +15103,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15013,7 +15133,7 @@
       ],
       "name": "Mistral Large",
       "provider_model_id": "mistralai/mistral-large",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -15041,7 +15161,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15071,7 +15191,7 @@
       ],
       "name": "Mistral Large 2407",
       "provider_model_id": "mistralai/mistral-large-2407",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -15220,7 +15340,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15251,7 +15371,7 @@
       ],
       "name": "Mistral: Mistral Medium 3",
       "provider_model_id": "mistralai/mistral-medium-3",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -15340,7 +15460,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15371,7 +15491,7 @@
       ],
       "name": "Mistral: Mistral Medium 3.1",
       "provider_model_id": "mistralai/mistral-medium-3.1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -15458,7 +15578,65 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "A 12B parameter model with a 128k token context length built by Mistral in collaboration with NVIDIA. The model is multilingual, supporting English, French, German, Spanish, Italian, Portuguese, Chinese, Japanese,...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 131072
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Mistral: Mistral Nemo (TEE)",
+      "provider_model_id": "mistralai/mistral-nemo:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15488,7 +15666,7 @@
       ],
       "name": "Mistral: Saba",
       "provider_model_id": "mistralai/mistral-saba",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -15753,7 +15931,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -15783,7 +15961,7 @@
       ],
       "name": "Mistral: Mixtral 8x22B Instruct",
       "provider_model_id": "mistralai/mixtral-8x22b-instruct",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -16364,7 +16542,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -16393,7 +16571,7 @@
       ],
       "name": "Moondream: Moondream 3 Preview",
       "provider_model_id": "moondream/moondream3-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -16421,7 +16599,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -16450,7 +16628,7 @@
       ],
       "name": "Moondream: Moondream 3.1",
       "provider_model_id": "moondream/moondream3.1-9b-a2b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -16501,7 +16679,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -16529,7 +16707,7 @@
       ],
       "name": "MoonshotAI: Kimi K2 0711",
       "provider_model_id": "moonshotai/kimi-k2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -16557,7 +16735,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -16587,7 +16765,7 @@
       ],
       "name": "MoonshotAI: Kimi K2 0905",
       "provider_model_id": "moonshotai/kimi-k2-0905",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -16615,7 +16793,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -16645,7 +16823,7 @@
       ],
       "name": "MoonshotAI: Kimi K2 Thinking",
       "provider_model_id": "moonshotai/kimi-k2-thinking",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17154,7 +17332,69 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "moonshotai/kimi-k3.2-flash",
+      "description": "Kimi K3.2 Flash is a fast, cost-efficient multimodal reasoning model from Moonshot AI, and the first Flash tier in the Kimi family. It is suited for high-volume and latency-sensitive work...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "MoonshotAI: Kimi K3.2 Flash",
+      "provider_model_id": "moonshotai/kimi-k3.2-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17187,7 +17427,7 @@
       ],
       "name": "MoonshotAI: Kimi K3 (TEE)",
       "provider_model_id": "moonshotai/kimi-k3:tee",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17437,7 +17677,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17446,7 +17686,7 @@
       "model_types": [],
       "name": "Nace.AI: Drex Max",
       "provider_model_id": "nace-ai/drex-max",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17459,7 +17699,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17468,7 +17708,7 @@
       "model_types": [],
       "name": "Nace.AI: Drex Max Finance",
       "provider_model_id": "nace-ai/drex-max-finance",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17504,7 +17744,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17513,7 +17753,7 @@
       "model_types": [],
       "name": "Nace.AI: Drex v1.5",
       "provider_model_id": "nace-ai/drex-v1.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17526,7 +17766,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17535,7 +17775,7 @@
       "model_types": [],
       "name": "Nace.AI: Drex v2.0",
       "provider_model_id": "nace-ai/drex-v2.0",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17609,7 +17849,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17640,7 +17880,7 @@
       ],
       "name": "Nex AGI: Nex-N2.5-Mini",
       "provider_model_id": "nex-agi/nex-n2.5-mini",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17668,7 +17908,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17700,7 +17940,7 @@
       ],
       "name": "Nex AGI: Nex-N2.5-Pro",
       "provider_model_id": "nex-agi/nex-n2.5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17728,7 +17968,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17760,7 +18000,7 @@
       ],
       "name": "Nex AGI: Nex-N2.6",
       "provider_model_id": "nex-agi/nex-n2.6",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17898,7 +18138,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17928,7 +18168,7 @@
       ],
       "name": "Nous: Hermes 4 405B",
       "provider_model_id": "nousresearch/hermes-4-405b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17956,7 +18196,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17965,7 +18205,7 @@
       "model_types": [],
       "name": "NVIDIA: Llama Nemotron Embed VL 1B V2 (free)",
       "provider_model_id": "nvidia/llama-nemotron-embed-vl-1b-v2:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -17978,7 +18218,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17987,7 +18227,7 @@
       "model_types": [],
       "name": "NVIDIA: Llama Nemotron Rerank VL 1B V2 (free)",
       "provider_model_id": "nvidia/llama-nemotron-rerank-vl-1b-v2:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18000,7 +18240,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18009,7 +18249,7 @@
       "model_types": [],
       "name": "NVIDIA: Nemotron 3 Embed 1B (free)",
       "provider_model_id": "nvidia/nemotron-3-embed-1b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18022,7 +18262,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18052,7 +18292,7 @@
       ],
       "name": "NVIDIA: Nemotron 3 Nano 30B A3B",
       "provider_model_id": "nvidia/nemotron-3-nano-30b-a3b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18341,7 +18581,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18370,7 +18610,7 @@
       ],
       "name": "NVIDIA: Nemotron 3.5 Content Safety",
       "provider_model_id": "nvidia/nemotron-3.5-content-safety",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18398,7 +18638,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18427,7 +18667,7 @@
       ],
       "name": "NVIDIA: Nemotron 3.5 Content Safety (free)",
       "provider_model_id": "nvidia/nemotron-3.5-content-safety:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18478,7 +18718,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18487,7 +18727,7 @@
       "model_types": [],
       "name": "NVIDIA: Nemotron 3.5 Decision 8B (free)",
       "provider_model_id": "nvidia/nemotron-3.5-decision-8b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18523,7 +18763,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18532,7 +18772,7 @@
       "model_types": [],
       "name": "NVIDIA: Nemotron 3.5 Embed 1B (free)",
       "provider_model_id": "nvidia/nemotron-3.5-embed-1b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18709,7 +18949,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18718,7 +18958,7 @@
       "model_types": [],
       "name": "NVIDIA: Nemotron 3.5 Rerank 8B (free)",
       "provider_model_id": "nvidia/nemotron-3.5-rerank-8b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18955,7 +19195,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18985,7 +19225,7 @@
       ],
       "name": "OpenAI: GPT-3.5 Turbo (older v0613)",
       "provider_model_id": "openai/gpt-3.5-turbo-0613",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -19013,7 +19253,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -19043,7 +19283,7 @@
       ],
       "name": "OpenAI: GPT-3.5 Turbo 16k",
       "provider_model_id": "openai/gpt-3.5-turbo-16k",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -19071,7 +19311,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -19100,7 +19340,7 @@
       ],
       "name": "OpenAI: GPT-4",
       "provider_model_id": "openai/gpt-4",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -19781,7 +20021,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -19790,7 +20030,7 @@
       "model_types": [],
       "name": "OpenAI: GPT-5 Image",
       "provider_model_id": "openai/gpt-5-image",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -19803,7 +20043,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -19812,7 +20052,7 @@
       "model_types": [],
       "name": "OpenAI: GPT-5 Image Mini",
       "provider_model_id": "openai/gpt-5-image-mini",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -19947,7 +20187,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -19979,7 +20219,7 @@
       ],
       "name": "OpenAI: GPT-5 Pro",
       "provider_model_id": "openai/gpt-5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -23221,7 +23461,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -23230,7 +23470,7 @@
       "model_types": [],
       "name": "OpenAI: GPT Image 1",
       "provider_model_id": "openai/gpt-image-1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -23243,7 +23483,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -23252,7 +23492,7 @@
       "model_types": [],
       "name": "OpenAI: GPT Image 1 Mini",
       "provider_model_id": "openai/gpt-image-1-mini",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -23477,6 +23717,65 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "gpt-oss-120b is an open-weight, 117B-parameter Mixture-of-Experts (MoE) language model from OpenAI designed for high-reasoning, agentic, and general-purpose production use cases. It activates 5.1B parameters per forward pass and is optimized...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 131072
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "OpenAI: gpt-oss-120b (TEE)",
+      "provider_model_id": "openai/gpt-oss-120b:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -23619,7 +23918,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -23651,7 +23950,7 @@
       ],
       "name": "OpenAI: o3",
       "provider_model_id": "openai/o3",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -23679,7 +23978,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -23711,7 +24010,7 @@
       ],
       "name": "OpenAI: o3 Pro",
       "provider_model_id": "openai/o3-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -25237,7 +25536,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -25266,7 +25565,7 @@
       ],
       "name": "Qwen: Qwen2.5 7B Instruct",
       "provider_model_id": "qwen/qwen-2.5-7b-instruct",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -25839,7 +26138,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -25868,7 +26167,7 @@
       ],
       "name": "Qwen: Qwen3 235B A22B Thinking 2507",
       "provider_model_id": "qwen/qwen3-235b-a22b-thinking-2507",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -25985,6 +26284,64 @@
       ],
       "name": "Qwen: Qwen3 30B A3B Instruct 2507",
       "provider_model_id": "qwen/qwen3-30b-a3b-instruct-2507",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "Qwen3-30B-A3B-Instruct-2507 is a 30.5B-parameter mixture-of-experts language model from Qwen, with 3.3B active parameters per inference. It operates in non-thinking mode and is designed for high-quality instruction following, multilingual understanding, and...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Qwen: Qwen3 30B A3B Instruct 2507 (TEE)",
+      "provider_model_id": "qwen/qwen3-30b-a3b-instruct-2507:tee",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -26352,6 +26709,64 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "Qwen3-Coder-Next is an open-weight causal language model optimized for coding agents and local development workflows. It uses a sparse MoE design with 80B total parameters and only 3B activated per...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Qwen: Qwen3 Coder Next (TEE)",
+      "provider_model_id": "qwen/qwen3-coder-next:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -26645,7 +27060,66 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "Qwen3-VL-30B-A3B-Instruct is a multimodal model that unifies strong text generation with visual understanding for images and videos. Its Instruct variant optimizes instruction-following for general multimodal tasks. It excels in perception...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Qwen: Qwen3 VL 30B A3B Instruct (TEE)",
+      "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -26676,7 +27150,7 @@
       ],
       "name": "Qwen: Qwen3 VL 30B A3B Thinking",
       "provider_model_id": "qwen/qwen3-vl-30b-a3b-thinking",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -28411,6 +28885,9 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z"
+      },
       "interfaces": [
         {
           "capabilities": [
@@ -28472,7 +28949,7 @@
         }
       ],
       "provider_model_id": "qwen/qwen3.8-max",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/status": "catalog"
@@ -29337,7 +29814,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -29346,7 +29823,7 @@
       "model_types": [],
       "name": "Recraft: Recraft V4.1 Flash V2 (free)",
       "provider_model_id": "recraft/recraft-v4.1-flash-v2:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -29497,7 +29974,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -29527,7 +30004,7 @@
       ],
       "name": "Recursive: Flint (free)",
       "provider_model_id": "recursive/flint-v1.0:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -30450,7 +30927,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -30478,7 +30955,7 @@
       ],
       "name": "Sao10K: Llama 3.1 Euryale 70B v2.2",
       "provider_model_id": "sao10k/l3.1-euryale-70b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31056,7 +31533,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -31085,7 +31562,7 @@
       ],
       "name": "StepFun: Step 3.5 Flash",
       "provider_model_id": "stepfun/step-3.5-flash",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31237,7 +31714,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-01T10:34:15.471860369Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -31269,7 +31746,7 @@
       ],
       "name": "StepFun: Step 5 Preview",
       "provider_model_id": "stepfun/step-5-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31473,7 +31950,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -31502,7 +31979,7 @@
       ],
       "name": "Tencent: Hunyuan A13B Instruct",
       "provider_model_id": "tencent/hunyuan-a13b-instruct",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31745,7 +32222,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -31775,7 +32252,7 @@
       ],
       "name": "Tencent: Hy3",
       "provider_model_id": "tencent/hy3",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31803,7 +32280,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -31832,7 +32309,7 @@
       ],
       "name": "Tencent: Hy3 preview",
       "provider_model_id": "tencent/hy3-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -31982,7 +32459,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-21T03:04:41.951160561Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32012,7 +32489,7 @@
       ],
       "name": "Tencent: Hy4 preview",
       "provider_model_id": "tencent/hy4-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -32072,6 +32549,66 @@
       ],
       "name": "Tencent: Hy4.1 flash",
       "provider_model_id": "tencent/hy4.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "Hy4.1 flash is an open-weight multimodal reasoning model from Tencent, with 12B active parameters, roughly a quarter of the flagship [Hy4](https://openrouter.ai/tencent/hy4). It accepts text and image input, has a 1M-token...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Tencent: Hy4.1 flash (TEE)",
+      "provider_model_id": "tencent/hy4.1-flash:tee",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -32563,7 +33100,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32593,7 +33130,7 @@
       ],
       "name": "Thinking Machines: Inkling 2 Small (free)",
       "provider_model_id": "thinkingmachines/inkling-2-small:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -32682,7 +33219,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32713,7 +33250,7 @@
       ],
       "name": "Thinking Machines: Inkling Small",
       "provider_model_id": "thinkingmachines/inkling-small",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -32741,7 +33278,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32772,7 +33309,7 @@
       ],
       "name": "Thinking Machines: Inkling Small (free)",
       "provider_model_id": "thinkingmachines/inkling-small:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -32800,7 +33337,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32831,7 +33368,7 @@
       ],
       "name": "Thinking Machines: Inkling (free)",
       "provider_model_id": "thinkingmachines/inkling:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -32917,7 +33454,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32926,7 +33463,7 @@
       "model_types": [],
       "name": "Together: Tev1 4B Experimental",
       "provider_model_id": "togethercomputer/tev1-4b-experimental",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33072,7 +33609,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33101,7 +33638,7 @@
       ],
       "name": "Pareto 26.10",
       "provider_model_id": "unbiased/pareto-26.10",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33129,7 +33666,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33158,7 +33695,7 @@
       ],
       "name": "Pareto 26.10 Preview",
       "provider_model_id": "unbiased/pareto-26.10-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33186,7 +33723,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33215,7 +33752,7 @@
       ],
       "name": "Pareto 26.9",
       "provider_model_id": "unbiased/pareto-26.9",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33243,7 +33780,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33272,7 +33809,7 @@
       ],
       "name": "ReMM SLERP 13B",
       "provider_model_id": "undi95/remm-slerp-l2-13b",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33405,7 +33942,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33435,7 +33972,7 @@
       ],
       "name": "Upstage: Solar Mini 4",
       "provider_model_id": "upstage/solar-mini4",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33582,7 +34119,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33592,7 +34129,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: rerank-2.5",
       "provider_model_id": "voyageai/rerank-2.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33605,7 +34142,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33615,7 +34152,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: rerank-2.5-lite",
       "provider_model_id": "voyageai/rerank-2.5-lite",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33628,7 +34165,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33638,7 +34175,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: rerank-3",
       "provider_model_id": "voyageai/rerank-3",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33651,7 +34188,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33661,7 +34198,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: rerank-3-lite",
       "provider_model_id": "voyageai/rerank-3-lite",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33674,7 +34211,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33684,7 +34221,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: voyage-4",
       "provider_model_id": "voyageai/voyage-4",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33697,7 +34234,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33707,7 +34244,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: voyage-4-large",
       "provider_model_id": "voyageai/voyage-4-large",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33720,7 +34257,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33730,7 +34267,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: voyage-4-lite",
       "provider_model_id": "voyageai/voyage-4-lite",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33743,7 +34280,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33753,7 +34290,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: voyage-code-4",
       "provider_model_id": "voyageai/voyage-code-4",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -33766,7 +34303,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -33776,7 +34313,7 @@
       "model_types": [],
       "name": "VoyageAI by MongoDB: voyage-multimodal-3.5",
       "provider_model_id": "voyageai/voyage-multimodal-3.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -34455,7 +34992,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -34530,7 +35067,7 @@
       ],
       "name": "SpaceXAI: Grok Build 0.1",
       "provider_model_id": "x-ai/grok-build-0.1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -34669,7 +35206,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -34678,7 +35215,7 @@
       "model_types": [],
       "name": "SpaceXAI: Grok STT 1.0",
       "provider_model_id": "x-ai/grok-stt-1.0",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -34737,7 +35274,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -34812,7 +35349,7 @@
       ],
       "name": "Xiaomi: MiMo-V2.5",
       "provider_model_id": "xiaomi/mimo-v2.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -34838,7 +35375,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -34911,7 +35448,7 @@
       ],
       "name": "Xiaomi: MiMo-V2.5-Pro",
       "provider_model_id": "xiaomi/mimo-v2.5-pro",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -35306,7 +35843,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-02T11:27:06.955192Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35336,7 +35873,7 @@
       ],
       "name": "XingChen: Xing4.0 29B A4B (free)",
       "provider_model_id": "xingchen-agi/xing4.0-29b-a4b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -35364,7 +35901,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35393,7 +35930,7 @@
       ],
       "name": "Z.ai: GLM 4.5",
       "provider_model_id": "z-ai/glm-4.5",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -35479,7 +36016,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35509,7 +36046,7 @@
       ],
       "name": "Z.ai: GLM 4.5V",
       "provider_model_id": "z-ai/glm-4.5v",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -35835,7 +36372,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35864,7 +36401,7 @@
       ],
       "name": "Z.ai: GLM 5 Turbo",
       "provider_model_id": "z-ai/glm-5-turbo",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -37634,7 +38171,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-01T10:34:15.471860369Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -37668,7 +38205,7 @@
       ],
       "name": "Google: Gemini Hydrogen Latest",
       "provider_model_id": "~google/gemini-hydrogen-latest",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -37930,7 +38467,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "checked_at": "2026-12-28T02:00:16.893907592Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -37963,7 +38500,7 @@
       ],
       "name": "MoonshotAI: Kimi Latest (TEE)",
       "provider_model_id": "~moonshotai/kimi-latest:tee",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",

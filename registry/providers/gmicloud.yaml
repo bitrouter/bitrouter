@@ -444,6 +444,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "interfaces": [
         {
           "operation": "generation",

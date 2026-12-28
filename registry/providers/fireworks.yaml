@@ -323,6 +323,1133 @@
       "sync": {
         "field_owners": {}
       }
+    },
+    {
+      "canonical_id": "fireworks/ember-1",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/ember-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.3-flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/glm-5p3-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.4",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/glm-5p4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "tencent/hy4-flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 524288
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.003,
+              "no_cache": 0.07
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.281
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 524288
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.003,
+              "no_cache": 0.07
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.281
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 524288
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.003,
+              "no_cache": 0.07
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.281
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/hy4-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "thinkingmachines/inkling-2-mini",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/inkling-2-mini",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "thinkingmachines/inkling-2-small",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.0
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.0
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.0
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/inkling-2-small",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k3.1-pro",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 10.0
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 10.0
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 10.0
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/kimi-k3p1-pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.6
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.6
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.015,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.6
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/minimax-m3p1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/MiniMax-M4",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.05,
+              "no_cache": 0.8
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 3.1
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.05,
+              "no_cache": 0.8
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 3.1
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.05,
+              "no_cache": 0.8
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 3.1
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "meta/muse-spark-open",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.15,
+              "no_cache": 1.25
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.25
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.15,
+              "no_cache": 1.25
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.25
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.15,
+              "no_cache": 1.25
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.25
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/muse-spark-open",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.12,
+              "no_cache": 0.6
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 2.4
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.12,
+              "no_cache": 0.6
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 2.4
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.12,
+              "no_cache": 0.6
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 2.4
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/nemotron-3-ultra-nvfp4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.01,
+              "no_cache": 0.05
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.2
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.01,
+              "no_cache": 0.05
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.2
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.01,
+              "no_cache": 0.05
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.2
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.25,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 6.0
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.25,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 6.0
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.25,
+              "no_cache": 2.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 6.0
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/qwen3p8-max",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "alibaba/qwen4-max",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.075,
+              "no_cache": 1.5
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.5
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.075,
+              "no_cache": 1.5
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.5
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048573
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.075,
+              "no_cache": 1.5
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.5
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/qwen4-max",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/ultramarine-1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
     }
   ],
   "name": "fireworks",
