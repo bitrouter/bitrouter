@@ -31,6 +31,7 @@
       "interfaces": [
         {
           "capabilities": [
+            "image_input",
             "reasoning",
             "structured_outputs",
             "tools"
@@ -120,6 +121,7 @@
       "interfaces": [
         {
           "capabilities": [
+            "image_input",
             "structured_outputs",
             "tools"
           ],
@@ -148,6 +150,7 @@
       "interfaces": [
         {
           "capabilities": [
+            "image_input",
             "structured_outputs",
             "tools"
           ],
@@ -166,6 +169,208 @@
         }
       ],
       "provider_model_id": "ministral-3b-2512",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistral/mistral-5-nano",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.0125,
+              "no_cache": 0.105
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.3
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistral-5-nano",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistral/mistral-5-flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.025,
+              "no_cache": 0.21
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.6
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistral-5-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.4",
+      "interfaces": [
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.18,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-glm-5-4",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.3",
+      "interfaces": [
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.14,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-glm-5-3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "zhipuai/glm-5.3-flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.5
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-glm-5-3-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4.1-flash-1017",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.007,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-v4-1-flash-1017",
       "status": "active",
       "sync": {
         "field_owners": {}

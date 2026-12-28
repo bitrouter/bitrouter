@@ -434,6 +434,12 @@
         "provider_model_id": "qwen/qwen2.5-vl-72b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen2.5-VL-72B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen2-5-vl-72b-instruct",
@@ -454,6 +460,12 @@
         "provider_model_id": "qwen/qwen-2.5-72b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen2.5-72B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen2.5-72B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen2.5-72b-instruct",
@@ -500,6 +512,12 @@
         "provider_model_id": "qwen/qwen-2.5-coder-32b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen2.5-Coder-32B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen2.5-coder-32b-instruct",
@@ -520,6 +538,12 @@
         "provider_model_id": "qwen/qwen3-14b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-14B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-14B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-14b",
@@ -540,6 +564,12 @@
         "provider_model_id": "qwen/qwen3-235b-a22b-2507",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-235B-A22B-Instruct-2507",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-235b-a22b-instruct-2507",
@@ -580,6 +610,12 @@
         "provider_model_id": "qwen/qwen3-30b-a3b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-30B-A3B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-30B-A3B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-30b-a3b",
@@ -626,6 +662,12 @@
         "provider_model_id": "qwen/qwen3-32b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-32B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-32B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-32b",
@@ -686,6 +728,12 @@
         "provider_model_id": "qwen/qwen3-coder-30b-a3b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-coder-30b-a3b-instruct",
@@ -706,6 +754,12 @@
         "provider_model_id": "qwen/qwen3-coder",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-Coder-480B-A35B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-Coder-480B-A35B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-coder-480b-a35b-instruct",
@@ -746,6 +800,12 @@
         "provider_model_id": "qwen/qwen3-coder-next",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-Coder-Next",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-Coder-Next",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-coder-next",
@@ -818,6 +878,12 @@
         "provider_model_id": "qwen/qwen3-next-80b-a3b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-Next-80B-A3B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-Next-80B-A3B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-next-80b-a3b-instruct",
@@ -898,6 +964,12 @@
         "provider_model_id": "qwen/qwen3-vl-235b-a22b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-VL-235B-A22B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-vl-235b-a22b-instruct",
@@ -930,6 +1002,12 @@
         "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-vl-30b-a3b-instruct",
@@ -970,6 +1048,12 @@
         "provider_model_id": "qwen/qwen3-vl-8b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3-VL-8B-Instruct",
+        "source_url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3-vl-8b-instruct",
@@ -1029,6 +1113,12 @@
         "provider_model_id": "qwen/qwen3.5-27b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.5-27B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.5-27B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-27b",
@@ -1075,6 +1165,12 @@
         "provider_model_id": "qwen/qwen3.5-35b-a3b",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.5-35B-A3B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.5-35B-A3B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-35b-a3b",
@@ -1107,6 +1203,12 @@
         "provider_model_id": "qwen/qwen3.5-397b-a17b",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.5-397B-A17B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.5-397B-A17B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-397b-a17b",
@@ -1127,6 +1229,12 @@
         "provider_model_id": "qwen/qwen3.5-9b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.5-9B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.5-9B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.5-9b",
@@ -1259,6 +1367,12 @@
         "provider_model_id": "qwen/qwen3.6-27b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.6-27B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.6-27B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.6-27b",
@@ -1311,6 +1425,12 @@
         "provider_model_id": "qwen/qwen3.6-35b-a3b",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.6-35B-A3B",
+        "source_url": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen3.6-35b-a3b",
@@ -1898,6 +2018,12 @@
         "provider_model_id": "qwen/qwen4-35b-a3b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-05T03:30:25.515580979Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen4-35B-A3B",
+        "source_url": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen4-35b-a3b",
@@ -1962,6 +2088,12 @@
         "provider_model_id": "qwen4-max",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/qwen4-max",
+        "source_url": "https://fireworks.ai/models/fireworks/qwen4-max",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "alibaba/qwen4-max",
@@ -2381,6 +2513,12 @@
         "provider_model_id": "claude-fable-5-2",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "claude-code",
+        "provider_model_id": "claude-fable-5-2",
+        "source_url": "https://code.claude.com/docs/en/model-config",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "anthropic/claude-fable-5-2",
@@ -2829,6 +2967,12 @@
         "provider_model_id": "claude-opus-5-6",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "claude-code",
+        "provider_model_id": "claude-opus-5-6",
+        "source_url": "https://code.claude.com/docs/en/model-config",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "anthropic/claude-opus-5-6",
@@ -3066,6 +3210,12 @@
         "provider_model_id": "claude-sonnet-5-6",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "claude-code",
+        "provider_model_id": "claude-sonnet-5-6",
+        "source_url": "https://code.claude.com/docs/en/model-config",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "anthropic/claude-sonnet-5-6",
@@ -3927,6 +4077,12 @@
         "provider_model_id": "bytedance/ui-tars-1.5-7b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "ByteDance-Seed/UI-TARS-1.5-7B",
+        "source_url": "https://huggingface.co/ByteDance-Seed/UI-TARS-1.5-7B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "bytedance-seed/ui-tars-1.5-7b",
@@ -4445,6 +4601,12 @@
         "provider_model_id": "deepseek/deepseek-r1-0528",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-R1-0528",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-0528",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-r1-0528",
@@ -4467,10 +4629,42 @@
   {
     "bindings": [
       {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V3",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V3",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      }
+    ],
+    "canonical_id": "deepseek/deepseek-v3",
+    "observed_at": "2026-12-28T04:17:44.328Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V3-0324",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V3-0324",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      }
+    ],
+    "canonical_id": "deepseek/deepseek-v3-0324",
+    "observed_at": "2026-12-28T04:17:44.328Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "byteplus",
         "provider_model_id": "deepseek-v3.1",
         "source_url": "https://docs.byteplus.com/en/docs/ModelArk",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V3.1",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V3.1",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v3.1",
@@ -4578,6 +4772,12 @@
         "provider_model_id": "deepseek/deepseek-v4-flash-0731",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-flash-0731",
@@ -4591,6 +4791,12 @@
         "provider_model_id": "deepseek/deepseek-v4-flash-vision-exp",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-flash-vision-exp",
@@ -4683,6 +4889,12 @@
         "provider_model_id": "deepseek-v4-pro-0813",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-pro-0813",
@@ -4756,6 +4968,12 @@
         "provider_model_id": "deepseek-v4.1-flash",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4.1-flash",
@@ -4775,6 +4993,24 @@
         "provider_model_id": "deepseek/deepseek-v4.1-flash-1017",
         "source_url": "https://github.com/bitrouter/bitrouter/blob/a1dc3a5beaf73c0fd90dbd5d47aa339c5aa524c3/registry/providers/novita.yaml",
         "verified_at": "2026-10-23T19:52:32Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "deepseek-v4-1-flash-1017",
+        "source_url": "https://docs.mistral.ai/models/deepseek-v4-flash-1017",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4.1-flash-1017",
@@ -4801,6 +5037,18 @@
         "provider_model_id": "deepseek/deepseek-v4.1-flash-1214",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-15T15:59:31.745161709Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "source_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4.1-flash-1214",
@@ -5087,6 +5335,12 @@
         "provider_model_id": "elorian/glimpse",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "elorian-labs/glimpse-1.0",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "elorian-labs/glimpse-1.0",
@@ -5100,6 +5354,12 @@
         "provider_model_id": "fireworks/ember-1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/ember-1",
+        "source_url": "https://fireworks.ai/models/fireworks/ember-1",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "fireworks/ember-1",
@@ -6321,6 +6581,12 @@
         "provider_model_id": "google/gemma-3-12b-it",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "google/gemma-3-12b-it",
+        "source_url": "https://huggingface.co/google/gemma-3-12b-it",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "google/gemma-3-12b-it",
@@ -6334,6 +6600,12 @@
         "provider_model_id": "google/gemma-3-27b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "google/gemma-3-27b-it",
+        "source_url": "https://huggingface.co/google/gemma-3-27b-it",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "google/gemma-3-27b-it",
@@ -6347,6 +6619,12 @@
         "provider_model_id": "google/gemma-3-4b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "google/gemma-3-4b-it",
+        "source_url": "https://huggingface.co/google/gemma-3-4b-it",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "google/gemma-3-4b-it",
@@ -6360,6 +6638,12 @@
         "provider_model_id": "google/gemma-4-26b-a4b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "google/gemma-4-26B-A4B-it",
+        "source_url": "https://huggingface.co/google/gemma-4-26B-A4B-it",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "google/gemma-4-26b-a4b-it",
@@ -6399,6 +6683,12 @@
         "provider_model_id": "google/gemma-4-31b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "google/gemma-4-31B-it",
+        "source_url": "https://huggingface.co/google/gemma-4-31B-it",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "google/gemma-4-31b-it",
@@ -6578,6 +6868,12 @@
         "provider_model_id": "gryphe/mythomax-l2-13b",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Gryphe/MythoMax-L2-13b",
+        "source_url": "https://huggingface.co/Gryphe/MythoMax-L2-13b",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "gryphe/mythomax-l2-13b",
@@ -6734,6 +7030,12 @@
         "provider_model_id": "ibm-granite/granite-4.2-8b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "ibm-granite/granite-4.2-8b",
+        "source_url": "https://huggingface.co/ibm-granite/granite-4.2-8b",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "ibm/granite-4.2-8b",
@@ -6928,6 +7230,12 @@
         "provider_model_id": "inclusionai/lingsante-3.1-air-vl",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-27T04:01:56.954162383Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "inclusionAI/LingSante-3.1-air-VL",
+        "source_url": "https://huggingface.co/inclusionAI/LingSante-3.1-air-VL",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "inclusionai/lingsante-3.1-air-vl",
@@ -7352,6 +7660,12 @@
         "provider_model_id": "liquid/lfm-2.5-24b-a2b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "LiquidAI/LFM2.5-24B-A2B",
+        "source_url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "liquid/lfm2.5-24b-a2b",
@@ -7372,6 +7686,12 @@
         "provider_model_id": "liquid/lfm-3-1.7b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "LiquidAI/LFM3-1.7B",
+        "source_url": "https://huggingface.co/LiquidAI/LFM3-1.7B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "liquid/lfm3-1.7b",
@@ -7464,6 +7784,12 @@
         "provider_model_id": "meta-llama/llama-3.1-70b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-llama/Llama-3.1-70B-Instruct",
+        "source_url": "https://huggingface.co/meta-llama/Llama-3.1-70B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/llama-3.1-70b-instruct",
@@ -7490,6 +7816,12 @@
         "provider_model_id": "meta-llama/llama-3.1-8b-instruct",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-llama/Llama-3.1-8B-Instruct",
+        "source_url": "https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/llama-3.1-8b-instruct",
@@ -7530,6 +7862,12 @@
         "provider_model_id": "meta-llama/llama-3.2-3b-instruct",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-llama/Llama-3.2-3B-Instruct",
+        "source_url": "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/llama-3.2-3b-instruct",
@@ -7556,6 +7894,12 @@
         "provider_model_id": "meta-llama/llama-3.3-70b-instruct",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-llama/Llama-3.3-70B-Instruct",
+        "source_url": "https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/llama-3.3-70b-instruct",
@@ -7616,6 +7960,12 @@
         "provider_model_id": "meta-llama/llama-guard-4-12b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-llama/Llama-Guard-4-12B",
+        "source_url": "https://huggingface.co/meta-llama/Llama-Guard-4-12B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/llama-guard-4-12b",
@@ -7694,6 +8044,18 @@
         "provider_model_id": "meta/muse-glimmer-30b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "meta-models/Muse-Glimmer-30B",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "meta-models/Muse-Glimmer-30B",
+        "source_url": "https://huggingface.co/meta-models/Muse-Glimmer-30B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/muse-glimmer-30b",
@@ -7830,6 +8192,18 @@
         "provider_model_id": "meta/muse-spark-open",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "meta-models/Muse-Spark-Open-816B-A42B",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/muse-spark-open",
+        "source_url": "https://fireworks.ai/models/fireworks/muse-spark-open",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "meta/muse-spark-open",
@@ -8116,6 +8490,12 @@
         "provider_model_id": "microsoft/phi-4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "microsoft/phi-4",
+        "source_url": "https://huggingface.co/microsoft/phi-4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "microsoft/phi-4",
@@ -8552,6 +8932,12 @@
         "provider_model_id": "accounts/fireworks/models/minimax-m3",
         "source_url": "https://docs.fireworks.ai/serverless/pricing",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "MiniMaxAI/MiniMax-M3",
+        "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M3",
@@ -8602,6 +8988,24 @@
         "provider_model_id": "minimax-m3.1-flash",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "MiniMaxAI/MiniMax-M3.1-Flash",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/minimax-m3p1-flash",
+        "source_url": "https://fireworks.ai/models/fireworks/minimax-m3p1-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "MiniMaxAI/MiniMax-M3.1-Flash",
+        "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M3.1-Flash",
@@ -8641,6 +9045,12 @@
         "provider_model_id": "minimax-m4",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/minimax-m4",
+        "source_url": "https://fireworks.ai/models/fireworks/minimax-m4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "minimax/MiniMax-M4",
@@ -8870,6 +9280,12 @@
         "provider_model_id": "mistralai/mistral-5-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-18T01:20:17.355252828Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "mistral-5-flash",
+        "source_url": "https://docs.mistral.ai/models/mistral-5-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "mistral/mistral-5-flash",
@@ -8890,6 +9306,12 @@
         "provider_model_id": "mistralai/mistral-5-nano",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-18T01:20:17.355252828Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "mistral-5-nano",
+        "source_url": "https://docs.mistral.ai/models/mistral-5-nano",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "mistral/mistral-5-nano",
@@ -9722,6 +10144,12 @@
         "provider_model_id": "kimi-k2.7-code",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "moonshotai/Kimi-K2.7-Code",
+        "source_url": "https://huggingface.co/moonshotai/Kimi-K2.7-Code",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.7-code",
@@ -9881,6 +10309,24 @@
         "provider_model_id": "moonshotai/kimi-k3.1-pro",
         "source_url": "https://github.com/bitrouter/bitrouter/blob/66cd3b8d7aa33aa9828b4de3dbe9a7fbf454dbd7/registry/providers/openrouter.yaml",
         "verified_at": "2026-10-28T19:35:49Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "moonshotai/Kimi-K3.1-Pro",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/kimi-k3p1-pro",
+        "source_url": "https://fireworks.ai/models/fireworks/kimi-k3p1-pro",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "moonshotai/Kimi-K3.1-Pro",
+        "source_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3.1-pro",
@@ -11653,6 +12099,12 @@
         "provider_model_id": "openai/gpt-6.2-astra",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-18T03:32:21.661001453Z"
+      },
+      {
+        "provider": "openai-codex",
+        "provider_model_id": "gpt-6.2-astra",
+        "source_url": "https://developers.openai.com/codex/models/",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "openai/gpt-6.2-astra",
@@ -11692,6 +12144,12 @@
         "provider_model_id": "openai/gpt-6.2-sol",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-18T03:32:21.661001453Z"
+      },
+      {
+        "provider": "openai-codex",
+        "provider_model_id": "gpt-6.2-sol",
+        "source_url": "https://developers.openai.com/codex/models/",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "openai/gpt-6.2-sol",
@@ -11724,6 +12182,12 @@
         "provider_model_id": "gpt-6.3-astra",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "openai-codex",
+        "provider_model_id": "gpt-6.3-astra",
+        "source_url": "https://developers.openai.com/codex/models/",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "openai/gpt-6.3-astra",
@@ -11960,6 +12424,18 @@
         "provider_model_id": "openai/gpt-oss-20b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "groq",
+        "provider_model_id": "openai/gpt-oss-20b",
+        "source_url": "https://console.groq.com/docs/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "openai/gpt-oss-20b",
+        "source_url": "https://huggingface.co/openai/gpt-oss-20b",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "openai/gpt-oss-20b",
@@ -11986,6 +12462,12 @@
         "provider_model_id": "openai/gpt-oss-safeguard-20b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "openai/gpt-oss-safeguard-20b",
+        "source_url": "https://huggingface.co/openai/gpt-oss-safeguard-20b",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "openai/gpt-oss-safeguard-20b",
@@ -12516,6 +12998,12 @@
         "provider_model_id": "prime-intellect/intellect-4",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-20T00:38:43.342410263Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "PrimeIntellect/INTELLECT-4",
+        "source_url": "https://huggingface.co/PrimeIntellect/INTELLECT-4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "prime-intellect/intellect-4",
@@ -12568,6 +13056,12 @@
         "provider_model_id": "radixark/daisyrose-27b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-21T03:04:41.951160561Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "RadixArk/DaisyRose-27B",
+        "source_url": "https://huggingface.co/RadixArk/DaisyRose-27B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "radixark/daisyrose-27b",
@@ -12867,6 +13361,12 @@
         "provider_model_id": "reflection/beam-1.0-501b-a23b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "reflection/Beam-1.0-501B-A23B",
+        "source_url": "https://huggingface.co/reflection/Beam-1.0-501B-A23B",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "reflection/beam-1.0-501b-a23b",
@@ -13024,6 +13524,12 @@
         "provider_model_id": "ricursiveai/ripple-65b-preview",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "ricursive-ai/Ripple-65B-Preview",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "ricursiveai/ripple-65b-preview",
@@ -13425,6 +13931,12 @@
         "provider_model_id": "step-5",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "stepfun-ai/Step-5",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "stepfun/step-5",
@@ -13699,6 +14211,18 @@
         "provider_model_id": "hy4",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "tencent/Hy4",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "tencent/Hy4",
+        "source_url": "https://huggingface.co/tencent/Hy4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "tencent/hy4",
@@ -13724,6 +14248,18 @@
         "provider_model_id": "hy4-flash",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/hy4-flash",
+        "source_url": "https://fireworks.ai/models/fireworks/hy4-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "tencent/Hy4-flash",
+        "source_url": "https://huggingface.co/tencent/Hy4-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "tencent/hy4-flash",
@@ -13762,6 +14298,12 @@
         "provider_model_id": "tencent/hy4.1-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-25T09:38:41.324293243Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "tencent/Hy4.1-flash",
+        "source_url": "https://huggingface.co/tencent/Hy4.1-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "tencent/hy4.1-flash",
@@ -13905,6 +14447,18 @@
         "provider_model_id": "thinkingmachines/inkling-2-mini",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-22T02:01:26.578833611Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/inkling-2-mini",
+        "source_url": "https://fireworks.ai/models/fireworks/inkling-2-mini",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "thinkingmachines/Inkling-2-Mini",
+        "source_url": "https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "thinkingmachines/inkling-2-mini",
@@ -13931,6 +14485,24 @@
         "provider_model_id": "thinkingmachines/inkling-2-small",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "thinkingmachines/Inkling-2-Small",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/inkling-2-small",
+        "source_url": "https://fireworks.ai/models/fireworks/inkling-2-small",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "thinkingmachines/Inkling-2-Small",
+        "source_url": "https://huggingface.co/thinkingmachines/Inkling-2-Small",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "thinkingmachines/inkling-2-small",
@@ -14016,6 +14588,12 @@
         "provider_model_id": "tngtech/deepseek-r1t2-chimera",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-26T04:03:15.613725240Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "tngtech/DeepSeek-TNG-R1T2-Chimera",
+        "source_url": "https://huggingface.co/tngtech/DeepSeek-TNG-R1T2-Chimera",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "tngtech/deepseek-tng-r1t2-chimera",
@@ -15326,6 +15904,12 @@
         "provider_model_id": "xiaomi/mimo-v2.6-flash-mopd",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-25T04:51:11.325116214Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
+        "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "xiaomi/mimo-v2.6-flash-mopd",
@@ -15536,6 +16120,12 @@
         "provider_model_id": "glm-4.6",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-4.6",
+        "source_url": "https://huggingface.co/zai-org/GLM-4.6",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.6",
@@ -15588,6 +16178,12 @@
         "provider_model_id": "glm-4.7",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-4.7",
+        "source_url": "https://huggingface.co/zai-org/GLM-4.7",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.7",
@@ -15608,6 +16204,12 @@
         "provider_model_id": "z-ai/glm-4.7-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-4.7-Flash",
+        "source_url": "https://huggingface.co/zai-org/GLM-4.7-Flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-4.7-flash",
@@ -15932,6 +16534,12 @@
         "provider_model_id": "zai-org/GLM-5.3",
         "source_url": "https://router.huggingface.co/v1/models",
         "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "zai-glm-5-3",
+        "source_url": "https://docs.mistral.ai/models/zai-glm-5-3",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.3",
@@ -15982,6 +16590,30 @@
         "provider_model_id": "glm-5.3-flash",
         "source_url": "https://opencode.ai/docs/go/",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "zai-glm-5-3-flash",
+        "source_url": "https://docs.mistral.ai/models/zai-glm-5-3-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "zai-org/GLM-5.3-Flash",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/glm-5p3-flash",
+        "source_url": "https://fireworks.ai/models/fireworks/glm-5p3-flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-5.3-Flash",
+        "source_url": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.3-flash",
@@ -16182,6 +16814,24 @@
         "provider_model_id": "glm-5.4",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "zai-glm-5-4",
+        "source_url": "https://docs.mistral.ai/models/zai-glm-5-4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/glm-5p4",
+        "source_url": "https://fireworks.ai/models/fireworks/glm-5p4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-5.4",
+        "source_url": "https://huggingface.co/zai-org/GLM-5.4",
+        "verified_at": "2026-12-28T04:17:44.328Z"
       }
     ],
     "canonical_id": "zhipuai/glm-5.4",

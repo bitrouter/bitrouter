@@ -220,6 +220,39 @@
         }
       ],
       "canonical_id": "anthropic/claude-haiku-5-5"
+    },
+    {
+      "provider_model_id": "claude-opus-5-6",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "messages",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "anthropic/claude-opus-5-6"
+    },
+    {
+      "provider_model_id": "claude-sonnet-5-6",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "messages",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "anthropic/claude-sonnet-5-6"
+    },
+    {
+      "provider_model_id": "claude-fable-5-2",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "messages",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "anthropic/claude-fable-5-2"
     }
   ]
 }
