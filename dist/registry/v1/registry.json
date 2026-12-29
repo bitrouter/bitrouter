@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-28T04:17:44.328Z",
+  "as_of": "2026-12-29T04:05:19.532166258Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.8",
   "data": {
@@ -15677,6 +15677,7 @@
             "status": "active"
           },
           {
+            "canonical_id": "paperinstruments/ultramarine-1-flash",
             "interfaces": [
               {
                 "capabilities": [
@@ -21064,6 +21065,17 @@
             "interfaces": [],
             "provider_model_id": "kimi-k3.1-pro-highspeed",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:05:10.566697979Z",
+              "scope": "account",
+              "source_url": "https://api.moonshot.ai/v1/models"
+            },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
+            "interfaces": [],
+            "provider_model_id": "kimi-k3.2-flash",
+            "status": "active"
           }
         ],
         "name": "moonshotai",
@@ -21625,14 +21637,27 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:17.285377385Z",
+              "checked_at": "2026-12-29T04:05:11.030050743Z",
               "scope": "public",
               "source_url": "https://api.novita.ai/openai/models"
             },
             "description": "Hybrid reasoning model with a 1M-token context window, featuring 560B total parameters and 25B activated parameters.",
             "interfaces": [],
-            "name": "Ling 3.1 Flash 1019",
+            "name": "Ling 3.1 Flash",
             "provider_model_id": "inclusionai/ling-3.1-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:05:11.030050743Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "canonical_id": "inclusionai/ling-3.3-flash",
+            "description": "Ling-3.3-flash is a native multimodal model developed by Baile, featuring a hybrid linear MoE architecture with approximately 560B total parameters and about 25B activations per token. The model supports 1M context length and is designed for complex agent tasks requiring visual comprehension, programming, and tool invocation.",
+            "interfaces": [],
+            "name": "Ling 3.3 Flash",
+            "provider_model_id": "inclusionai/ling-3.3-flash",
             "status": "active"
           },
           {
@@ -32257,7 +32282,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32336,7 +32361,7 @@
             ],
             "name": "Google: Gemini 2.5 Pro Preview 06-05",
             "provider_model_id": "google/gemini-2.5-pro-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32407,7 +32432,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32417,7 +32442,7 @@
             "model_types": [],
             "name": "Google: Nano Banana Pro (Gemini 3 Pro Image Preview)",
             "provider_model_id": "google/gemini-3-pro-image-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32435,7 +32460,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32445,7 +32470,7 @@
             "model_types": [],
             "name": "Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)",
             "provider_model_id": "google/gemini-3.1-flash-image-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32502,7 +32527,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32537,7 +32562,7 @@
             ],
             "name": "Google: Gemini 3.1 Flash Lite Preview",
             "provider_model_id": "google/gemini-3.1-flash-lite-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -43218,7 +43243,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43228,7 +43253,7 @@
             "model_types": [],
             "name": "Perplexity: Decider Flash V1.2",
             "provider_model_id": "perplexity/pplx-decider-flash-v1.2",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -43330,7 +43355,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43338,7 +43363,9 @@
             "description": "Sonar is lightweight, affordable, fast, and simple to use — now featuring citations and the ability to customize sources. It is designed for companies seeking to integrate lightweight question-and-answer features...",
             "interfaces": [
               {
-                "capabilities": [],
+                "capabilities": [
+                  "structured_outputs"
+                ],
                 "input_modalities": [
                   "text",
                   "image"
@@ -43362,7 +43389,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43371,7 +43398,8 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "reasoning"
+                  "reasoning",
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text"
@@ -43462,7 +43490,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43471,7 +43499,8 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "reasoning"
+                  "reasoning",
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text",
@@ -52326,7 +52355,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -52336,7 +52365,7 @@
             "model_types": [],
             "name": "Perplexity: Decider Flash Latest",
             "provider_model_id": "~perplexity/pplx-decider-flash-latest",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -56994,6 +57023,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-29T04:05:16.818230038Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash",
+            "provider_model_id": "kimi-k3.2-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -58876,7 +58916,7 @@
           },
           {
             "canonical_id": "deepseek/deepseek-v4.1-flash",
-            "description": "DeepSeek V4.1 Flash (1017), an efficient MoE model with a 1M-token context window, image input, Engram memory, built-in speculative decoding, and tool calling",
+            "description": "DeepSeek V4.1 Flash uses the 1214 weights and supports a 1M-token context window, image input, and tool calling.",
             "interfaces": [
               {
                 "operation": "generation",
