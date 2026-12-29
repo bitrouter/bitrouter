@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.8](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.7...v1.0.0-beta.8)
+
+
+### ⛰️ Features
+
+- *(ai)* Keep converted answers with native reasoning ([#1189](https://github.com/bitrouter/bitrouter/pull/1189)) - ([29ef803](https://github.com/bitrouter/bitrouter/commit/29ef80314e757c0b3d43d8390f37c3dfa5788b6c))
+- *(registry)* [**breaking**] Switch to the models.dev names ([#1184](https://github.com/bitrouter/bitrouter/pull/1184)) - ([199349d](https://github.com/bitrouter/bitrouter/commit/199349d4487da94273d4aaf13f6405292e78cc13))
+
+### ⚙️ Miscellaneous Tasks
+
+- Sync registry catalog ([#1183](https://github.com/bitrouter/bitrouter/pull/1183)) - ([f3aefe8](https://github.com/bitrouter/bitrouter/commit/f3aefe88819a0e1e4ebe43388ebf0a9bc0c8abc8))
+
+
 ### Changed
 
 - Canonical model names now follow models.dev: 255 models are renamed, such as
