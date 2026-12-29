@@ -159,7 +159,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "capabilities": [
@@ -232,7 +232,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "interfaces": [
         {
           "operation": "generation",
@@ -279,7 +279,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -331,6 +331,7 @@
         "scope": "account",
         "source_url": "https://api.minimax.io/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M4",
       "interfaces": [],
       "provider_model_id": "MiniMax-M4",
       "status": "active",
@@ -347,6 +348,7 @@
         "scope": "account",
         "source_url": "https://api.minimax.io/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M4-Highspeed",
       "interfaces": [],
       "provider_model_id": "MiniMax-M4-Highspeed",
       "status": "active",

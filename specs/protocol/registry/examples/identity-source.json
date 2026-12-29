@@ -1,13 +1,13 @@
 {
-  "kind": "openrouter",
+  "kind": "models_dev",
+  "providers": {
+    "example": "example",
+    "feed-example": "feed-example"
+  },
   "request": {
-    "url": "https://openrouter.ai/api/v1/models",
-    "query": {
-      "output_modalities": "all"
-    },
+    "url": "https://models.dev/experimental/v2.0/api.json",
     "auth": {
-      "kind": "bearer",
-      "env": "OPENROUTER_REGISTRY_API_KEY"
+      "kind": "none"
     }
   }
 }

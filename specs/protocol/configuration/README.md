@@ -3,11 +3,11 @@
 Status: **accepted, `configuration/1.0.0-beta.10`**.
 
 Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
-sessions. A beta.10 reader accepts beta.9 documents.
+sessions, the `server_tools.sandbox` mapping and native client tool opt-ins. A
+beta.10 reader accepts beta.9 documents.
 
-Beta.9 adds optional Chat streaming usage policies, one-hour cache-write
-rates, the `server_tools.sandbox` mapping and native client tool opt-ins. A
-beta.9 reader accepts beta.8 documents. Earlier readers may ignore
+Beta.9 adds optional Chat streaming usage policies and one-hour cache-write
+rates. A beta.9 reader accepts beta.8 documents. Earlier readers may ignore
 these settings. Remove the new keys and disable routes that depend on them
 before downgrading.
 
@@ -149,6 +149,16 @@ with `supports_stream_options: false`, on other protocols or on buffered
 requests, and registry documents do not carry it. Writers omit it when false,
 which preserves existing serialized compatibility and retained target encodings.
 Remove it before downgrading to a reader that does not know it.
+
+`reasoning_placeholder` exists for all three protocols and defaults to false.
+Set it only for a target that refuses replayed tool calls without the reasoning
+that led to them, as DeepSeek does for calls it did not issue itself. The gateway
+then adds blank reasoning to each assistant turn that calls tools and carries
+none: an empty Chat `reasoning_content`, an empty Messages `thinking` block, or a
+Responses `reasoning` item whose text is one space, ahead of the turn. Reasoning
+the caller sent is kept. The setting adds nothing to other turns and proves
+nothing about origin. Registry documents do not carry it, and writers omit it
+when false. Remove it before downgrading to a reader that does not know it.
 
 Messages `unsigned_thinking`, `deferred_tool_loading` and `client_bash_editor`,
 and Responses `stateless`, `client_tool_search`, `hosted_video`, `client_video`

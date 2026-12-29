@@ -186,7 +186,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-fable-5.1",
+      "canonical_id": "anthropic/claude-fable-5-1",
       "description": "Claude model for demanding reasoning and long-horizon agentic work",
       "interfaces": [
         {
@@ -279,7 +279,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-haiku-5.5",
+      "canonical_id": "anthropic/claude-haiku-5-5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
         {
@@ -392,7 +392,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-opus-4.8",
+      "canonical_id": "anthropic/claude-opus-4-8",
       "description": "Top Claude Opus tier for the hardest reasoning, coding, and long-horizon agents",
       "interfaces": [
         {
@@ -498,7 +498,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-opus-5.5",
+      "canonical_id": "anthropic/claude-opus-5-5",
       "description": "Claude model for long-running agentic coding and knowledge work",
       "interfaces": [
         {
@@ -551,7 +551,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-4.6",
+      "canonical_id": "anthropic/claude-sonnet-4-6",
       "description": "Claude workhorse for coding agents, careful analysis, and production cost control",
       "interfaces": [
         {
@@ -657,7 +657,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-5.5",
+      "canonical_id": "anthropic/claude-sonnet-5-5",
       "description": "Fast Claude model for everyday coding, agents, and knowledge work",
       "interfaces": [
         {
@@ -4370,7 +4370,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.3",
+      "canonical_id": "xai/grok-4.3",
       "description": "xAI's Grok for chat, coding, agentic tools, and lower hallucination risk",
       "interfaces": [
         {
@@ -4421,7 +4421,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "description": "xAI's frontier model for long-running agents, coding, knowledge work, and visual projects",
       "interfaces": [
         {

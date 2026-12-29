@@ -73,7 +73,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "capabilities": [
@@ -127,7 +127,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax multimodal coding model for long-context reasoning and agent tasks",
       "interfaces": [
         {
@@ -179,7 +179,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "description": "Frontier multimodal coding model with 1M context window and tunable thinking depth",
       "interfaces": [
         {

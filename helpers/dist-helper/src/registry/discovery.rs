@@ -84,7 +84,7 @@ fn classify(id: &str, rules: &[Rule]) -> Result<Option<(String, Vec<u64>, usize)
             .name("version")
             .context("family pattern needs named version")?
             .as_str()
-            .split('.')
+            .split(['.', '-'])
             .map(str::parse)
             .collect::<std::result::Result<Vec<u64>, _>>()?;
         let key = if let Some(series) = captures.name("series") {
@@ -113,8 +113,7 @@ fn compare(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
 
 pub(super) fn apply(
     sources: &mut Sources,
-    snapshot: &Value,
-    ids: &BTreeSet<String>,
+    catalog: Option<&identities::Catalog>,
     now: chrono::DateTime<Utc>,
 ) -> Result<()> {
     let policy_path = sources
@@ -137,11 +136,8 @@ pub(super) fn apply(
     )?;
     let mut families = BTreeMap::<String, (usize, Vec<Vec<u64>>)>::new();
     let mut eligible = BTreeMap::new();
-    for row in snapshot["data"]
-        .as_array()
-        .context("identity data missing")?
-    {
-        let id = row["id"].as_str().context("model ID")?;
+    for id in &ledger_ids(&sources.files[&sources.identities])? {
+        let id = id.as_str();
         if excluded.contains(id) || !available(&eligibility, id) {
             continue;
         }
@@ -155,7 +151,7 @@ pub(super) fn apply(
             if !versions.iter().any(|v| compare(v, &version).is_eq()) {
                 versions.push(version.clone());
             }
-            eligible.insert(id.to_owned(), (family, version, row));
+            eligible.insert(id.to_owned(), (family, version));
         }
     }
     for (retain, versions) in families.values_mut() {
@@ -164,7 +160,7 @@ pub(super) fn apply(
     }
     let retained = eligible
         .iter()
-        .filter(|(_, (family, version, _))| {
+        .filter(|(_, (family, version))| {
             families
                 .get(family)
                 .is_some_and(|(_, versions)| versions.iter().any(|v| compare(v, version).is_eq()))
@@ -185,9 +181,9 @@ pub(super) fn apply(
             .context("curated sequence")?
             .clone();
         records.retain(|record| {
-            record["id"].as_str().is_some_and(|id| {
-                ids.contains(id) && !excluded.contains(id) && available(&eligibility, id)
-            })
+            record["id"]
+                .as_str()
+                .is_some_and(|id| !excluded.contains(id) && available(&eligibility, id))
         });
         for record in &mut records {
             let id = record["id"].as_str().context("curated ID")?.to_owned();
@@ -206,39 +202,23 @@ pub(super) fn apply(
         }
         sources.files.insert(path, json!(records));
     }
-    // A new curated record also needs reviewed identity evidence. Newly observed
-    // IDs with no binding never become recommended just because a regex matches.
-    let known = sources.files[&sources.identities]
-        .as_array()
-        .context("identity sequence")?
-        .iter()
-        .filter_map(|e| e["canonical_id"].as_str())
-        .map(ToOwned::to_owned)
-        .collect::<BTreeSet<_>>();
+    // A new recommendation needs descriptive facts, so wait for the catalog.
+    let Some(catalog) = catalog else {
+        return Ok(());
+    };
     for id in retained.difference(&existing) {
-        if !known.contains(id) {
-            continue;
-        }
-        let (_, _, row) = &eligible[id];
         let namespace = id.split_once('/').context("canonical namespace")?.0;
         let path = sources
             .manifest
             .parent()
             .context("registry parent")?
             .join(format!("models/{namespace}.yaml"));
-        let mut record = json!({"id":id,"curation":{"reason":"Eligible release in approved family retention window","source_url":"https://openrouter.ai/api/v1/models?output_modalities=all","checked_at":now.to_rfc3339_opts(chrono::SecondsFormat::AutoSi,true)}});
-        for key in ["name", "description"] {
-            if let Some(value) = row.get(key) {
-                record[key] = value.clone();
-            }
-        }
-        for key in ["input_modalities", "output_modalities"] {
-            if let Some(value) = row["architecture"].get(key) {
-                record[key] = value.clone();
-            }
-        }
-        if let Some(value) = row.get("context_length") {
-            record["context_window"] = value.clone();
+        let mut record = json!({"id":id,"curation":{"reason":"Eligible release in approved family retention window","source_url":identities::URL,"checked_at":now.to_rfc3339_opts(chrono::SecondsFormat::AutoSi,true)}});
+        for (key, value) in identities::metadata(sources, catalog, id)?
+            .as_object()
+            .context("catalog facts")?
+        {
+            record[key] = value.clone();
         }
         sources
             .files

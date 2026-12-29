@@ -1,0 +1,92 @@
+{
+  "example": {
+    "id": "example",
+    "models": {
+      "chat-v1": {
+        "id": "chat-v1",
+        "canonical_id": "example/chat-1",
+        "name": "chat-v1",
+        "limit": {
+          "context": 128000
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        }
+      },
+      "chat-v2": {
+        "id": "chat-v2",
+        "canonical_id": "example/chat-2",
+        "name": "chat-v2",
+        "limit": {
+          "context": 128000
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        }
+      }
+    }
+  },
+  "feed-example": {
+    "id": "feed-example",
+    "models": {
+      "chat-1": {
+        "id": "chat-1",
+        "canonical_id": "example/chat-1",
+        "name": "chat-1",
+        "limit": {
+          "context": 128000
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        }
+      },
+      "chat-2": {
+        "id": "chat-2",
+        "canonical_id": "example/chat-2",
+        "name": "chat-2",
+        "limit": {
+          "context": 128000
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        }
+      },
+      "chat-3": {
+        "id": "chat-3",
+        "canonical_id": "example/chat-3",
+        "name": "chat-3",
+        "limit": {
+          "context": 128000
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        }
+      }
+    }
+  }
+}

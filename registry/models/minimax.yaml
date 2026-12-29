@@ -7,7 +7,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "minimax",
-    "id": "minimax/minimax-m2.7",
+    "id": "minimax/MiniMax-M2.7",
     "input_modalities": [
       "text"
     ],
@@ -22,13 +22,12 @@
   },
   {
     "curation": {
-      "checked_at": "2026-12-03T21:26:44.058122441Z",
-      "expires_at": "2027-01-02T21:26:44.058122441Z",
+      "checked_at": "2026-12-28T02:00:22.986582304Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "minimax",
-    "id": "minimax/minimax-m3",
+    "id": "minimax/MiniMax-M3",
     "input_modalities": [
       "text",
       "image"
@@ -48,7 +47,7 @@
       "reason": "Reviewed main catalog addition; current canonical identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "minimax/minimax-m3.1-flash",
+    "id": "minimax/MiniMax-M3.1-Flash",
     "input_modalities": [
       "image",
       "text",
@@ -70,7 +69,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "MiniMax M4 is a flagship open-weight multimodal reasoning model from MiniMax, with 66B active / 2.74T total parameters. It is suited for demanding agentic workloads, including complex software engineering, long-horizon...",
-    "id": "minimax/minimax-m4",
+    "id": "minimax/MiniMax-M4",
     "input_modalities": [
       "text",
       "image",

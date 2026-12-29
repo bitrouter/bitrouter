@@ -142,7 +142,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax M3 - reasoning model with tool calling and structured output. 262K context.",
       "interfaces": [
         {
@@ -211,6 +211,7 @@
         "scope": "public",
         "source_url": "https://api.ambient.xyz/v1/models"
       },
+      "canonical_id": "alibaba/qwen3-30b-a3b-instruct-2507",
       "description": "Qwen3 30B A3B Instruct 2507 - non-thinking MoE (30B total / 3B active). Served FP8 at 131K context, up to 32K output.",
       "interfaces": [],
       "name": "Qwen3 30B A3B Instruct 2507",
@@ -266,7 +267,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "description": "Qwen3.8 27B - natively multimodal (text + image + video) dense 27B, Apache 2.0, hybrid attention. ",
       "interfaces": [
         {
@@ -345,7 +346,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Z.ai GLM-5.2.",
       "interfaces": [
         {

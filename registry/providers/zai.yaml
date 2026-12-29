@@ -64,6 +64,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-4.5",
       "interfaces": [],
       "provider_model_id": "glm-4.5",
       "status": "active",
@@ -80,6 +81,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-4.5-air",
       "interfaces": [],
       "provider_model_id": "glm-4.5-air",
       "status": "active",
@@ -96,6 +98,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-4.6",
       "interfaces": [],
       "provider_model_id": "glm-4.6",
       "status": "active",
@@ -112,6 +115,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-4.7",
       "interfaces": [],
       "provider_model_id": "glm-4.7",
       "status": "active",
@@ -128,6 +132,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-5",
       "interfaces": [],
       "provider_model_id": "glm-5",
       "status": "active",
@@ -144,6 +149,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-5-turbo",
       "interfaces": [],
       "provider_model_id": "glm-5-turbo",
       "status": "active",
@@ -171,7 +177,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "capabilities": [
@@ -225,7 +231,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "interfaces": [
         {
           "capabilities": [
@@ -295,7 +301,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flash",
+      "canonical_id": "zhipuai/glm-5.3-flash",
       "interfaces": [
         {
           "capabilities": [
@@ -365,7 +371,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flashx",
+      "canonical_id": "zhipuai/glm-5.3-flashx",
       "interfaces": [
         {
           "operation": "generation",
@@ -418,6 +424,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-5.3-flashx-legal",
       "interfaces": [],
       "provider_model_id": "glm-5.3-flashx-legal",
       "status": "active",
@@ -434,6 +441,7 @@
         "scope": "account",
         "source_url": "https://api.z.ai/api/paas/v4/models"
       },
+      "canonical_id": "zhipuai/glm-5.4",
       "interfaces": [],
       "provider_model_id": "glm-5.4",
       "status": "active",

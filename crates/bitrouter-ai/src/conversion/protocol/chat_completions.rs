@@ -17,8 +17,9 @@ use std::collections::HashMap;
 
 use crate::conversion::error::{ModelError, Result};
 use crate::conversion::protocol::{
-    InboundAdapter, OutboundAdapter, PROVIDER_ID_OPENAI, SseEvent, StreamDecoder, StreamEncoder,
-    describe_deser_error, rendered_finish_reason, stash_raw_finish_reason,
+    InboundAdapter, NO_ARGUMENTS, OutboundAdapter, PROVIDER_ID_OPENAI, SseEvent, StreamDecoder,
+    StreamEncoder, call_arguments, describe_deser_error, rendered_finish_reason,
+    stash_raw_finish_reason,
 };
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
@@ -776,7 +777,7 @@ impl InboundAdapter for ChatCompletionsAdapter {
         prompt: &Prompt,
         request_id: &str,
     ) -> Result<serde_json::Value> {
-        crate::conversion::protocol::reject_unrepresentable_native_reasoning(
+        crate::conversion::protocol::reject_unrepresentable_output(
             result,
             &ApiProtocol::ChatCompletions,
         )?;
@@ -815,7 +816,11 @@ impl InboundAdapter for ChatCompletionsAdapter {
             .content
             .iter()
             .filter_map(|c| match c {
-                Content::Reasoning { text, .. } => Some(text.as_str()),
+                Content::Reasoning {
+                    text,
+                    provider_metadata,
+                    ..
+                } if !super::messages::redacted(provider_metadata) => Some(text.as_str()),
                 _ => None,
             })
             .collect();
@@ -1127,8 +1132,24 @@ impl OutboundAdapter for ChatCompletionsAdapter {
             });
             refusal_seen = true;
         }
+        let raw_finish = choice
+            .get("finish_reason")
+            .and_then(|f| f.as_str())
+            .map(str::to_string);
+        let finish_reason = raw_finish
+            .as_deref()
+            .and_then(|raw| complete_choice_finish(raw, refusal_seen));
+        let complete = finish_reason.as_ref().is_some_and(calls_complete);
+        let usage = checked_usage(body.get("usage"))?;
         if let Some(tool_calls) = message.get("tool_calls").and_then(|t| t.as_array()) {
             for tc in tool_calls {
+                let arguments = call_arguments(tc.get("function").and_then(|f| f.get("arguments")))
+                    .map_err(|error| {
+                        crate::conversion::response::with_observed_usage(
+                            error,
+                            usage.clone().map(Box::new),
+                        )
+                    })?;
                 content.push(Content::ToolCall {
                     id: tc
                         .get("id")
@@ -1141,12 +1162,12 @@ impl OutboundAdapter for ChatCompletionsAdapter {
                         .and_then(|n| n.as_str())
                         .unwrap_or_default()
                         .to_string(),
-                    arguments: tc
-                        .get("function")
-                        .and_then(|f| f.get("arguments"))
-                        .and_then(|a| a.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
+                    arguments: if complete && arguments.is_empty() {
+                        NO_ARGUMENTS
+                    } else {
+                        arguments
+                    }
+                    .to_string(),
                     // The Chat Completions response wire has no server-tool item;
                     // every `tool_calls` entry is a client tool call.
                     provider_executed: false,
@@ -1165,14 +1186,6 @@ impl OutboundAdapter for ChatCompletionsAdapter {
         // <https://platform.openai.com/docs/api-reference/chat/object> (`annotations`)
         content.extend(parse_chat_annotations(message.get("annotations")));
 
-        let raw_finish = choice
-            .get("finish_reason")
-            .and_then(|f| f.as_str())
-            .map(str::to_string);
-        let finish_reason = raw_finish
-            .as_deref()
-            .and_then(|raw| complete_choice_finish(raw, refusal_seen));
-        let usage = checked_usage(body.get("usage"))?;
         // Chat Completions: top-level `id` (`chatcmpl-...`).
         // <https://platform.openai.com/docs/api-reference/chat/object>
         let response_id = body
@@ -1645,6 +1658,11 @@ pub fn complete_choice_finish(raw: &str, refusal: bool) -> Option<FinishReason> 
     })
 }
 
+/// Whether an answer that ended this way finished its tool calls.
+fn calls_complete(reason: &FinishReason) -> bool {
+    matches!(reason, FinishReason::Stop | FinishReason::ToolCalls)
+}
+
 pub(crate) fn parse_finish_reason(s: &str) -> Option<FinishReason> {
     match s {
         "stop" | "end_turn" => Some(FinishReason::Stop),
@@ -1831,6 +1849,8 @@ struct ChatStreamDecoder {
     /// continuation chunks.
     tool_ids: Vec<String>,
     tool_names: Vec<Option<String>>,
+    /// Whether the call at each `index` has received any argument text.
+    tool_arguments: Vec<bool>,
     done: bool,
     /// Chat providers commonly emit `finish_reason`, then a usage-only chunk,
     /// then `[DONE]`. Hold the terminal until the sentinel/EOF so the trailing
@@ -1848,23 +1868,35 @@ impl ChatStreamDecoder {
         let Some(reason) = self.pending_finish.take() else {
             return Vec::new();
         };
-        let complete = matches!(reason, FinishReason::Stop | FinishReason::ToolCalls);
+        let complete = calls_complete(&reason);
         let mut parts = Vec::new();
         if self.usage_snapshots.reported()
             && !(self.final_usage_available && self.usage_snapshots.final_available())
         {
             parts.push(StreamPart::UsageUnavailable);
         }
-        parts.extend(
-            self.tool_ids
-                .iter()
-                .zip(&self.tool_names)
-                .filter(|(id, name)| !id.is_empty() && name.is_some())
-                .map(|(id, _)| StreamPart::ToolCallEnd {
+        for ((id, name), arguments) in self
+            .tool_ids
+            .iter()
+            .zip(&self.tool_names)
+            .zip(&self.tool_arguments)
+        {
+            if id.is_empty() || name.is_none() {
+                continue;
+            }
+            if complete && !arguments {
+                parts.push(StreamPart::ToolCallDelta {
                     id: id.clone(),
-                    boundary: ToolCallBoundary::Turn { complete },
-                }),
-        );
+                    name: None,
+                    arguments: NO_ARGUMENTS.into(),
+                    provider_metadata: ProviderMetadata::new(),
+                });
+            }
+            parts.push(StreamPart::ToolCallEnd {
+                id: id.clone(),
+                boundary: ToolCallBoundary::Turn { complete },
+            });
+        }
         parts.push(StreamPart::Finish { reason });
         parts
     }
@@ -2038,15 +2070,15 @@ impl StreamDecoder for ChatStreamDecoder {
                                 // normalize it to `None` — otherwise a downstream encoder
                                 // reads it as the start of a *new* tool call.
                                 .filter(|n| !n.is_empty());
-                            let args = tc
-                                .get("function")
-                                .and_then(|f| f.get("arguments"))
-                                .and_then(|a| a.as_str())
-                                .unwrap_or("");
+                            let args = call_arguments(
+                                tc.get("function").and_then(|f| f.get("arguments")),
+                            )?;
                             while self.tool_ids.len() <= idx {
                                 self.tool_ids.push(String::new());
                                 self.tool_names.push(None);
+                                self.tool_arguments.push(false);
                             }
+                            self.tool_arguments[idx] |= !args.is_empty();
                             if let Some(id) = id.filter(|id| !id.is_empty()) {
                                 if (!self.tool_ids[idx].is_empty() && self.tool_ids[idx] != id)
                                     || self
@@ -2250,7 +2282,7 @@ impl ChatStreamEncoder {
 
 impl StreamEncoder for ChatStreamEncoder {
     fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
-        crate::conversion::protocol::reject_unrepresentable_native_reasoning_part(
+        crate::conversion::protocol::reject_unrepresentable_part(
             part,
             &ApiProtocol::ChatCompletions,
         )?;

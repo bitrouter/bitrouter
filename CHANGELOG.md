@@ -7,18 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Canonical model names now follow models.dev: 255 models are renamed, such as
+  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
+  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
+  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
+  model endpoints and key policies that use it keep working. Model listings and
+  new usage records show the new name. This is registry data, so 1.0.0-beta.7
+  and later gateways receive it without an upgrade. If you declare a renamed
+  model under `providers.<name>.models`, change its `id` to the new name;
+  otherwise requests for the old name reach only that provider.
+- An answer that contains signed or encrypted reasoning no longer fails when the
+  caller uses another protocol. Chat and Responses callers receive the visible
+  text, Messages callers receive none, and signatures and encrypted content are
+  left out.
+- **Release archives ship a `NOTICE`.** It carries the attribution of
+  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
+  code derives. The cargo-dist archives and the manual gateway archives both
+  include it beside `LICENSE`.
+- **Gateway stores gain the sandbox container registry.** The new
+  `sandbox_containers` table records each hosted sandbox container's owner,
+  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
+  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
+  The SQLite and PostgreSQL store formats move to
+  `m20261224_000019_gateway_sqlite_sandbox` and
+  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
+  formats; the previous formats upgrade in place, and an older binary cannot
+  open an upgraded store.
+
 ### Added
 
-- Responses WebSocket mode at `/v1/responses`:
-  ordered `stream_id` lanes, in-memory `previous_response_id` continuation with
-  any upstream protocol, and `generate: false`. Turns for `openai` and
-  `openai-codex` also use WebSocket mode upstream and send only new input items.
-  `compatibility.responses.websocket` overrides this for a model. Existing HTTP
-  requests are unchanged. With tenancy enabled, every response authenticates
-  again and has its own receipt; `tenancy.capacity.sessions` limits connections
-  and retained history. Tenant turns use HTTP upstream unless
-  `tenancy.upstream_websocket` is `true` (default `false`). They then use
-  WebSocket mode for `openai` and for models that enable it.
+- `compatibility.<protocol>.reasoning_placeholder` sends blank reasoning with
+  replayed tool calls that have none, for targets such as DeepSeek that refuse
+  them otherwise. It is off by default.
 - **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
   section, the gateway runs Responses `shell` (container environment) and
   Messages `code_execution_20260120` or later in a sandbox the operator brings
@@ -77,12 +99,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a release that reads them has shipped. Configured providers can opt in
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
+
+### Fixed
+
+- A finished tool call without arguments now reads as `{}` when the answer is
+  converted to another protocol, instead of an empty string that is not JSON.
+  Arguments that are JSON but not text are reported as an invalid response
+  instead of being dropped.
+- The encrypted payload of a Messages `redacted_thinking` block is no longer
+- **Streaming router tool loops number Responses output once.** A streaming
+  Responses client of a router tool loop (such as hosted sandbox tools) whose
+  Responses upstream assigns item ids got `response.failed`
+  (`upstream_invalid_response`) on the loop's second turn, because each upstream
+  turn numbers its output from zero. The loop now forwards native output
+  positions only for the first turn up to its first call, so later turns and
+  parallel calls are numbered densely by the client encoder.
+- **Router tool loops stop forcing a tool after the first round.** A forced
+  `tool_choice` (`required`, Messages `any`, or a named router tool such as
+  an MCP tool) was resent on every turn of the server tool loop, so a
+  compliant model could only call tools until the iteration cap truncated the
+  response. After a round of router calls, later turns now get `auto`; a
+  choice naming one of the client's tools is kept.
+- **Router tool loop turns cut short return no router calls.** A
+  non-streaming response whose turn ended without permission to run tools
+  (`length`, a content filter) returned that turn whole, with raw router
+  calls the client never declared, such as an MCP tool call, while a stream
+  dropped them unless the turn also called a client tool. Both now return
+  the turn's text and the client's own calls without the router's calls.
+- **Truncated router tool loop responses hold no unanswered calls.** A
+  non-streaming response cut off at the iteration cap returned the turn's
+  raw router calls without results, which a client replaying it sent
+  upstream unanswered; at the consecutive-error cap a natively rendered round
+  appeared twice. Such responses now end as the stream does: the last turn's
+  text once, without calls that did not run.
+- **Executions receipts classify native client calls as `tool_calls`.** A
+  completed Responses output ending in a client `shell_call`, `apply_patch_call`
+  or `computer_call` was receipted with `finish_reason: stop`, unlike the
+  codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
+  `conversion::protocol::responses::has_client_call`.
+  shown as reasoning text to Chat and Responses callers.
+
+## [1.0.0-beta.7](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.6...v1.0.0-beta.7)
+
+
+### ⛰️ Features
+
+- *(gateway)* Report usage while Chat streams run ([#1172](https://github.com/bitrouter/bitrouter/pull/1172)) - ([5baeea2](https://github.com/bitrouter/bitrouter/commit/5baeea255ce83e246af9a4b3f40d1e63a99c45a2))
+- *(gateway)* Support Responses WebSocket mode ([#1164](https://github.com/bitrouter/bitrouter/pull/1164)) - ([4605c0b](https://github.com/bitrouter/bitrouter/commit/4605c0b66fd67cb869d7fb97bce5f881700f5de5))
+- *(registry)* Accept models.dev names as aliases ([#1181](https://github.com/bitrouter/bitrouter/pull/1181)) - ([c4c1af0](https://github.com/bitrouter/bitrouter/commit/c4c1af096aef3792d4673446e7c1b84fa9ca4d3a))
+- *(registry)* Name models from models.dev v2 ([#1180](https://github.com/bitrouter/bitrouter/pull/1180)) - ([7281280](https://github.com/bitrouter/bitrouter/commit/7281280aff5162fb167cea7bd33725eb5cf7ba53))
+- *(registry)* Publish by major and add manual feeds ([#1182](https://github.com/bitrouter/bitrouter/pull/1182)) - ([d2e1909](https://github.com/bitrouter/bitrouter/commit/d2e1909ddf991e8954f1d2fc92e7858261941f1b))
+- *(tenancy)* Use WebSocket mode upstream for tenants ([#1173](https://github.com/bitrouter/bitrouter/pull/1173)) - ([2d96bea](https://github.com/bitrouter/bitrouter/commit/2d96beaace786e1072d780ba0a52987f5621b5bf))
+
+### 🐛 Bug Fixes
+
+- *(gateway)* Report late OpenAI rate limits as 429 ([#1170](https://github.com/bitrouter/bitrouter/pull/1170)) - ([a63f269](https://github.com/bitrouter/bitrouter/commit/a63f269255cfa18fad382b69663e2bff7965bb0e))
+- *(providers)* Enable and use saved provider logins ([#1176](https://github.com/bitrouter/bitrouter/pull/1176)) - ([bb88be7](https://github.com/bitrouter/bitrouter/commit/bb88be77685437ac8a0421d2c56f21242812e562))
+- *(registry)* Retire hosted provider and refresh models ([#1125](https://github.com/bitrouter/bitrouter/pull/1125)) - ([2bf950a](https://github.com/bitrouter/bitrouter/commit/2bf950a45a5b56872aca1667c148d377758b8ab7))
+- *(tenancy)* Release refused streams before settling ([#1177](https://github.com/bitrouter/bitrouter/pull/1177)) - ([4af122a](https://github.com/bitrouter/bitrouter/commit/4af122a6ac4c40e98058f5bdfb6eb2d3f1044c8d))
+- *(tenancy)* Replay reasoning on profiled routes ([#1175](https://github.com/bitrouter/bitrouter/pull/1175)) - ([1a1dcd7](https://github.com/bitrouter/bitrouter/commit/1a1dcd7ade37c396712cd0a6a81f6d1e78000ac4))
+
+### 🚜 Refactor
+
+- *(gateway)* Open Responses sockets before sending ([#1171](https://github.com/bitrouter/bitrouter/pull/1171)) - ([1b096c9](https://github.com/bitrouter/bitrouter/commit/1b096c9a24dc4a89ec18b57f4cf6ceb4184edee3))
+- *(registry)* [**breaking**] Move catalog sync into dist-helper ([#1179](https://github.com/bitrouter/bitrouter/pull/1179)) - ([9b05432](https://github.com/bitrouter/bitrouter/commit/9b05432723d732c9f063a5ac443897b6508fdc61))
+
+
+### Added
+
+- Responses WebSocket mode at `/v1/responses`:
+  ordered `stream_id` lanes, in-memory `previous_response_id` continuation with
+  any upstream protocol, and `generate: false`. Turns for `openai` and
+  `openai-codex` also use WebSocket mode upstream and send only new input items.
+  `compatibility.responses.websocket` overrides this for a model. Existing HTTP
+  requests are unchanged. With tenancy enabled, every response authenticates
+  again and has its own receipt; `tenancy.capacity.sessions` limits connections
+  and retained history. Tenant turns use HTTP upstream unless
+  `tenancy.upstream_websocket` is `true` (default `false`). They then use
+  WebSocket mode for `openai` and for models that enable it.
 - `compatibility.chat_completions.continuous_usage_stats` asks vLLM and SGLang
   targets for cumulative usage on every streamed chunk, so a cancelled execution
   can report the usage reached so far. It is off by default.
+- Models can also be selected by their models.dev name where it differs from the
+  registry's, such as `anthropic/claude-sonnet-4-5` for
+  `anthropic/claude-sonnet-4.5` or `zhipuai/glm-5.2` for `z-ai/glm-5.2`.
+  196 names have such an alias. Existing names, model listings and reported
+  names are unchanged. Key policies treat both names as the same model in
+  `allowed_models` and `denied_models`.
 
 ### Changed
 
+- Registry canonical names now come from the models.dev v2 catalog instead of
+  OpenRouter. Existing names and bindings are unchanged. New models get the
+  catalog's name, and a model that OpenRouter delists keeps its name at other
+  providers.
 - Registry v1 now publishes one document per major. Compatible prerelease and
   stable revisions share the v1 URL. Migrate any explicit beta URL before its
   revision directory is retired. Provider sources now include manual reference
@@ -93,19 +203,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer enable this upstream. Native client authentication is unchanged.
   The bundled auto policy and template keep the strong tier as default and
   use OpenRouter for the optional balanced and economy tiers.
-- **Release archives ship a `NOTICE`.** It carries the attribution of
-  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
-  code derives. The cargo-dist archives and the manual gateway archives both
-  include it beside `LICENSE`.
-- **Gateway stores gain the sandbox container registry.** The new
-  `sandbox_containers` table records each hosted sandbox container's owner,
-  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
-  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
-  The SQLite and PostgreSQL store formats move to
-  `m20261224_000019_gateway_sqlite_sandbox` and
-  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
-  formats; the previous formats upgrade in place, and an older binary cannot
-  open an upgraded store.
 - **Breaking (Rust API):** `bitrouter-registry` now only reads registry documents:
   validation, model selectors and exact pricing. Remove uses of its `curation`,
   `feed`, `mapping`, `models_dev`, `openrouter`, `reconcile` and `source`
@@ -140,36 +237,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.
-- **Streaming router tool loops number Responses output once.** A streaming
-  Responses client of a router tool loop (such as hosted sandbox tools) whose
-  Responses upstream assigns item ids got `response.failed`
-  (`upstream_invalid_response`) on the loop's second turn, because each upstream
-  turn numbers its output from zero. The loop now forwards native output
-  positions only for the first turn up to its first call, so later turns and
-  parallel calls are numbered densely by the client encoder.
-- **Router tool loops stop forcing a tool after the first round.** A forced
-  `tool_choice` (`required`, Messages `any`, or a named router tool such as
-  an MCP tool) was resent on every turn of the server tool loop, so a
-  compliant model could only call tools until the iteration cap truncated the
-  response. After a round of router calls, later turns now get `auto`; a
-  choice naming one of the client's tools is kept.
-- **Router tool loop turns cut short return no router calls.** A
-  non-streaming response whose turn ended without permission to run tools
-  (`length`, a content filter) returned that turn whole, with raw router
-  calls the client never declared, such as an MCP tool call, while a stream
-  dropped them unless the turn also called a client tool. Both now return
-  the turn's text and the client's own calls without the router's calls.
-- **Truncated router tool loop responses hold no unanswered calls.** A
-  non-streaming response cut off at the iteration cap returned the turn's
-  raw router calls without results, which a client replaying it sent
-  upstream unanswered; at the consecutive-error cap a natively rendered round
-  appeared twice. Such responses now end as the stream does: the last turn's
-  text once, without calls that did not run.
-- **Executions receipts classify native client calls as `tool_calls`.** A
-  completed Responses output ending in a client `shell_call`, `apply_patch_call`
-  or `computer_call` was receipted with `finish_reason: stop`, unlike the
-  codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
-  `conversion::protocol::responses::has_client_call`.
 
 ## [1.0.0-beta.6](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.4...v1.0.0-beta.6)
 

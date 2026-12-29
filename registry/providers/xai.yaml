@@ -60,7 +60,7 @@
   },
   "models": [
     {
-      "canonical_id": "x-ai/grok-4.20",
+      "canonical_id": "xai/grok-4.20",
       "interfaces": [
         {
           "capabilities": [
@@ -128,7 +128,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.20-multi-agent",
+      "canonical_id": "xai/grok-4.20-multi-agent-0309",
       "interfaces": [
         {
           "capabilities": [
@@ -182,7 +182,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.3",
+      "canonical_id": "xai/grok-4.3",
       "interfaces": [
         {
           "capabilities": [
@@ -236,7 +236,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.5",
+      "canonical_id": "xai/grok-4.5",
       "interfaces": [
         {
           "capabilities": [
@@ -290,7 +290,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "interfaces": [
         {
           "capabilities": [
@@ -344,7 +344,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.7",
+      "canonical_id": "xai/grok-4.7",
       "interfaces": [
         {
           "operation": "generation",
@@ -446,6 +446,7 @@
         "scope": "account",
         "source_url": "https://api.x.ai/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-image",
       "interfaces": [],
       "provider_model_id": "grok-imagine-image",
       "status": "active",
@@ -462,6 +463,7 @@
         "scope": "account",
         "source_url": "https://api.x.ai/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-image-2.0",
       "interfaces": [],
       "provider_model_id": "grok-imagine-image-2.0",
       "status": "active",
@@ -494,6 +496,7 @@
         "scope": "account",
         "source_url": "https://api.x.ai/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-video",
       "interfaces": [],
       "provider_model_id": "grok-imagine-video",
       "status": "active",
@@ -510,6 +513,7 @@
         "scope": "account",
         "source_url": "https://api.x.ai/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-video-1.5",
       "interfaces": [],
       "provider_model_id": "grok-imagine-video-1.5",
       "status": "active",
@@ -526,6 +530,7 @@
         "scope": "account",
         "source_url": "https://api.x.ai/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-video-1.5-lite",
       "interfaces": [],
       "provider_model_id": "grok-imagine-video-1.5-lite",
       "status": "active",

@@ -67,6 +67,7 @@
         "scope": "account",
         "source_url": "https://api.moonshot.ai/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.6",
       "interfaces": [],
       "provider_model_id": "kimi-k2.6",
       "status": "active",
@@ -130,6 +131,7 @@
         "scope": "account",
         "source_url": "https://api.moonshot.ai/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",
       "interfaces": [],
       "provider_model_id": "kimi-k2.7-code-highspeed",
       "status": "active",
@@ -252,6 +254,7 @@
         "scope": "account",
         "source_url": "https://api.moonshot.ai/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
       "interfaces": [],
       "provider_model_id": "kimi-k3.1-pro-highspeed",
       "status": "active",

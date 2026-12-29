@@ -368,7 +368,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -415,7 +415,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -444,6 +444,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -580,7 +581,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-opus-4.8",
+      "canonical_id": "anthropic/claude-opus-4-8",
       "interfaces": [
         {
           "operation": "generation",
@@ -602,7 +603,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-4.6",
+      "canonical_id": "anthropic/claude-sonnet-4-6",
       "interfaces": [
         {
           "operation": "generation",
@@ -1912,7 +1913,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "operation": "generation",

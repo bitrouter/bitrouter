@@ -11,7 +11,7 @@ pub mod values;
 
 use crate::conversion::admission::ReportAdmission;
 
-use crate::conversion::error::Result;
+use crate::conversion::error::{ModelError, Result};
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
     ApiProtocol, FinishReason, GenerateResult, Prompt, ProviderMetadata, StreamPart,
@@ -80,8 +80,27 @@ pub(crate) fn require_request_admission(prompt: &Prompt, protocol: &ApiProtocol)
     crate::conversion::admission::request_admission(prompt, protocol).require_admitted()
 }
 
-/// Native reasoning has no faithful output slot on the other built-in wires.
-pub(crate) fn reject_unrepresentable_native_reasoning(
+/// The input of a call that takes none.
+pub(crate) const NO_ARGUMENTS: &str = "{}";
+
+/// The argument text of a function call in a provider's answer, empty when the
+/// provider sent none. Any other JSON is an error: read as absent, it would
+/// leave a valid-looking call without the arguments the model chose.
+pub(crate) fn call_arguments(value: Option<&serde_json::Value>) -> Result<&str> {
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(""),
+        Some(serde_json::Value::String(text)) => Ok(text),
+        Some(_) => Err(ModelError::InvalidResponse {
+            message: "tool call arguments are not a string".into(),
+            usage: None,
+        }),
+    }
+}
+
+/// Refuse output that Chat Completions or Messages cannot say without losing
+/// provider state or client work. Reasoning is neither: each renderer shows the
+/// visible text it has a place for and leaves the rest out.
+pub(crate) fn reject_unrepresentable_output(
     result: &GenerateResult,
     protocol: &ApiProtocol,
 ) -> Result<()> {
@@ -113,13 +132,6 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
             .iter()
             .enumerate()
             .filter(|(_, content)| match content {
-                crate::types::Content::Reasoning {
-                    native: Some(native),
-                    ..
-                } => {
-                    !(*protocol == ApiProtocol::Messages
-                        && matches!(native, crate::types::NativeReasoning::Messages(_)))
-                }
                 crate::types::Content::ToolCall {
                     provider_metadata, ..
                 }
@@ -140,8 +152,6 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                     ConversionReason::ResponsesExtensionUnrepresentable
                 } else if matches!(content, crate::types::Content::Document { .. }) {
                     ConversionReason::HistoryContentUnrepresentable
-                } else if matches!(content, crate::types::Content::Reasoning { .. }) {
-                    ConversionReason::NativeReasoningUnrepresentable
                 } else {
                     ConversionReason::ProviderToolHistoryUnrepresentable
                 },
@@ -284,10 +294,8 @@ fn responses_native_tool_kind(kind: &str) -> bool {
     )
 }
 
-pub(crate) fn reject_unrepresentable_native_reasoning_part(
-    part: &StreamPart,
-    protocol: &ApiProtocol,
-) -> Result<()> {
+/// The stream form of [`reject_unrepresentable_output`].
+pub(crate) fn reject_unrepresentable_part(part: &StreamPart, protocol: &ApiProtocol) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
     reject_citation_part(part, protocol)?;
     if matches!(part, StreamPart::ResponsesItem { .. })
@@ -322,13 +330,16 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
         }
         .require_admitted();
     }
-    if matches!(
-        part,
-        StreamPart::ReasoningEnd {
-            native: Some(_),
-            ..
-        }
-    ) {
+    // Unsigned thinking is Messages output, but only in a dialect that says so.
+    if *protocol == ApiProtocol::Messages
+        && matches!(
+            part,
+            StreamPart::ReasoningEnd {
+                native: Some(crate::types::NativeReasoning::Messages(_)),
+                ..
+            }
+        )
+    {
         return ConversionReport {
             issues: vec![ConversionIssue {
                 stage: ConversionStage::StreamEncoding,

@@ -110,6 +110,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "baai/bge-m3",
       "description": "Multilingual embedding model combining dense, sparse, and multi-vector retrieval",
       "interfaces": [],
       "name": "BGE M3",
@@ -176,7 +177,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-fable-5.1",
+      "canonical_id": "anthropic/claude-fable-5-1",
       "description": "Claude model for demanding reasoning and long-horizon agentic work",
       "interfaces": [
         {
@@ -212,6 +213,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-fable-5-2",
       "description": "Claude model for demanding reasoning and long-horizon agentic work",
       "interfaces": [],
       "name": "Claude Fable 5.2",
@@ -227,7 +229,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-haiku-4.5",
+      "canonical_id": "anthropic/claude-haiku-4-5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
         {
@@ -258,7 +260,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-haiku-5.5",
+      "canonical_id": "anthropic/claude-haiku-5-5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
         {
@@ -294,6 +296,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-opus-4-5",
       "description": "Flagship Claude model for deep reasoning, coding, and long-horizon agents",
       "interfaces": [],
       "name": "Claude Opus 4.5",
@@ -314,6 +317,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-opus-4-6",
       "description": "High-end Claude for difficult coding, planning, and slower expert reasoning",
       "interfaces": [],
       "name": "Claude Opus 4.6",
@@ -334,6 +338,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-opus-4-7",
       "description": "Flagship Claude model for deep reasoning, coding, and long-horizon agents",
       "interfaces": [],
       "name": "Claude Opus 4.7",
@@ -349,7 +354,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-opus-4.8",
+      "canonical_id": "anthropic/claude-opus-4-8",
       "description": "Top Claude Opus tier for the hardest reasoning, coding, and long-horizon agents",
       "interfaces": [
         {
@@ -411,7 +416,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-opus-5.5",
+      "canonical_id": "anthropic/claude-opus-5-5",
       "description": "Claude model for long-running agentic coding and knowledge work",
       "interfaces": [
         {
@@ -447,6 +452,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-opus-5-6",
       "description": "Claude model for long-running agentic coding and knowledge work",
       "interfaces": [],
       "name": "Claude Opus 5.6",
@@ -462,7 +468,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-4.5",
+      "canonical_id": "anthropic/claude-sonnet-4-5",
       "description": "Balanced Claude model for coding, analysis, agent workflows, and cost control",
       "interfaces": [
         {
@@ -493,7 +499,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-4.6",
+      "canonical_id": "anthropic/claude-sonnet-4-6",
       "description": "Balanced Claude model for coding, analysis, agent workflows, and cost control",
       "interfaces": [
         {
@@ -555,7 +561,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-sonnet-5.5",
+      "canonical_id": "anthropic/claude-sonnet-5-5",
       "description": "Fast Claude model for everyday coding, agents, and knowledge work",
       "interfaces": [
         {
@@ -591,6 +597,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "anthropic/claude-sonnet-5-6",
       "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
       "interfaces": [],
       "name": "Claude Sonnet 5.6",
@@ -671,6 +678,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro",
       "description": "Open MoE flagship with million-token context for coding and long agent runs",
       "interfaces": [],
       "name": "DeepSeek V4 Pro",
@@ -821,6 +829,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-3.5-flash",
       "description": "Fast Gemini model balancing multimodal reasoning, tool use, and cost",
       "interfaces": [],
       "name": "Gemini 3.5 Flash",
@@ -841,6 +850,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-3.5-flash-lite",
       "description": "Fast Gemini model balancing multimodal reasoning, tool use, and cost",
       "interfaces": [],
       "name": "Gemini 3.5 Flash Lite",
@@ -861,6 +871,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-3.6-flash",
       "description": "Fast Gemini model balancing multimodal reasoning, tool use, and cost",
       "interfaces": [],
       "name": "Gemini 3.6 Flash",
@@ -941,6 +952,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-3.8-flash-lite-tts",
       "description": "Fast, cost-efficient text-to-speech model for high-volume narration and voice agent pipelines",
       "interfaces": [],
       "name": "Gemini 3.8 Flash Lite TTS",
@@ -961,6 +973,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-3.8-flash-tts",
       "description": "Flagship text-to-speech model for expressive, studio-grade voices and long-form multi-speaker audio",
       "interfaces": [],
       "name": "Gemini 3.8 Flash TTS",
@@ -1048,6 +1061,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-4-hydrogen",
       "description": "Google's Gemini 4 model for everyday coding and agentic workflows, with four thinking levels and a 1M-token context window",
       "interfaces": [],
       "name": "Gemini 4 Hydrogen",
@@ -1068,6 +1082,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-4-neon",
       "description": "Google's Gemini 4 model for fast, frontier-level coding, knowledge work and science workflows, with four thinking levels and a 1M-token context window",
       "interfaces": [],
       "name": "Gemini 4 Neon",
@@ -1088,6 +1103,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-decision-1",
       "description": "Google's decision model that returns calibrated probabilities for typed yes/no, choice and score questions about text, images, audio, video and PDFs",
       "interfaces": [],
       "name": "Gemini Decision 1",
@@ -1108,6 +1124,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-decision-2",
       "description": "Google's multimodal decision model that returns calibrated probabilities for up to 1,000 yes/no, choice and score questions over shared text, images, audio, video and PDFs",
       "interfaces": [],
       "name": "Gemini Decision 2",
@@ -1128,6 +1145,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-embedding-001",
       "description": "Embedding model for semantic search, retrieval, clustering, and ranking pipelines",
       "interfaces": [],
       "name": "Gemini Embedding 001",
@@ -1148,6 +1166,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-embedding-2",
       "description": "Multimodal embedding model mapping text, images, video, audio, and PDFs into a unified embedding space",
       "interfaces": [],
       "name": "Gemini Embedding 2",
@@ -1168,6 +1187,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-helium",
       "description": "Google's fast, efficient Gemini model for high-volume workloads, parallel subagents and everyday coding, with five thinking levels and a 1M-token context window",
       "interfaces": [],
       "name": "Gemini Helium",
@@ -1188,6 +1208,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-nano-banana-2.1",
       "description": "Image model for prompt-driven generation, multi-turn editing, and visual design workflows",
       "interfaces": [],
       "name": "Nano Banana 2.1",
@@ -1208,6 +1229,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-nano-banana-3",
       "description": "Image model for generation and editing with native transparency, layer decomposition, object segmentation, and up to 8K output",
       "interfaces": [],
       "name": "Nano Banana 3",
@@ -1228,6 +1250,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-omni-1.2-flash",
       "description": "Video generation and editing model with native audio, up to 15-second clips, extension, frame interpolation, and reference-guided multimodal control",
       "interfaces": [],
       "name": "Gemini Omni 1.2 Flash",
@@ -1248,6 +1271,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-transcribe-1",
       "description": "Speech-to-text model for recordings up to 8 hours with word-level timestamps, speaker diarization, custom vocabulary, and Smart transcription",
       "interfaces": [],
       "name": "Gemini Transcribe 1",
@@ -1268,6 +1292,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "zhipuai/glm-5",
       "description": "Flagship GLM model for hybrid reasoning, coding, and agentic engineering",
       "interfaces": [],
       "name": "GLM-5",
@@ -1303,7 +1328,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {
@@ -1333,7 +1358,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [
         {
@@ -1383,7 +1408,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flash",
+      "canonical_id": "zhipuai/glm-5.3-flash",
       "description": "Native multimodal GLM model for efficient coding and long-horizon agent tasks",
       "interfaces": [
         {
@@ -1438,6 +1463,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5",
       "description": "GPT model for general reasoning, writing, coding, and tool-assisted tasks",
       "interfaces": [],
       "name": "GPT-5",
@@ -1458,6 +1484,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5-codex",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5 Codex",
@@ -1478,6 +1505,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5-nano",
       "description": "Compact GPT model for low-latency assistance and high-volume workloads",
       "interfaces": [],
       "name": "GPT-5 Nano",
@@ -1498,6 +1526,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.1",
       "description": "GPT model for general reasoning, writing, coding, and tool-assisted tasks",
       "interfaces": [],
       "name": "GPT-5.1",
@@ -1518,6 +1547,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.1-codex",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.1 Codex",
@@ -1538,6 +1568,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.1-codex-max",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.1 Codex Max",
@@ -1558,6 +1589,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.1-codex-mini",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.1 Codex Mini",
@@ -1578,6 +1610,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.2",
       "description": "GPT model for general reasoning, writing, coding, and tool-assisted tasks",
       "interfaces": [],
       "name": "GPT-5.2",
@@ -1598,6 +1631,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.2-codex",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.2 Codex",
@@ -1618,6 +1652,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.3-codex",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.3 Codex",
@@ -1638,6 +1673,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.3-codex-spark",
       "description": "Coding-optimized GPT model for repository edits, reviews, and agentic software work",
       "interfaces": [],
       "name": "GPT-5.3 Codex Spark",
@@ -1658,6 +1694,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.4",
       "description": "Agent-ready GPT for coding and computer-use workflows at a lower cost",
       "interfaces": [],
       "name": "GPT-5.4",
@@ -1678,6 +1715,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.4-mini",
       "description": "Compact GPT model for low-latency assistance and high-volume workloads",
       "interfaces": [],
       "name": "GPT-5.4 Mini",
@@ -1698,6 +1736,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.4-nano",
       "description": "Compact GPT model for low-latency assistance and high-volume workloads",
       "interfaces": [],
       "name": "GPT-5.4 Nano",
@@ -1718,6 +1757,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.4-pro",
       "description": "Frontier GPT model for professional reasoning, coding, and multimodal work",
       "interfaces": [],
       "name": "GPT-5.4 Pro",
@@ -1738,6 +1778,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.5",
       "description": "Default frontier GPT for coding, computer use, research, and knowledge work",
       "interfaces": [],
       "name": "GPT-5.5",
@@ -1758,6 +1799,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-5.5-pro",
       "description": "Frontier GPT model for professional reasoning, coding, and multimodal work",
       "interfaces": [],
       "name": "GPT-5.5 Pro",
@@ -2055,6 +2097,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-6.3-astra",
       "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
       "interfaces": [],
       "name": "GPT-6.3 Astra",
@@ -2075,6 +2118,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-image-2.5-sunburst",
       "description": "Image model for prompt-driven generation, editing, and visual design workflows",
       "interfaces": [],
       "name": "GPT Image 2.5 Sunburst",
@@ -2095,6 +2139,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-live-1",
       "description": "Full-duplex voice model for natural conversations that delegates reasoning and tools to a backend agent",
       "interfaces": [],
       "name": "GPT-Live 1",
@@ -2115,6 +2160,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-live-1.1",
       "description": "Full-duplex voice model for multilingual conversations, with more accurate transcription and steadier accents than GPT-Live 1",
       "interfaces": [],
       "name": "GPT-Live 1.1",
@@ -2135,6 +2181,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/gpt-transcribe",
       "description": "High-accuracy speech-to-text model for audio files and committed Realtime turns",
       "interfaces": [],
       "name": "GPT-Transcribe",
@@ -2150,7 +2197,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.5",
+      "canonical_id": "xai/grok-4.5",
       "description": "xAI's Grok model for chat, coding, agentic tools, and lower hallucination risk",
       "interfaces": [
         {
@@ -2180,7 +2227,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "description": "xAI's frontier model for long-running agents, coding, knowledge work, and visual projects",
       "interfaces": [
         {
@@ -2210,7 +2257,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.7",
+      "canonical_id": "xai/grok-4.7",
       "description": "xAI's frontier model for long-running agents, coding, knowledge work, and visual projects",
       "interfaces": [
         {
@@ -2240,6 +2287,7 @@
       }
     },
     {
+      "canonical_id": "xai/grok-build-0.1",
       "description": "Fast Grok coding model tuned for agentic engineering and iterative edits",
       "interfaces": [
         {
@@ -2274,6 +2322,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-image-2.0",
       "description": "Image model for prompt-driven generation, editing, and visual design workflows",
       "interfaces": [],
       "name": "Grok Imagine Image 2.0",
@@ -2294,6 +2343,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-video-1.5",
       "description": "Video model for text-to-video, image-to-video, and reference-to-video generation with optional voice references",
       "interfaces": [],
       "name": "Grok Imagine Video 1.5",
@@ -2314,6 +2364,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "xai/grok-imagine-video-1.5-lite",
       "description": "Cost-efficient video model for text-to-video and image-to-video generation",
       "interfaces": [],
       "name": "Grok Imagine Video 1.5 Lite",
@@ -2334,6 +2385,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "xai/grok-voice-transcribe-2.0",
       "description": "Speech-to-text model with word-level timestamps, speaker diarization, multichannel audio, and streaming",
       "interfaces": [],
       "name": "Grok Voice Transcribe 2.0",
@@ -2354,6 +2406,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "xai/grok-voice-tts-1.0",
       "description": "Convert text into spoken audio with a single API call. The API supports a rich set of expressive voices, inline speech tags for fine-grained delivery control, and output formats from high-fidelity MP3 to telephony-optimized μ-law.",
       "interfaces": [],
       "name": "Grok Voice TTS 1.0",
@@ -2374,6 +2427,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "tencent/hy4",
       "description": "A next-generation multimodal productivity model with significantly enhanced Agent and complex task execution capabilities.",
       "interfaces": [],
       "name": "Hy4",
@@ -2494,6 +2548,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "typesafe/jev-1.14.0",
       "description": "System One model for fast, typed probabilistic decisions over text or structured state",
       "interfaces": [],
       "name": "Jev 1.14",
@@ -2514,6 +2569,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "typesafe/jev-1.16.0",
       "description": "System One model for fast, typed probabilistic decisions over text or structured state",
       "interfaces": [],
       "name": "Jev 1.16",
@@ -2534,6 +2590,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.5",
       "description": "Kimi multimodal agent model for visual understanding, coding, and planning",
       "interfaces": [],
       "name": "Kimi K2.5",
@@ -2554,6 +2611,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.6",
       "description": "Kimi multimodal agent model for visual understanding, coding, and planning",
       "interfaces": [],
       "name": "Kimi K2.6",
@@ -2674,6 +2732,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "hexgrad/kokoro-82m",
       "description": "Lightweight open text-to-speech model",
       "interfaces": [],
       "name": "Kokoro 82M",
@@ -2734,6 +2793,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-H3-Highspeed",
       "description": "MiniMax H3 video tier that balances quality and speed, with multimodal references and synchronized audio",
       "interfaces": [],
       "name": "MiniMax H3 Highspeed",
@@ -2754,6 +2814,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-H3-Image",
       "description": "MiniMax text-to-image and image-editing model",
       "interfaces": [],
       "name": "MiniMax H3 Image",
@@ -2774,6 +2835,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-H3-Lite",
       "description": "Lower-cost MiniMax H3 video tier for creative exploration and batch generation, with multimodal references",
       "interfaces": [],
       "name": "MiniMax H3 Lite",
@@ -2814,6 +2876,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M2.5",
       "description": "MiniMax model for chat, coding, office work, and agentic tasks",
       "interfaces": [],
       "name": "MiniMax-M2.5",
@@ -2829,7 +2892,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "description": "MiniMax model for chat, coding, office work, and agentic tasks",
       "interfaces": [
         {
@@ -2859,7 +2922,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax multimodal model for long-context coding, perception, and agent planning",
       "interfaces": [
         {
@@ -2934,6 +2997,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "mistral/mistral-embed",
       "description": "Embedding model for semantic search, retrieval, clustering, and ranking pipelines",
       "interfaces": [],
       "name": "Mistral Embed",
@@ -2954,6 +3018,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "mistral/mistral-large-4",
       "description": "Mistral's 1T-parameter multimodal MoE for reasoning, coding, and agentic work",
       "interfaces": [],
       "name": "Mistral Large 4",
@@ -2974,6 +3039,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-ember-1.0",
       "description": "Reasoning model from Meta with text, image, video and PDF input and tool use",
       "interfaces": [],
       "name": "Muse Ember 1.0",
@@ -3034,6 +3100,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-image-2.0",
       "description": "Image generation and editing model with clean lettering that combines up to 10 input images",
       "interfaces": [],
       "name": "Muse Image 2",
@@ -3054,6 +3121,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-spark-1.2",
       "description": "Muse Spark 1.2 is a coding-focused update to Muse Spark 1.1 with improvements in code generation, complex debugging, codebase understanding, and end-to-end developer workflows.",
       "interfaces": [],
       "name": "Muse Spark 1.2",
@@ -3074,6 +3142,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-spark-1.3",
       "description": "Muse Spark 1.3 is a multimodal reasoning model from Meta for long-running agentic, multi-agent, and coding workflows. It improves long-horizon agent collaboration, instruction following, and coding efficiency relative to Muse Spark 1.2.",
       "interfaces": [],
       "name": "Muse Spark 1.3",
@@ -3094,6 +3163,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-video-2.0",
       "description": "Video model with synchronized audio from text, reference images, video and audio, with edits and continuations",
       "interfaces": [],
       "name": "Muse Video 2",
@@ -3114,6 +3184,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "meta/muse-wonder-1.0",
       "description": "Muse Wonder is a frontier multimodal reasoning model from Meta for personal and professional agents, long-horizon coding, and computer use. It combines Active Memory, which carries relevant context across conversations, with Active Focus, which keeps it working through blockers toward a goal.",
       "interfaces": [],
       "name": "Muse Wonder",
@@ -3194,6 +3265,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "alibaba/qwen3-embedding-8b",
       "description": "Multilingual text embedding model for retrieval, code search, classification, and clustering",
       "interfaces": [],
       "name": "Qwen3 Embedding 8B",
@@ -3214,6 +3286,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.5-plus",
       "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
       "interfaces": [],
       "name": "Qwen3.5 Plus",
@@ -3229,7 +3302,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
       "interfaces": [
         {
@@ -3260,7 +3333,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
       "interfaces": [
         {
@@ -3291,6 +3364,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "description": "2.4-trillion-parameter MoE flagship for coding, professional work, multimodal understanding, and long-horizon agentic workflows",
       "interfaces": [
         {
@@ -3326,6 +3400,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.8-omni-flash",
       "description": "Qwen omni model for text, vision, audio, and multimodal agent tasks",
       "interfaces": [],
       "name": "Qwen3.8 Omni Flash",
@@ -3366,6 +3441,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "bytedance-seed/seedance-2.5",
       "description": "ByteDance multimodal audio-video model with up to 30-second single-pass generation, multi-round extension, reference inputs and timestamp-level editing.",
       "interfaces": [],
       "name": "Seedance 2.5",
@@ -3386,6 +3462,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "bytedance-seed/seedance-2.5-flash",
       "description": "Faster, lower-cost Seedance 2.5 variant for up to 30-second video generation, editing and extension from text, image, video and audio references.",
       "interfaces": [],
       "name": "Seedance 2.5 Flash",
@@ -3406,6 +3483,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "bytedance-seed/seedream-5.5",
       "description": "Image generation and multi-turn editing model with native RGBA output and layer decomposition",
       "interfaces": [],
       "name": "Seedream 5.5",
@@ -3426,6 +3504,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "cartesia/sonic-3",
       "description": "Real-time text-to-speech model in 42 languages with volume, speed and emotion controls",
       "interfaces": [],
       "name": "Sonic 3",
@@ -3466,6 +3545,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/text-embedding-3-large",
       "description": "Most capable OpenAI embedding model for English and non-English text",
       "interfaces": [],
       "name": "text-embedding-3-large",
@@ -3486,6 +3566,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/text-embedding-3-small",
       "description": "Small, efficient OpenAI text embedding model",
       "interfaces": [],
       "name": "text-embedding-3-small",
@@ -3506,6 +3587,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/veo-3.1",
       "description": "Video model for prompt-guided generation, editing, and motion workflows",
       "interfaces": [],
       "name": "Veo 3.1",
@@ -3526,6 +3608,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/veo-3.1-fast",
       "description": "Video model for prompt-guided generation, editing, and motion workflows",
       "interfaces": [],
       "name": "Veo 3.1 Fast",
@@ -3606,6 +3689,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "voyageai/voyage-4",
       "description": "General-purpose and multilingual embedding model balancing retrieval quality and cost",
       "interfaces": [],
       "name": "voyage-4",
@@ -3626,6 +3710,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "voyageai/voyage-code-4",
       "description": "Code embedding model for code retrieval and coding agents",
       "interfaces": [],
       "name": "voyage-code-4",
@@ -3646,6 +3731,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/whisper-large-v3",
       "description": "Open Whisper checkpoint for robust multilingual transcription and captioning",
       "interfaces": [],
       "name": "Whisper 3 Large",
@@ -3666,6 +3752,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "openai/whisper-large-v3-turbo",
       "description": "Speech transcription model for accurate audio-to-text and captioning workflows",
       "interfaces": [],
       "name": "Whisper Large v3 Turbo",

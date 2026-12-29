@@ -103,7 +103,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-haiku-5.5",
+      "canonical_id": "anthropic/claude-haiku-5-5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
         {
@@ -127,6 +127,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro",
       "description": "Flagship DeepSeek model for coding, reasoning, and agentic work",
       "interfaces": [],
       "name": "DeepSeek V4 Pro",
@@ -205,6 +206,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "google/gemini-decision-1",
       "description": "Google's decision model that returns calibrated probabilities for typed yes/no, choice and score questions about text, images, audio, video and PDFs",
       "interfaces": [],
       "name": "Gemini Decision 1",
@@ -225,6 +227,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "google/gemini-decision-2",
       "description": "Google's multimodal decision model that returns calibrated probabilities for up to 1,000 yes/no, choice and score questions over shared text, images, audio, video and PDFs",
       "interfaces": [],
       "name": "Gemini Decision 2",
@@ -245,6 +248,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "google/gemini-embedding-2",
       "description": "Multimodal embedding model mapping text, images, video, audio, and PDFs into a unified embedding space",
       "interfaces": [],
       "name": "Gemini Embedding 2",
@@ -260,7 +264,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {
@@ -279,7 +283,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [
         {
@@ -318,7 +322,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flash",
+      "canonical_id": "zhipuai/glm-5.3-flash",
       "description": "Native multimodal GLM model for efficient coding and long-horizon agent tasks",
       "interfaces": [
         {
@@ -342,6 +346,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "zhipuai/glm-5.4",
       "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
       "interfaces": [],
       "name": "GLM-5.4",
@@ -415,7 +420,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.5",
+      "canonical_id": "xai/grok-4.5",
       "interfaces": [
         {
           "operation": "generation",
@@ -426,7 +431,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "interfaces": [
         {
           "operation": "generation",
@@ -437,7 +442,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.7",
+      "canonical_id": "xai/grok-4.7",
       "description": "xAI's frontier model for long-running agents, coding, knowledge work, and visual projects",
       "interfaces": [
         {
@@ -461,6 +466,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "tencent/hy3",
       "description": "Tencent Hy reasoning model for coding, instruction following, and agent tasks",
       "interfaces": [],
       "name": "Hy3",
@@ -481,6 +487,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "tencent/hy4",
       "description": "A next-generation multimodal productivity model with significantly enhanced Agent and complex task execution capabilities.",
       "interfaces": [],
       "name": "Hy4",
@@ -501,6 +508,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "tencent/hy4-flash",
       "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
       "interfaces": [],
       "name": "Hy4.1 flash",
@@ -521,6 +529,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "tencent/hy4-preview",
       "description": "A next-generation productivity model with significantly enhanced Agent and complex task execution capabilities.",
       "interfaces": [],
       "name": "Hy4 preview",
@@ -561,6 +570,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "typesafe/jev-1.14.0",
       "description": "System One model for fast, typed probabilistic decisions over text or structured state",
       "interfaces": [],
       "name": "Jev 1.14",
@@ -581,6 +591,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "typesafe/jev-1.16.0",
       "description": "System One model for fast, typed probabilistic decisions over text or structured state",
       "interfaces": [],
       "name": "Jev 1.16",
@@ -678,6 +689,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k3.2-flash",
       "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
       "interfaces": [],
       "name": "Kimi K3.2 Flash",
@@ -698,6 +710,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "meituan/longcat-2.0",
       "description": "Meituan LongCat-2.0, a reasoning model with tool calling and a 1M-token context window",
       "interfaces": [],
       "name": "LongCat-2.0",
@@ -831,7 +844,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "operation": "generation",
@@ -842,7 +855,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax multimodal coding model for long-context reasoning and agent tasks",
       "interfaces": [
         {
@@ -861,7 +874,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "description": "Frontier multimodal coding model with 1M context window and tunable thinking depth",
       "interfaces": [
         {
@@ -885,6 +898,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M4",
       "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
       "interfaces": [],
       "name": "MiniMax M4",
@@ -985,6 +999,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "alibaba/qwen3-embedding-8b",
       "description": "Multilingual text embedding model for retrieval, code search, classification, and clustering",
       "interfaces": [],
       "name": "Qwen3 Embedding 8B",
@@ -1000,7 +1015,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -1011,7 +1026,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -1022,7 +1037,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
       "interfaces": [
         {
@@ -1041,7 +1056,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
       "interfaces": [
         {
@@ -1060,6 +1075,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "description": "2.4-trillion-parameter multimodal flagship for coding, professional work, and long-horizon agentic workflows",
       "interfaces": [
         {
@@ -1083,6 +1099,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "alibaba/qwen4-max",
       "description": "Flagship multimodal model for coding, office productivity, frontend design, and complex agentic tasks",
       "interfaces": [],
       "name": "Qwen4 Max",
@@ -1103,6 +1120,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "stepfun/step-5",
       "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
       "interfaces": [],
       "name": "Step 5",
@@ -1123,6 +1141,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "stepfun/step-5-preview",
       "description": "StepFun's next-generation flagship base model for coding and professional knowledge work, with native text, image, and video input and a 1M-token context window",
       "interfaces": [],
       "name": "Step 5 Preview",
@@ -1183,6 +1202,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "subquadratic/subq-savant-1.5",
       "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
       "interfaces": [],
       "name": "SubQ Savant 1.5",
@@ -1203,6 +1223,7 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
+      "canonical_id": "openai/text-embedding-3-small",
       "description": "Small, efficient OpenAI text embedding model",
       "interfaces": [],
       "name": "text-embedding-3-small",

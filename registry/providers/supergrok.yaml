@@ -37,7 +37,7 @@
   },
   "models": [
     {
-      "canonical_id": "x-ai/grok-4.5",
+      "canonical_id": "xai/grok-4.5",
       "interfaces": [
         {
           "capabilities": [
@@ -60,7 +60,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.20-multi-agent",
+      "canonical_id": "xai/grok-4.20-multi-agent-0309",
       "interfaces": [
         {
           "capabilities": [
@@ -83,7 +83,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.20",
+      "canonical_id": "xai/grok-4.20",
       "interfaces": [
         {
           "capabilities": [
@@ -106,7 +106,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.3",
+      "canonical_id": "xai/grok-4.3",
       "interfaces": [
         {
           "capabilities": [
@@ -149,7 +149,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "interfaces": [
         {
           "operation": "generation",
@@ -164,7 +164,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.7",
+      "canonical_id": "xai/grok-4.7",
       "interfaces": [
         {
           "operation": "generation",

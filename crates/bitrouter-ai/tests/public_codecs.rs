@@ -204,23 +204,254 @@ fn conversion_enforces_admission_without_a_separate_preflight() -> Result<()> {
     Ok(())
 }
 
+/// Buffered answers whose reasoning carries state only its provider can read.
+fn reasoned(protocol: &ApiProtocol) -> Result<Value> {
+    Ok(match protocol {
+        ApiProtocol::Responses => json!({
+            "id":"upstream","status":"completed",
+            "usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5},"output":[
+                {"type":"reasoning","id":"rs_one","summary":[],"encrypted_content":"opaque",
+                 "content":[{"type":"reasoning_text","text":"weigh it"}]},
+                {"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}
+            ]
+        }),
+        ApiProtocol::Messages => json!({
+            "id":"upstream","type":"message","role":"assistant","stop_reason":"end_turn",
+            "usage":{"input_tokens":3,"output_tokens":2},"content":[
+                {"type":"thinking","thinking":"weigh it","signature":"opaque"},
+                {"type":"redacted_thinking","data":"opaque"},
+                {"type":"text","text":"answer"}
+            ]
+        }),
+        _ => return Err(anyhow!("fixture carries opaque reasoning")),
+    })
+}
+
 #[test]
-fn output_conversion_refuses_native_reasoning_without_dropping_it() -> Result<()> {
-    let result = outbound(&ApiProtocol::Responses)?.parse_response(json!({
-        "id":"upstream","status":"completed","output":[
-            {"type":"reasoning","id":"rs_one","summary":[],"encrypted_content":"opaque"}
-        ]
-    }))?;
-    let prompt =
-        inbound(&ApiProtocol::Messages)?.parse_request(request(&ApiProtocol::Messages)?)?;
-    let Err(ModelError::Incompatible { report }) =
-        inbound(&ApiProtocol::Messages)?.render_response(&result, &prompt, "gateway")
-    else {
-        return Err(anyhow!("native reasoning must not be silently omitted"));
+fn output_conversion_shows_visible_reasoning_and_never_the_opaque_state() -> Result<()> {
+    for source in [ApiProtocol::Responses, ApiProtocol::Messages] {
+        let result = outbound(&source)?.parse_response(reasoned(&source)?)?;
+        for caller in protocols().into_iter().filter(|caller| *caller != source) {
+            let prompt = inbound(&caller)?.parse_request(request(&caller)?)?;
+            let wire = inbound(&caller)?.render_response(&result, &prompt, "gateway")?;
+            let text = wire.to_string();
+            ensure!(!text.contains("opaque"), "{source:?} to {caller:?}: {text}");
+            ensure!(text.contains("answer"), "{source:?} to {caller:?}: {text}");
+            // Messages can only show thinking under its own provider's signature.
+            ensure!(
+                text.contains("weigh it") == (caller != ApiProtocol::Messages),
+                "{source:?} to {caller:?}: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Everything one caller reads from a provider's stream.
+fn restream(source: &ApiProtocol, caller: &ApiProtocol, events: &[Value]) -> Result<Vec<Value>> {
+    let mut decoder = outbound(source)?.stream_decoder();
+    let mut encoder = inbound(caller)?.stream_encoder("gateway", "fixture");
+    let mut frames = Vec::new();
+    for event in events {
+        let event = SseEvent {
+            event: event["type"].as_str().map(str::to_owned),
+            data: event.to_string(),
+        };
+        for part in decoder.decode(&event)? {
+            frames.extend(encoder.encode(&part)?);
+        }
+    }
+    for part in decoder.finish()? {
+        frames.extend(encoder.encode(&part)?);
+    }
+    frames.extend(encoder.finish()?);
+    let mut read = Vec::new();
+    for frame in frames {
+        if let SseFrame::Event { data, .. } = frame
+            && data != "[DONE]"
+        {
+            read.push(serde_json::from_str(&data)?);
+        }
+    }
+    Ok(read)
+}
+
+#[test]
+fn streams_show_unsigned_and_encrypted_reasoning_to_other_protocols() -> Result<()> {
+    let unsigned = [
+        json!({"type":"message_start","message":{"id":"m1","usage":{"input_tokens":3,"output_tokens":0}}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"weigh it"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"opaque"}}),
+        json!({"type":"content_block_stop","index":1}),
+        json!({"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}),
+        json!({"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"answer"}}),
+        json!({"type":"content_block_stop","index":2}),
+        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}),
+        json!({"type":"message_stop"}),
+    ];
+    let item = json!({"type":"reasoning","id":"rs_one","summary":[],"encrypted_content":"opaque",
+        "content":[{"type":"reasoning_text","text":"weigh it"}]});
+    let message = json!({"type":"message","id":"msg_one","role":"assistant","status":"completed",
+        "content":[{"type":"output_text","text":"answer","annotations":[]}]});
+    let encrypted = [
+        json!({"type":"response.created","response":{"id":"r1","status":"in_progress"}}),
+        json!({"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_one","summary":[],"content":[],"encrypted_content":"opaque"}}),
+        json!({"type":"response.reasoning_text.delta","item_id":"rs_one","output_index":0,"content_index":0,"delta":"weigh it"}),
+        json!({"type":"response.reasoning_text.done","item_id":"rs_one","output_index":0,"content_index":0,"text":"weigh it"}),
+        json!({"type":"response.output_item.done","output_index":0,"item":item}),
+        json!({"type":"response.output_item.added","output_index":1,"item":{"type":"message","id":"msg_one","role":"assistant","content":[]}}),
+        json!({"type":"response.output_text.delta","item_id":"msg_one","output_index":1,"content_index":0,"delta":"answer"}),
+        json!({"type":"response.output_item.done","output_index":1,"item":message}),
+        json!({"type":"response.completed","response":{"id":"r1","status":"completed","output":[item,message],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}),
+    ];
+    for (source, events) in [
+        (ApiProtocol::Messages, unsigned.as_slice()),
+        (ApiProtocol::Responses, encrypted.as_slice()),
+    ] {
+        for caller in protocols().into_iter().filter(|caller| *caller != source) {
+            let text = Value::from(restream(&source, &caller, events)?).to_string();
+            ensure!(!text.contains("opaque"), "{source:?} to {caller:?}: {text}");
+            ensure!(text.contains("answer"), "{source:?} to {caller:?}: {text}");
+            ensure!(
+                text.contains("weigh it") == (caller != ApiProtocol::Messages),
+                "{source:?} to {caller:?}: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// One answer that calls `inspect` with these argument values, cut off or not.
+fn called(protocol: &ApiProtocol, arguments: &Value, finished: bool) -> Result<Value> {
+    Ok(match protocol {
+        ApiProtocol::ChatCompletions => json!({
+            "id":"upstream","choices":[{"index":0,
+                "finish_reason": if finished { "tool_calls" } else { "length" },
+                "message":{"role":"assistant","content":null,"tool_calls":[
+                    {"id":"call_one","type":"function","function":{"name":"inspect","arguments":arguments}}]}}]
+        }),
+        ApiProtocol::Responses => json!({
+            "id":"upstream","status": if finished { "completed" } else { "incomplete" },
+            "incomplete_details": if finished { Value::Null } else { json!({"reason":"max_output_tokens"}) },
+            "output":[{"type":"function_call","id":"fc_one","call_id":"call_one","name":"inspect","arguments":arguments}]
+        }),
+        _ => return Err(anyhow!("fixture passes arguments as text")),
+    })
+}
+
+#[test]
+fn a_finished_call_without_arguments_takes_an_empty_object() -> Result<()> {
+    let arguments = |protocol: &ApiProtocol, value: Value, finished| -> Result<String> {
+        let result = outbound(protocol)?.parse_response(called(protocol, &value, finished)?)?;
+        match result.content.as_slice() {
+            [Content::ToolCall { arguments, .. }] => Ok(arguments.clone()),
+            content => Err(anyhow!("expected one call, read {content:?}")),
+        }
     };
-    ensure!(report.issues.iter().any(|issue| issue.reason
-        == ConversionReason::NativeReasoningUnrepresentable
-        && issue.disposition == ConversionDisposition::FailOutput));
+    for protocol in [ApiProtocol::ChatCompletions, ApiProtocol::Responses] {
+        for empty in [json!(""), Value::Null] {
+            ensure!(arguments(&protocol, empty.clone(), true)? == "{}");
+            // The rest of a truncated call is missing, not empty.
+            ensure!(arguments(&protocol, empty, false)?.is_empty());
+        }
+        ensure!(arguments(&protocol, json!("{\"a\":1}"), true)? == "{\"a\":1}");
+        // An object where the protocol has text would otherwise read as no arguments.
+        for foreign in [json!({"a":1}), json!([]), json!(1)] {
+            ensure!(matches!(
+                outbound(&protocol)?.parse_response(called(&protocol, &foreign, true)?),
+                Err(ModelError::InvalidResponse { .. })
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A stream that opens a call, sends no arguments and then ends.
+fn called_stream(protocol: &ApiProtocol, finished: bool) -> Vec<Value> {
+    match protocol {
+        ApiProtocol::ChatCompletions => vec![
+            json!({"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[
+                {"index":0,"id":"call_one","type":"function","function":{"name":"inspect","arguments":""}}]},"finish_reason":null}]}),
+            json!({"id":"c1","choices":[{"index":0,"delta":{},"finish_reason": if finished { "tool_calls" } else { "length" }}]}),
+            json!({"id":"c1","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2}}),
+        ],
+        ApiProtocol::Messages => vec![
+            json!({"type":"message_start","message":{"id":"m1","usage":{"input_tokens":3,"output_tokens":0}}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_one","name":"inspect","input":{}}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason": if finished { "tool_use" } else { "max_tokens" }},"usage":{"output_tokens":2}}),
+            json!({"type":"message_stop"}),
+        ],
+        _ => {
+            let status = if finished { "completed" } else { "incomplete" };
+            let item = json!({"type":"function_call","id":"fc_one","call_id":"call_one",
+                "name":"inspect","arguments":"","status":status});
+            let mut events = vec![
+                json!({"type":"response.created","response":{"id":"r1","status":"in_progress"}}),
+                json!({"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_one","call_id":"call_one","name":"inspect","arguments":"","status":"in_progress"}}),
+            ];
+            if finished {
+                events.push(json!({"type":"response.function_call_arguments.done","item_id":"fc_one","output_index":0,"arguments":""}));
+            }
+            events.push(json!({"type":"response.output_item.done","output_index":0,"item":item}));
+            events.push(json!({"type":format!("response.{status}"),"response":{"id":"r1","status":status,
+                "incomplete_details": if finished { Value::Null } else { json!({"reason":"max_output_tokens"}) },
+                "output":[item],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}));
+            events
+        }
+    }
+}
+
+#[test]
+fn a_streamed_call_without_arguments_takes_an_empty_object_only_when_finished() -> Result<()> {
+    for protocol in protocols() {
+        for finished in [true, false] {
+            let mut decoder = outbound(&protocol)?.stream_decoder();
+            let mut parts = Vec::new();
+            for event in called_stream(&protocol, finished) {
+                parts.extend(decoder.decode(&SseEvent {
+                    event: event["type"].as_str().map(str::to_owned),
+                    data: event.to_string(),
+                })?);
+            }
+            parts.extend(decoder.finish()?);
+            let mut arguments = String::new();
+            let mut ended = false;
+            for part in &parts {
+                match part {
+                    StreamPart::ToolCallDelta {
+                        arguments: text, ..
+                    } => {
+                        ensure!(!ended, "{protocol:?}: arguments after the end: {parts:?}");
+                        arguments.push_str(text);
+                    }
+                    StreamPart::ToolCallEnd { .. } => ended = true,
+                    _ => {}
+                }
+            }
+            ensure!(ended, "{protocol:?}: {parts:?}");
+            ensure!(
+                arguments == if finished { "{}" } else { "" },
+                "{protocol:?}, finished={finished}: {parts:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_streamed_chat_call_refuses_arguments_that_are_not_text() -> Result<()> {
+    let mut decoder = outbound(&ApiProtocol::ChatCompletions)?.stream_decoder();
+    let event = chat_chunk(
+        json!({"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[
+        {"index":0,"id":"call_one","type":"function","function":{"name":"inspect","arguments":{"a":1}}}]},"finish_reason":null}]}),
+    );
+    ensure!(matches!(
+        decoder.decode(&event),
+        Err(ModelError::InvalidResponse { .. })
+    ));
     Ok(())
 }
 

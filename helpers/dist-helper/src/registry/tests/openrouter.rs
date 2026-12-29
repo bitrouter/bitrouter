@@ -17,7 +17,7 @@ fn batch_variants_are_excluded_without_narrowing_the_identity_audit() -> TestRes
     let mut embedding = model("org/embed:batch");
     embedding["architecture"]["output_modalities"] = json!(["embedding"]);
     let snapshot = json!({"data":[model("org/chat:batch"),embedding,model("org/batch-worker"),model("org/chat:free"),model("org/chat:batch:nitro")]});
-    assert_eq!(openrouter::identities(&snapshot)?.len(), 5);
+    openrouter::validate_list(&snapshot)?;
     let observation = openrouter::observation(&feed(), &snapshot)?;
     let imported = observation
         .models

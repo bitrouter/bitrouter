@@ -7,7 +7,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "qwen3.7",
-    "id": "qwen/qwen3.7-plus",
+    "id": "alibaba/qwen3.7-plus",
     "input_modalities": [
       "text",
       "image"
@@ -30,7 +30,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "qwen3.7",
-    "id": "qwen/qwen3.7-max",
+    "id": "alibaba/qwen3.7-max",
     "input_modalities": [
       "text"
     ],
@@ -51,7 +51,7 @@
     },
     "description": "Open-weight text MoE with 2.4T total parameters and 95B active parameters for coding, research, and agentic workflows.",
     "family": "qwen3.8",
-    "id": "qwen/qwen3.8-2.4t-a95b",
+    "id": "alibaba/qwen3.8-2.4t-a95b",
     "input_modalities": [
       "text"
     ],
@@ -72,7 +72,7 @@
     },
     "description": "Open-weight dense native vision-language model for coding, professional work, and long-running agent tasks.",
     "family": "qwen3.8",
-    "id": "qwen/qwen3.8-27b",
+    "id": "alibaba/qwen3.8-27b",
     "input_modalities": [
       "text",
       "image",
@@ -94,7 +94,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "qwen/qwen3.7-flash",
+    "id": "alibaba/qwen3.7-flash",
     "input_modalities": [
       "image",
       "text",
@@ -114,7 +114,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "qwen/qwen3.8-flash",
+    "id": "alibaba/qwen3.8-flash",
     "input_modalities": [
       "image",
       "text",
@@ -134,7 +134,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "qwen/qwen3.8-max-0902",
+    "id": "alibaba/qwen3.8-max-0902",
     "input_modalities": [
       "image",
       "text",
@@ -154,7 +154,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "qwen/qwen3.8-omni-flash",
+    "id": "alibaba/qwen3.8-omni-flash",
     "input_modalities": [
       "audio",
       "image",
@@ -175,7 +175,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "qwen/qwen3.8-max-prime",
+    "id": "alibaba/qwen3.8-max-prime",
     "input_modalities": [
       "image",
       "text",
@@ -197,7 +197,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "Qwen4 Max is the flagship model in Alibaba's Qwen4 series. It accepts text, image, and video input and returns text, with a 1M-token context window and reasoning enabled by default....",
-    "id": "qwen/qwen4-max",
+    "id": "alibaba/qwen4-max",
     "input_modalities": [
       "text",
       "image",
@@ -216,13 +216,33 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
-    "id": "qwen/qwen4-35b-a3b",
+    "id": "alibaba/qwen4-35b-a3b",
     "input_modalities": [
       "text",
       "image",
       "video"
     ],
     "name": "Qwen: Qwen4 35B A3B",
+    "output_modalities": [
+      "text"
+    ]
+  },
+  {
+    "context_window": 1000000,
+    "curation": {
+      "checked_at": "2026-12-28T02:00:22.986582304Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://models.dev/experimental/v2.0/api.json"
+    },
+    "description": "2.4-trillion-parameter MoE flagship for coding, professional work, multimodal understanding, and long-horizon agentic workflows",
+    "id": "alibaba/qwen3.8-max",
+    "input_modalities": [
+      "file",
+      "image",
+      "text",
+      "video"
+    ],
+    "name": "Qwen3.8 Max",
     "output_modalities": [
       "text"
     ]

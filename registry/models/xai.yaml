@@ -6,7 +6,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "grok",
-    "id": "x-ai/grok-4.5",
+    "id": "xai/grok-4.5",
     "input_modalities": [
       "text",
       "image"
@@ -27,7 +27,7 @@
     },
     "description": "xAI flagship for coding, reasoning, knowledge work, and agentic tool use.",
     "family": "grok",
-    "id": "x-ai/grok-4.6",
+    "id": "xai/grok-4.6",
     "input_modalities": [
       "text",
       "image"
@@ -48,7 +48,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "grok",
-    "id": "x-ai/grok-4.3",
+    "id": "xai/grok-4.3",
     "input_modalities": [
       "text",
       "image"
@@ -68,7 +68,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "x-ai/grok-4.7",
+    "id": "xai/grok-4.7",
     "input_modalities": [
       "file",
       "image",
@@ -81,5 +81,24 @@
       "text"
     ],
     "release_date": "2026-09-21"
+  },
+  {
+    "context_window": 256000,
+    "curation": {
+      "checked_at": "2026-12-28T02:00:22.986582304Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://models.dev/experimental/v2.0/api.json"
+    },
+    "description": "Fast Grok coding model tuned for agentic engineering and iterative edits",
+    "id": "xai/grok-build-0.1",
+    "input_modalities": [
+      "file",
+      "image",
+      "text"
+    ],
+    "name": "Grok Build 0.1",
+    "output_modalities": [
+      "text"
+    ]
   }
 ]

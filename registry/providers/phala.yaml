@@ -69,6 +69,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "ath-maas/ovisocr3",
       "description": "OvisOCR3 is a 0.8B end-to-end document OCR model published by ATH-MaaS on Hugging Face, built on Qwen3.5-0.8B. It parses full pages into Markdown with tables and LaTeX formulas, and also handles general OCR and key information extraction (96.74 overall on OmniDocBench v1.6, self-reported). Send one page image per request to /v1/chat/completions with the model's prompts from its model card. Served from the upstream weights on Phala GPU TEE.",
       "interfaces": [],
       "name": "ATH-MaaS: OvisOCR3",
@@ -129,6 +130,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v3.2",
       "description": "DeepSeek-V3.2 is a large language model designed to harmonize high computational efficiency with strong reasoning and agentic tool-use performance. It introduces DeepSeek Sparse Attention (DSA), a fine-grained sparse attention mechanism that reduces training and inference cost while preserving quality in long-context scenarios. A scalable reinforcement learning post-training framework further improves reasoning, with reported performance in the GPT-5 class, and the model has demonstrated gold-medal results on the 2025 IMO and IOI. V3.2 also uses a large-scale agentic task synthesis pipeline to better integrate reasoning into tool-use settings, boosting compliance and generalization in interactive environments.",
       "interfaces": [],
       "name": "DeepSeek: DeepSeek V3.2",
@@ -149,6 +151,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-flash-0731",
       "description": "DeepSeek V4 Flash 0731 is a sparse mixture-of-experts model from DeepSeek, with 13B active parameters out of 284B total. This re-post-trained revision is suited for coding, reasoning, and agent workflows.",
       "interfaces": [],
       "name": "DeepSeek: DeepSeek V4 Flash 0731",
@@ -229,6 +232,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "jaredpalmer/kev-4b",
       "description": "Kev 4B is an open-weight System One decision model from Jared Palmer, fine-tuned from Qwen3.5 4B Base. Given a state and typed questions, it returns structured answers as a yes/no probability (noul), a choice among options (choice), or a level on a scale (score). RedPill serves it through POST /v1/systemone with an 8,192-token context window. It supports the TypeSafe SDK with request compression disabled and does not serve chat completions.",
       "interfaces": [],
       "name": "Jared Palmer: Kev 4B",
@@ -249,6 +253,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "meta/llama-3.3-70b-instruct",
       "description": "The Meta Llama 3.3 multilingual large language model (LLM) is a pretrained and instruction tuned generative model in 70B (text in/text out). The Llama 3.3 instruction tuned text only model is optimized for multilingual dialogue use cases and outperforms many of the available open source and closed chat models on common industry benchmarks.",
       "interfaces": [],
       "name": "Meta: Llama 3.3 70B Instruct",
@@ -289,6 +294,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.6",
       "description": "Kimi K2.6 is Moonshot AI's next-generation multimodal model, designed for long-horizon coding, coding-driven UI/UX generation, and multi-agent orchestration. It handles complex end-to-end coding tasks across Python, Rust, and Go, and demonstrates strong performance in agentic workflows.",
       "interfaces": [],
       "name": "MoonshotAI: Kimi K2.6",
@@ -385,6 +391,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "openai/gpt-oss-120b",
       "description": "gpt-oss-120b is an open-weight, 117B-parameter Mixture-of-Experts (MoE) language model from OpenAI designed for high-reasoning, agentic, and general-purpose production use cases. It activates 5.1B parameters per forward pass and is optimized to run on a single H100 GPU with native MXFP4 quantization. The model supports configurable reasoning depth, full chain-of-thought access, and native tool use, including function calling, browsing, and structured output generation.",
       "interfaces": [],
       "name": "OpenAI: GPT OSS 120B",
@@ -425,6 +432,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "paddlepaddle/paddleocr-vl-1.6",
       "description": "PaddleOCR-VL 1.6 is a 0.9B document-parsing vision-language model from Baidu's PaddlePaddle team (96.33 on OmniDocBench v1.6). It recognizes text, tables, formulas and charts per element with the prompts 'OCR:', 'Table Recognition:', 'Formula Recognition:' and 'Chart Recognition:'. Page-level parsing uses the PaddleOCR doc-parser pipeline (layout detection on the client) pointed at this endpoint. Served from the upstream weights on Phala GPU TEE.",
       "interfaces": [],
       "name": "PaddlePaddle: PaddleOCR-VL 1.6",
@@ -625,6 +633,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "alibaba/qwen2.5-7b-instruct",
       "description": "Qwen2.5-7B-Instruct is a multilingual, instruction-tuned text model from Qwen for tasks including coding, mathematics and structured data generation. RedPill serves it with a 32,768-token context window.",
       "interfaces": [],
       "name": "Qwen: Qwen2.5 7B Instruct",
@@ -685,6 +694,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "alibaba/qwen3-vl-30b-a3b-instruct",
       "description": "Qwen3-VL-30B-A3B-Instruct is an instruction-tuned vision-language model from Qwen for document understanding, OCR, visual grounding and image-based reasoning. On RedPill it accepts text and images and generates text, with a 16,384-token context window.",
       "interfaces": [],
       "name": "Qwen: Qwen3 VL 30B A3B Instruct",
@@ -725,6 +735,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.5-397b-a17b",
       "description": "The Qwen3.5 series 397B-A17B native vision-language model is built on a hybrid architecture that integrates a linear attention mechanism with a sparse mixture-of-experts model, achieving higher inference efficiency. It delivers state-of-the-art performance comparable to leading-edge models across a wide range of tasks, including language understanding, logical reasoning, code generation, agent-based tasks, image understanding, video understanding, and graphical user interface (GUI) interactions. With its robust code-generation and agent capabilities, the model exhibits strong generalization across diverse agent.",
       "interfaces": [],
       "name": "Qwen: Qwen3.5 397B A17B",
@@ -765,6 +776,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.6-35b-a3b",
       "description": "Qwen3.6-35B-A3B is an open-weight mixture-of-experts model from Qwen with 35 billion total parameters and 3 billion active parameters per token. It accepts text, images and video and generates text, with a 256K-token context window.",
       "interfaces": [],
       "name": "Qwen: Qwen3.6 35B A3B",
@@ -825,6 +837,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "xiaomi/xiaomi-ocr-0",
       "description": "Xiaomi-OCR-0 is a 0.8B document OCR model from Xiaomi, built on Qwen3.5-0.8B-Base, for text, tables and formulas in documents (96.83 overall on OmniDocBench v1.6, self-reported). Send one page image per request to /v1/chat/completions with prompts such as 'Extract the text in the image.', 'Parse the table in the image into OTSL.' or 'Identify the formula in the image and represent it using LATEX format.'. Served from the upstream weights on Phala GPU TEE.",
       "interfaces": [],
       "name": "Xiaomi: Xiaomi-OCR-0",
@@ -860,7 +873,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "GLM-5.2 is a text model from Z.ai designed for software engineering and long-running agent tasks. Its 1M-token context window accommodates large codebases, documents and extended conversations.",
       "interfaces": [
         {
@@ -959,6 +972,7 @@
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
+      "canonical_id": "zhipuai/glm-ocr",
       "description": "GLM-OCR is a 0.9B document OCR model from Z.ai (Zhipu). It reads text, tables and formulas with the prompts 'Text Recognition:', 'Table Recognition:' and 'Formula Recognition:', and extracts fields when prompted with its JSON template format ('请按下列JSON格式输出图中信息:' followed by the JSON keys); response_format json_schema is supported. Page-level parsing uses the glmocr SDK (layout detection on the client). Served from the upstream weights on Phala GPU TEE.",
       "interfaces": [],
       "name": "Z.ai: GLM-OCR",

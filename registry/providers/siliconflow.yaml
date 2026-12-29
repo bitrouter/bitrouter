@@ -469,7 +469,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-2.4t-a95b",
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "description": "Open-weight sparse MoE (2.4T total, 95B active), the open-weight twin of Qwen3.8 Max for coding, research, complex reasoning, and agentic workflows",
       "interfaces": [
         {
@@ -1088,7 +1088,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {

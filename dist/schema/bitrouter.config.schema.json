@@ -340,6 +340,10 @@
           "description": "Enable the demonstrated Google Chat extensions for this selected model.\nSigned tool history additionally requires a credential-bound replay proof.",
           "type": "boolean"
         },
+        "reasoning_placeholder": {
+          "description": "Give each replayed assistant message that calls tools without any\nreasoning an empty `reasoning_content`, for a target that refuses it\notherwise.",
+          "type": "boolean"
+        },
         "supports_prefix_completion": {
           "default": false,
           "description": "Positive selected-target support for explicit Chat Prefix Completion.\nThis never selects or rewrites the configured interface base URL.",
@@ -1304,6 +1308,10 @@
         "document_inputs": {
           "$ref": "#/$defs/DocumentInputs"
         },
+        "reasoning_placeholder": {
+          "description": "Give each replayed assistant turn that calls tools without any thinking\nan empty `thinking` block, for a target that refuses it otherwise.",
+          "type": "boolean"
+        },
         "unsigned_thinking": {
           "default": false,
           "description": "Accept unsigned plain-text full-history thinking.",
@@ -1912,7 +1920,7 @@
         },
         "provider_model_id": {
           "default": null,
-          "description": "The provider's own upstream model id — what is sent on the wire. When\n`None`, [`id`](Self::id) is used for both matching and dispatch (the\nhand-written-config case, where the two coincide). The registry merge\nsets this so a canonical [`id`](Self::id) routes to the provider's\nupstream name (e.g. `anthropic/claude-sonnet-4.6` → `claude-sonnet-4-6`).",
+          "description": "The provider's own upstream model id — what is sent on the wire. When\n`None`, [`id`](Self::id) is used for both matching and dispatch (the\nhand-written-config case, where the two coincide). The registry merge\nsets this so a canonical [`id`](Self::id) routes to the provider's\nupstream name (e.g. `zhipuai/glm-5.3` → `glm-5.3`).",
           "type": [
             "string",
             "null"
@@ -2206,6 +2214,10 @@
         },
         "hosted_video": {
           "description": "Accept hosted Responses video input; does not grant video capability.",
+          "type": "boolean"
+        },
+        "reasoning_placeholder": {
+          "description": "Give each replayed assistant turn that calls tools without any reasoning\na blank `reasoning` item, for a target that refuses it otherwise.",
           "type": "boolean"
         },
         "stateless": {
@@ -3397,7 +3409,7 @@
       "type": "object"
     }
   },
-  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.6/config.schema.json",
+  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.7/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The top-level configuration.",

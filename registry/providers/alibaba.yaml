@@ -108,6 +108,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/decision-model",
       "interfaces": [],
       "provider_model_id": "decision-model",
       "status": "active",
@@ -140,6 +141,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-flash-0731",
       "interfaces": [],
       "provider_model_id": "deepseek-v4-flash-0731",
       "status": "active",
@@ -156,6 +158,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro",
       "interfaces": [],
       "provider_model_id": "deepseek-v4-pro",
       "status": "active",
@@ -172,6 +175,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro-0813",
       "interfaces": [],
       "provider_model_id": "deepseek-v4-pro-0813",
       "status": "active",
@@ -247,7 +251,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "operation": "generation",
@@ -368,6 +372,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "zhipuai/glm-5.4",
       "interfaces": [],
       "provider_model_id": "glm-5.4",
       "status": "active",
@@ -384,6 +389,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.7-code",
       "interfaces": [],
       "provider_model_id": "kimi-k2.7-code",
       "status": "active",
@@ -721,6 +727,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen-audio-3.0-asr-flash",
       "interfaces": [],
       "provider_model_id": "qwen-audio-3.0-asr-flash",
       "status": "active",
@@ -897,6 +904,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen-image-3.0",
       "interfaces": [],
       "provider_model_id": "qwen-image-3.0",
       "status": "active",
@@ -913,6 +921,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen-image-3.0-pro",
       "interfaces": [],
       "provider_model_id": "qwen-image-3.0-pro",
       "status": "active",
@@ -1361,6 +1370,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.5-flash",
       "interfaces": [],
       "provider_model_id": "qwen3.5-flash",
       "status": "active",
@@ -1425,6 +1435,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.5-omni-flash",
       "interfaces": [],
       "provider_model_id": "qwen3.5-omni-flash",
       "status": "active",
@@ -1489,6 +1500,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.5-omni-plus",
       "interfaces": [],
       "provider_model_id": "qwen3.5-omni-plus",
       "status": "active",
@@ -1660,7 +1672,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -1777,7 +1789,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-flash",
+      "canonical_id": "alibaba/qwen3.7-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -1861,7 +1873,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -1993,7 +2005,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -2115,6 +2127,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.7-text-embedding",
       "interfaces": [],
       "provider_model_id": "qwen3.7-text-embedding",
       "status": "active",
@@ -2126,7 +2139,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-2.4t-a95b",
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "interfaces": [
         {
           "capabilities": [
@@ -2230,7 +2243,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "interfaces": [
         {
           "capabilities": [
@@ -2334,7 +2347,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -2418,6 +2431,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "interfaces": [
         {
           "capabilities": [
@@ -2499,6 +2513,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen3.8-max-0902",
       "interfaces": [],
       "provider_model_id": "qwen3.8-max-0902",
       "status": "active",
@@ -2510,7 +2525,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-omni-flash",
+      "canonical_id": "alibaba/qwen3.8-omni-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -2612,6 +2627,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/qwen4-max",
       "interfaces": [],
       "provider_model_id": "qwen4-max",
       "status": "active",
@@ -2644,6 +2660,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/text-embedding-v3",
       "interfaces": [],
       "provider_model_id": "text-embedding-v3",
       "status": "active",
@@ -2660,6 +2677,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/text-embedding-v4",
       "interfaces": [],
       "provider_model_id": "text-embedding-v4",
       "status": "active",
@@ -2724,6 +2742,7 @@
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
       },
+      "canonical_id": "alibaba/z-image-turbo",
       "interfaces": [],
       "provider_model_id": "z-image-turbo",
       "status": "active",

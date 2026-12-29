@@ -7,7 +7,7 @@
     },
     "description": "Z.ai flagship reasoning model for complex software engineering and long-horizon agent tasks.",
     "family": "glm",
-    "id": "z-ai/glm-5.3",
+    "id": "zhipuai/glm-5.3",
     "input_modalities": [
       "text"
     ],
@@ -28,7 +28,7 @@
     },
     "description": "Open-weight native multimodal MoE for efficient coding, professional work, and long-horizon agent tasks.",
     "family": "glm",
-    "id": "z-ai/glm-5.3-flash",
+    "id": "zhipuai/glm-5.3-flash",
     "input_modalities": [
       "text",
       "image",
@@ -51,7 +51,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "glm",
-    "id": "z-ai/glm-5.2",
+    "id": "zhipuai/glm-5.2",
     "input_modalities": [
       "text"
     ],
@@ -70,7 +70,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "z-ai/glm-5.3-flashx",
+    "id": "zhipuai/glm-5.3-flashx",
     "input_modalities": [
       "image",
       "text",
@@ -90,7 +90,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "z-ai/glm-5.3-prime",
+    "id": "zhipuai/glm-5.3-prime",
     "input_modalities": [
       "text"
     ],
@@ -110,7 +110,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "GLM-5.3-FlashX-Legal (GLM-Legal) is Z.ai's legal-domain variant of GLM-5.3-FlashX, a native multimodal model that accepts text, image, and video input and produces text. It adds legal-domain mid-training and post-training with reinforcement...",
-    "id": "z-ai/glm-5.3-flashx-legal",
+    "id": "zhipuai/glm-5.3-flashx-legal",
     "input_modalities": [
       "text",
       "image",
@@ -129,7 +129,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "GLM-5.4 is Z.ai's first flagship model with native vision capabilities, featuring Z.ai's first Loop Transformer architecture with enhanced reasoning and generalized coding capabilities.",
-    "id": "z-ai/glm-5.4",
+    "id": "zhipuai/glm-5.4",
     "input_modalities": [
       "text",
       "image",
