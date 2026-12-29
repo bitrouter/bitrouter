@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An answer that contains signed or encrypted reasoning no longer fails when the
+  caller uses another protocol. Chat and Responses callers receive the visible
+  text, Messages callers receive none, and signatures and encrypted content are
+  left out.
+
+### Added
+
+- `compatibility.<protocol>.reasoning_placeholder` sends blank reasoning with
+  replayed tool calls that have none, for targets such as DeepSeek that refuse
+  them otherwise. It is off by default.
+
+### Fixed
+
+- A finished tool call without arguments now reads as `{}` when the answer is
+  converted to another protocol, instead of an empty string that is not JSON.
+  Arguments that are JSON but not text are reported as an invalid response
+  instead of being dropped.
+- The encrypted payload of a Messages `redacted_thinking` block is no longer
+  shown as reasoning text to Chat and Responses callers.
+
 ### Added
 
 - Responses WebSocket mode at `/v1/responses`:

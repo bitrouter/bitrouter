@@ -52,9 +52,9 @@ shared_adapter!(
         use bitrouter_ai::conversion::admission::ReportAdmission;
         use bitrouter_ai::conversion::protocol::OutboundAdapter;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
-        bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
-            .render_request(prompt)
-            .map_err(Into::into)
+        let body = bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
+            .render_request(prompt)?;
+        Ok(for_target(body, target))
     },
     fn render_request_with(
         &self,
@@ -64,9 +64,9 @@ shared_adapter!(
     ) -> Result<serde_json::Value> {
         use bitrouter_ai::conversion::admission::ReportAdmission;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
-        bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
-            .render_request_with(prompt, replay)
-            .map_err(Into::into)
+        let body = bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
+            .render_request_with(prompt, replay)?;
+        Ok(for_target(body, target))
     },
     fn admission_with(
         &self,
@@ -80,6 +80,57 @@ shared_adapter!(
         )
     }
 );
+
+/// Open each replayed assistant turn that calls tools without any reasoning with
+/// a blank `reasoning` item, if the target needs one. The one space is
+/// deliberate: DeepSeek refuses an empty text.
+fn for_target(mut body: serde_json::Value, target: &ModelTarget) -> serde_json::Value {
+    if !target.compatibility.responses.reasoning_placeholder {
+        return body;
+    }
+    let Some(items) = body["input"].as_array_mut() else {
+        return body;
+    };
+    let mut held = Vec::with_capacity(items.len());
+    let mut turn = Vec::new();
+    for item in std::mem::take(items) {
+        if from_assistant(&item) {
+            turn.push(item);
+        } else {
+            hold_reasoning_place(&mut held, &mut turn);
+            held.push(item);
+        }
+    }
+    hold_reasoning_place(&mut held, &mut turn);
+    *items = held;
+    body
+}
+
+fn from_assistant(item: &serde_json::Value) -> bool {
+    item["role"] == "assistant"
+        || matches!(
+            item["type"].as_str(),
+            Some("reasoning" | "function_call" | "custom_tool_call")
+        )
+}
+
+/// Move one assistant turn to `held`, behind a blank reasoning item if needed.
+fn hold_reasoning_place(held: &mut Vec<serde_json::Value>, turn: &mut Vec<serde_json::Value>) {
+    let calls = |item: &serde_json::Value| {
+        matches!(
+            item["type"].as_str(),
+            Some("function_call" | "custom_tool_call")
+        )
+    };
+    if turn.iter().any(calls) && !turn.iter().any(|item| item["type"] == "reasoning") {
+        held.push(serde_json::json!({
+            "type": "reasoning",
+            "summary": [],
+            "content": [{"type": "reasoning_text", "text": " "}],
+        }));
+    }
+    held.append(turn);
+}
 
 #[async_trait]
 impl Transport for ResponsesTransport {

@@ -48,7 +48,11 @@ Messages has an explicit `MessagesDialect` representation selector. The default
 request ingress and do not render unsigned native thinking. The `Deepseek`
 dialect retains unsigned thinking as `NativeReasoning::Messages`; its text must
 match the canonical, hook-visible reasoning before request or response encoding.
-No signature is invented. A native representation tag is not replay authority:
+No signature is invented. Encoding an answer in another protocol keeps the
+visible reasoning text where that protocol has a place for it (Chat
+`reasoning_content`, a Responses `reasoning` item) and omits signatures,
+encrypted content and, for Messages callers, the text itself. None of these
+fails the answer. A native representation tag is not replay authority:
 Core separately requires the selected Messages target's `unsigned_thinking`
 compatibility setting. Gateway ingress can retain that plain-text representation
 before selection without authorizing its dispatch to an Anthropic target.
@@ -354,6 +358,10 @@ fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
 terminal does not establish successful delivery. Applications must inspect the
 terminal outcome and retain their existing delivery/error lifecycle.
+A finished function call whose argument text is missing, null or empty decodes
+as `{}`; a call cut off by the output limit keeps its empty text. Chat or
+Responses arguments that are JSON but not text are an invalid response.
+Verification: [reasoning and empty-argument conversions](../../../crates/bitrouter-ai/tests/public_codecs.rs).
 Messages holds every successful finish until `message_stop`, even on turns
 without tools. A Responses client search item starts with its complete object
 arguments; it has no function-argument delta lane. Interrupted reasoning and
