@@ -404,7 +404,8 @@ provider-side exactly-once execution is promised, and a disconnect may leave
 the upstream outcome unknown.
 
 Native DeepSeek Messages thinking is retained without fabricating an Anthropic
-signature; only an explicitly selected compatible dialect renders it. Responses
+signature; only an explicitly selected compatible dialect renders it as
+Messages thinking. Chat and Responses callers receive its text. Responses
 client tool search uses `response.output_item.added` / `done` with
 `tool_search_call` items and object-valued arguments. A client supplies discovered
 definitions later through full-history `tool_search_output` input, not as

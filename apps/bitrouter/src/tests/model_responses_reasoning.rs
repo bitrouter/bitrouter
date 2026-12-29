@@ -227,7 +227,7 @@ async fn gateway_json_and_codex_sse_keep_reasoning_without_dispatching_unadmitte
 }
 
 #[tokio::test]
-async fn native_snapshots_cannot_undo_changed_visible_text_or_cross_into_other_output_wires()
+async fn native_snapshots_cannot_undo_changed_visible_text_or_show_their_secret_elsewhere()
 -> TestResult {
     let native = reasoning("rs-one", "original text", json!("opaque-secret"));
     let mut parts = decode(vec![
@@ -265,25 +265,32 @@ async fn native_snapshots_cannot_undo_changed_visible_text_or_cross_into_other_o
         ResponsesAdapter.render_response(&result, &prompt()?, "gateway-id"),
         Err(ModelError::InvalidResponse { .. })
     ));
-    let result = ResponsesAdapter.parse_response(json!({"output":[native]}))?;
-    for adapter in [
-        &ChatCompletionsAdapter as &dyn InboundAdapter,
-        &crate::gateway::model::protocol::messages::MessagesAdapter as &dyn InboundAdapter,
+    let result = ResponsesAdapter.parse_response(json!({"output":[native],
+        "usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}))?;
+    for (adapter, shown) in [
+        (
+            &ChatCompletionsAdapter as &dyn InboundAdapter,
+            Some("original text"),
+        ),
+        (
+            &crate::gateway::model::protocol::messages::MessagesAdapter as &dyn InboundAdapter,
+            None,
+        ),
     ] {
-        assert!(matches!(
-            adapter.render_response(&result, &prompt()?, "gateway-id"),
-            Err(ModelError::Incompatible { .. })
-        ));
+        let answer = adapter.render_response(&result, &prompt()?, "gateway-id")?;
+        assert_eq!(
+            answer["choices"][0]["message"]["reasoning_content"].as_str(),
+            shown
+        );
+        assert!(!answer.to_string().contains("opaque-secret"));
         let end = parts
             .iter()
             .find(|part| matches!(part, StreamPart::ReasoningEnd { .. }))
             .ok_or("missing native end")?;
-        assert!(
-            adapter
-                .stream_encoder("gateway-id", "fixture")
-                .encode(end)
-                .is_err()
-        );
+        let frames = adapter
+            .stream_encoder("gateway-id", "fixture")
+            .encode(end)?;
+        assert!(!format!("{frames:?}").contains("opaque-secret"));
     }
     Ok(())
 }

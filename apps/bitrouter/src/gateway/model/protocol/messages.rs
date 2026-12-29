@@ -23,11 +23,37 @@ shared_adapter!(
     ) -> Result<serde_json::Value> {
         use bitrouter_ai::conversion::protocol::OutboundAdapter;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
-        dialect_for_target(target)
-            .render_request(prompt)
-            .map_err(Into::into)
+        let mut body = dialect_for_target(target).render_request(prompt)?;
+        if target.compatibility.messages.reasoning_placeholder {
+            hold_thinking_places(&mut body);
+        }
+        Ok(body)
     }
 );
+
+/// Open each replayed assistant turn that calls tools without any thinking with
+/// an empty `thinking` block.
+fn hold_thinking_places(body: &mut serde_json::Value) {
+    let messages = body["messages"].as_array_mut().into_iter().flatten();
+    for message in messages.filter(|message| message["role"] == "assistant") {
+        let Some(blocks) = message["content"].as_array_mut() else {
+            continue;
+        };
+        if blocks.iter().any(|block| block["type"] == "tool_use")
+            && !blocks.iter().any(|block| {
+                matches!(
+                    block["type"].as_str(),
+                    Some("thinking" | "redacted_thinking")
+                )
+            })
+        {
+            blocks.insert(
+                0,
+                serde_json::json!({"type": "thinking", "thinking": "", "signature": ""}),
+            );
+        }
+    }
+}
 
 use bitrouter_ai::conversion::admission::ReportAdmission;
 use bitrouter_ai::conversion::protocol::messages::MessagesDialect;
