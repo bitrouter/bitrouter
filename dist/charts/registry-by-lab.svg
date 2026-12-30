@@ -246,40 +246,44 @@
 <text class="model" x="338.0" y="679.0">grok-4.3</text>
 <text class="routes" x="578.0" y="679.0" text-anchor="end">5</text>
 <rect x="612.0" y="574.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
-<text class="lab" x="622.0" y="593.0">KIMI</text>
-<text class="lab-count" x="870.0" y="593.0" text-anchor="end">1</text>
+<text class="lab" x="622.0" y="593.0">MOONSHOTAI</text>
+<text class="lab-count" x="870.0" y="593.0" text-anchor="end">2</text>
 <rect x="622.0" y="612.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
-<rect x="622.0" y="612.0" width="173.2" height="22.0" rx="4" fill="#d4d4d8"/>
-<text class="model" x="630.0" y="627.0">kimi-k3</text>
-<text class="routes" x="870.0" y="627.0" text-anchor="end">17</text>
+<rect x="622.0" y="612.0" width="51.0" height="22.0" rx="4" fill="#d4d4d8"/>
+<text class="model" x="630.0" y="627.0">kimi-k3.2-flash</text>
+<text class="routes" x="870.0" y="627.0" text-anchor="end">5</text>
+<rect x="622.0" y="638.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
+<rect x="622.0" y="638.0" width="40.8" height="22.0" rx="4" fill="#d4d4d8"/>
+<text class="model" x="630.0" y="653.0">kimi-k3.1-pro-highspeed</text>
+<text class="routes" x="870.0" y="653.0" text-anchor="end">4</text>
 <rect x="904.0" y="574.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
-<text class="lab" x="914.0" y="593.0">MOONSHOTAI</text>
+<text class="lab" x="914.0" y="593.0">KIMI</text>
 <text class="lab-count" x="1162.0" y="593.0" text-anchor="end">1</text>
 <rect x="914.0" y="612.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
-<rect x="914.0" y="612.0" width="81.5" height="22.0" rx="4" fill="#d4d4d8"/>
-<text class="model" x="922.0" y="627.0">kimi-k3.1-pro</text>
-<text class="routes" x="1162.0" y="627.0" text-anchor="end">8</text>
+<rect x="914.0" y="612.0" width="173.2" height="22.0" rx="4" fill="#d4d4d8"/>
+<text class="model" x="922.0" y="627.0">kimi-k3</text>
+<text class="routes" x="1162.0" y="627.0" text-anchor="end">17</text>
 <rect x="28.0" y="712.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
-<text class="lab" x="38.0" y="731.0">SPACEXAI</text>
+<text class="lab" x="38.0" y="731.0">MOONSHOTAI</text>
 <text class="lab-count" x="286.0" y="731.0" text-anchor="end">1</text>
 <rect x="38.0" y="750.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
-<rect x="38.0" y="750.0" width="61.1" height="22.0" rx="4" fill="#d4d4d8"/>
-<text class="model" x="46.0" y="765.0">grok-4.7</text>
-<text class="routes" x="286.0" y="765.0" text-anchor="end">6</text>
+<rect x="38.0" y="750.0" width="81.5" height="22.0" rx="4" fill="#d4d4d8"/>
+<text class="model" x="46.0" y="765.0">kimi-k3.1-pro</text>
+<text class="routes" x="286.0" y="765.0" text-anchor="end">8</text>
 <rect x="320.0" y="712.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
-<text class="lab" x="330.0" y="731.0">ALIBABA</text>
+<text class="lab" x="330.0" y="731.0">SPACEXAI</text>
 <text class="lab-count" x="578.0" y="731.0" text-anchor="end">1</text>
 <rect x="330.0" y="750.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
 <rect x="330.0" y="750.0" width="61.1" height="22.0" rx="4" fill="#d4d4d8"/>
-<text class="model" x="338.0" y="765.0">qwen3.8-max</text>
+<text class="model" x="338.0" y="765.0">grok-4.7</text>
 <text class="routes" x="578.0" y="765.0" text-anchor="end">6</text>
 <rect x="612.0" y="712.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
-<text class="lab" x="622.0" y="731.0">MOONSHOTAI</text>
+<text class="lab" x="622.0" y="731.0">ALIBABA</text>
 <text class="lab-count" x="870.0" y="731.0" text-anchor="end">1</text>
 <rect x="622.0" y="750.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
-<rect x="622.0" y="750.0" width="40.8" height="22.0" rx="4" fill="#d4d4d8"/>
-<text class="model" x="630.0" y="765.0">kimi-k3.2-flash</text>
-<text class="routes" x="870.0" y="765.0" text-anchor="end">4</text>
+<rect x="622.0" y="750.0" width="61.1" height="22.0" rx="4" fill="#d4d4d8"/>
+<text class="model" x="630.0" y="765.0">qwen3.8-max</text>
+<text class="routes" x="870.0" y="765.0" text-anchor="end">6</text>
 <rect x="904.0" y="712.0" width="268.0" height="30.0" rx="5" fill="#0a0a0a"/>
 <text class="lab" x="914.0" y="731.0">XAI</text>
 <text class="lab-count" x="1162.0" y="731.0" text-anchor="end">1</text>
@@ -287,5 +291,5 @@
 <rect x="914.0" y="750.0" width="10.2" height="22.0" rx="4" fill="#d4d4d8"/>
 <text class="model" x="922.0" y="765.0">grok-build-0.1</text>
 <text class="routes" x="1162.0" y="765.0" text-anchor="end">1</text>
-<text class="caption" x="28.0" y="806.0">57 models · 49 providers · 323 model→provider routes · 11 providers billed by subscription</text>
+<text class="caption" x="28.0" y="806.0">58 models · 49 providers · 328 model→provider routes · 11 providers billed by subscription</text>
 </svg>
