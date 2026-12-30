@@ -192,6 +192,12 @@ to receive cumulative usage on every streamed chunk. Interrupted or cancelled
 streams can then report the usage reached so far. Services without this option
 may reject it.
 
+If DeepSeek answers 400 "must be passed back" to history whose tool calls came
+from another provider, set `reasoning_placeholder: true` in the model's
+`compatibility` for the protocol it is reached through (`chat_completions`,
+`messages` or `responses`). The gateway then sends blank reasoning with tool
+calls that have none. Leave it off for other providers.
+
 Offline protocol checks are not real-client certification. Before a billable
 acceptance run, obtain approval for the model and a finite, command-wide
 request/output allowance, and use a dedicated test credential rather than the

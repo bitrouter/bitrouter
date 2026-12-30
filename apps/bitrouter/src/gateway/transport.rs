@@ -45,8 +45,8 @@ const METADATA_BYTES: usize = 65_536;
 
 #[derive(Clone, Copy)]
 pub(super) struct Limits {
-    connections: usize,
-    requests: usize,
+    connections: Option<usize>,
+    requests: Option<usize>,
     reuse: bool,
     request_bytes: usize,
     header_timeout: Duration,
@@ -170,7 +170,7 @@ where
         router,
         limits,
         stop,
-        Arc::new(Semaphore::new(limits.requests)),
+        limits.requests.map(|n| Arc::new(Semaphore::new(n))),
         Instant::now() + limits.header_timeout,
     )
     .await;
@@ -181,7 +181,7 @@ async fn serve_http1<I>(
     router: Router,
     limits: Limits,
     stop: CancellationToken,
-    slots: Arc<Semaphore>,
+    slots: Option<Arc<Semaphore>>,
     first_head: Instant,
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -198,7 +198,7 @@ async fn serve_http1<I>(
         async move {
             if limits.reuse {
                 exchange.ready().await;
-                let Ok(permit) = slots.try_acquire_owned() else {
+                let Ok(permit) = slots.map(Semaphore::try_acquire_owned).transpose() else {
                     ingress.send_replace(IngressState::Complete);
                     let mut response = StatusCode::SERVICE_UNAVAILABLE.into_response();
                     response.headers_mut().insert(

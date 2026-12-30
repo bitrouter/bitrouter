@@ -372,11 +372,11 @@ async fn late_invalid_continuity_retains_available_provider_usage() -> TestResul
 
     body["choices"][0]["message"]["tool_calls"][0]["id"] = json!("one");
     body["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = json!(false);
-    let malformed = ChatCompletionsAdapter.parse_response(body.clone())?;
     assert!(matches!(
-        crate::gateway::providers::google_chat::bind_result(malformed, &selected),
+        ChatCompletionsAdapter.parse_response(body.clone()),
         Err(ModelError::InvalidResponse { usage: Some(_), .. })
     ));
+    body["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = json!("{}");
     body["choices"][0]["message"]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] =
         json!(false);
     let error = ModelClient::parse_response(

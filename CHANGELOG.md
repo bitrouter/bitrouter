@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.8](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.7...v1.0.0-beta.8)
+
+
+### ⛰️ Features
+
+- *(ai)* Keep converted answers with native reasoning ([#1189](https://github.com/bitrouter/bitrouter/pull/1189)) - ([29ef803](https://github.com/bitrouter/bitrouter/commit/29ef80314e757c0b3d43d8390f37c3dfa5788b6c))
+- *(registry)* [**breaking**] Switch to the models.dev names ([#1184](https://github.com/bitrouter/bitrouter/pull/1184)) - ([199349d](https://github.com/bitrouter/bitrouter/commit/199349d4487da94273d4aaf13f6405292e78cc13))
+
+### ⚙️ Miscellaneous Tasks
+
+- Sync registry catalog ([#1183](https://github.com/bitrouter/bitrouter/pull/1183)) - ([f3aefe8](https://github.com/bitrouter/bitrouter/commit/f3aefe88819a0e1e4ebe43388ebf0a9bc0c8abc8))
+
+
 ### Changed
 
 - Canonical model names now follow models.dev: 255 models are renamed, such as
@@ -18,6 +31,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and later gateways receive it without an upgrade. If you declare a renamed
   model under `providers.<name>.models`, change its `id` to the new name;
   otherwise requests for the old name reach only that provider.
+- An answer that contains signed or encrypted reasoning no longer fails when the
+  caller uses another protocol. Chat and Responses callers receive the visible
+  text, Messages callers receive none, and signatures and encrypted content are
+  left out.
+
+### Added
+
+- `compatibility.<protocol>.reasoning_placeholder` sends blank reasoning with
+  replayed tool calls that have none, for targets such as DeepSeek that refuse
+  them otherwise. It is off by default.
+
+### Fixed
+
+- A finished tool call without arguments now reads as `{}` when the answer is
+  converted to another protocol, instead of an empty string that is not JSON.
+  Arguments that are JSON but not text are reported as an invalid response
+  instead of being dropped.
+- The encrypted payload of a Messages `redacted_thinking` block is no longer
+  shown as reasoning text to Chat and Responses callers.
 
 ## [1.0.0-beta.7](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.6...v1.0.0-beta.7)
 

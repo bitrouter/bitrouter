@@ -3,8 +3,8 @@ use super::*;
 
 fn local_limits() -> Limits {
     Limits {
-        connections: 2,
-        requests: 1,
+        connections: Some(2),
+        requests: Some(1),
         reuse: true,
         ..limits()
     }
@@ -37,8 +37,8 @@ async fn response(peer: &mut tokio::io::DuplexStream) -> Result<Vec<u8>> {
 async fn configured_local_http1_reuses_connection_and_releases_requests() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let mut config = crate::config::tenancy::TenancyConfig::default();
-        config.capacity.transport.connections = 1;
-        config.capacity.ingress.requests = 1;
+        config.capacity.transport.connections = Some(1);
+        config.capacity.ingress.requests = Some(1);
         let (owner, address) = start(
             Router::new().route("/", get(|| async { "reused" })),
             Limits::for_tenancy(&config),
@@ -153,7 +153,7 @@ async fn local_pipeline_waits_for_final_flush_and_keeps_aggregate_permit() -> Re
             router,
             local_limits(),
             CancellationToken::new(),
-            slots.clone(),
+            Some(slots.clone()),
             Instant::now() + Duration::from_secs(2),
         ));
         let input = b"GET / HTTP/1.1\r\nHost: fixture\r\n\r\nGET / HTTP/1.1\r\nHost: fixture\r\nConnection: close\r\n\r\n";
@@ -189,7 +189,7 @@ async fn reused_http1_rearms_body_and_header_deadlines() -> Result<()> {
     config.capacity.transport.header_timeout_ms = 2_000;
     config.submission_timeout_secs = 3;
     config.stream_idle_timeout_secs = 5;
-    config.capacity.ingress.requests = 1;
+    config.capacity.ingress.requests = Some(1);
     for (partial, deadline) in [
         (
             b"POST / HTTP/1.1\r\nHost: fixture\r\nContent-Length: 2\r\n\r\nx".as_slice(),
@@ -209,7 +209,7 @@ async fn reused_http1_rearms_body_and_header_deadlines() -> Result<()> {
             router,
             Limits::for_tenancy(&config),
             CancellationToken::new(),
-            slots.clone(),
+            Some(slots.clone()),
             Instant::now() + Duration::from_secs(2),
         ));
         peer.write_all(b"GET / HTTP/1.1\r\nHost: fixture\r\n\r\n")
@@ -257,7 +257,7 @@ async fn ignored_upload_closes_before_a_pipelined_request_and_releases_capacity(
         router,
         local_limits(),
         CancellationToken::new(),
-        slots.clone(),
+        Some(slots.clone()),
         Instant::now() + Duration::from_secs(2),
     ));
     peer.write_all(b"POST / HTTP/1.1\r\nHost: fixture\r\nContent-Length: 4\r\n\r\njunkPOST / HTTP/1.1\r\nHost: fixture\r\nContent-Length: 0\r\n\r\n").await?;
@@ -273,7 +273,7 @@ async fn ignored_upload_closes_before_a_pipelined_request_and_releases_capacity(
 async fn local_connection_limit_precedes_headers_and_deadline_reclaims_slot() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let mut config = crate::config::tenancy::TenancyConfig::default();
-        config.capacity.transport.connections = 1;
+        config.capacity.transport.connections = Some(1);
         config.capacity.transport.header_timeout_ms = 150;
         let (owner, address) = start(
             Router::new().route("/", get(|| async { "ok" })),

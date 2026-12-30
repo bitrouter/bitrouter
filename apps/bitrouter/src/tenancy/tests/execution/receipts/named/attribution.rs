@@ -799,7 +799,7 @@ async fn revoked_source_reader_gets_no_subsequent_private_chunks() -> Result<()>
 
 #[cfg(unix)]
 #[tokio::test]
-async fn private_reasoning_and_provider_tools_never_become_client_actions() -> Result<()> {
+async fn provider_tools_never_become_client_actions() -> Result<()> {
     use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
     use bitrouter_ai::{
         executions::{
@@ -808,24 +808,6 @@ async fn private_reasoning_and_provider_tools_never_become_client_actions() -> R
         },
         tenancy::ordered::GenerationProtocol,
     };
-    let mut complete = json_response("messages", full_usage("messages"))?;
-    complete["content"] = json!([{"type":"text","text":"hello"},{"type":"thinking","thinking":"content","signature":"private"}]);
-    let events = [
-        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
-        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}),
-        json!({"type":"content_block_stop","index":0}),
-        json!({"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}),
-        json!({"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"content"}}),
-        json!({"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"private"}}),
-        json!({"type":"content_block_stop","index":1}),
-        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}),
-        json!({"type":"message_stop"}),
-    ];
-    let mut streamed = String::from(MESSAGE_START);
-    for e in events {
-        let kind = e["type"].as_str().context("type")?;
-        streamed.push_str(&format!("event: {kind}\ndata: {e}\n\n"));
-    }
     let mut tool_result = json_response("messages", full_usage("messages"))?;
     let server_tool = json!({"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"Paris"}});
     tool_result["content"] = json!([{"type":"text","text":"hello"}, server_tool]);
@@ -849,17 +831,11 @@ async fn private_reasoning_and_provider_tools_never_become_client_actions() -> R
     let router = Router::new().route(
         "/v1/messages",
         post(move |Json(input): Json<Value>| {
-            let tool = count.fetch_add(1, Ordering::SeqCst) >= 2;
+            count.fetch_add(1, Ordering::SeqCst);
             let response = if input["stream"] == true {
-                let body = if tool { &tool_stream } else { &streamed };
-                ([("content-type", "text/event-stream")], body.clone()).into_response()
+                ([("content-type", "text/event-stream")], tool_stream.clone()).into_response()
             } else {
-                Json(if tool {
-                    tool_result.clone()
-                } else {
-                    complete.clone()
-                })
-                .into_response()
+                Json(tool_result.clone()).into_response()
             };
             async move { response }
         }),
@@ -872,8 +848,6 @@ async fn private_reasoning_and_provider_tools_never_become_client_actions() -> R
         |_| {},
         async |client, template, _| {
             for (id, streaming) in [
-                ("signed-buffered", false),
-                ("signed-streamed", true),
                 ("server-tool-buffered", false),
                 ("server-tool-streamed", true),
             ] {
@@ -940,7 +914,7 @@ async fn private_reasoning_and_provider_tools_never_become_client_actions() -> R
         },
     )
     .await?;
-    ensure!(calls.load(Ordering::SeqCst) == 4);
+    ensure!(calls.load(Ordering::SeqCst) == 2);
     Ok(())
 }
 

@@ -380,9 +380,7 @@ pub(super) fn validate_attempt_facts(
 fn optional_u16<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<u16>, D::Error> {
-    super::number::nullable_integer(deserializer)?
-        .map(|value| u16::try_from(value).map_err(serde::de::Error::custom))
-        .transpose()
+    super::number::nullable_integer(deserializer)
 }
 
 fn validate_receipt_facts(

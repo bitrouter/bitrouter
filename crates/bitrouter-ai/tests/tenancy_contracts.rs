@@ -177,6 +177,26 @@ fn resource_scope_is_explicit_and_operator_role_does_not_grant_execution()
 }
 
 #[test]
+fn explicit_null_removes_active_limit_without_reinterpreting_zero()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bitrouter_ai::tenancy::configuration::Limits;
+    for active in [Some(0), Some(129), Some(65536), None] {
+        let wire = json!({"active_executions": active, "queued_work": 0});
+        let limits: Limits = serde_json::from_value(wire.clone())?;
+        assert_eq!(limits.active_executions, active);
+        assert_eq!(serde_json::to_value(limits)?, wire);
+    }
+    for input in [
+        json!({"queued_work": 0}),
+        json!({"active_executions": -1,"queued_work": 0}),
+        json!({"active_executions": 1.25,"queued_work": 0}),
+    ] {
+        assert!(serde_json::from_value::<Limits>(input).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn configuration_does_not_accept_host_fields_or_unbounded_references()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut wire = json!({"routes":[], "policy":null, "generation_defaults":{"max_output_tokens":1000,"temperature":1.0}, "eval_publication": false, "limits":{"active_executions":16,"queued_work":32}});

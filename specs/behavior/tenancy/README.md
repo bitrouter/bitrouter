@@ -61,7 +61,7 @@ does not authorize another send.
 
 ## Runtime budgets and indexed authority
 
-`tenancy.capacity` supplies finite startup budgets for active execution, waiting
+`tenancy.capacity` supplies startup budgets for active execution, waiting
 work, ingress, management, caches, authority views, routing, transport and
 WebSocket sessions. The
 [configuration specification](../../protocol/configuration/README.md#process-capacity)
@@ -266,7 +266,7 @@ no authority:
   A new connection can therefore replay it for 30 days. It is dropped for every
   other target.
 
-`tenancy.capacity.sessions` bounds open sessions and the bytes they hold: queued
+`tenancy.capacity.sessions` sets optional session counts and bounds the bytes sessions hold: queued
 events, the complete input of running turns and each lane's latest response. A
 handshake over the count is refused with 429. An event over the byte budget is
 refused; a response over it is delivered but cannot be continued, and the next
@@ -303,7 +303,7 @@ upstream connection carries no authority. It only shortens the next send:
   at most once, so there the rejection is the result. A turn whose acceptance is
   unknown is recorded as unknown and never sent again.
 
-`tenancy.capacity.sessions` bounds these connections per tenant and for the
+`tenancy.capacity.sessions` can bound these connections per tenant and for the
 instance. At a limit, opening another closes the least recently used idle
 connection. A connection with an active turn is never closed for another one; if
 all are active, the turn uses HTTP. The output kept to recognize a continuation
@@ -312,7 +312,7 @@ full input.
 
 ## Limits and storage
 
-Ingress defaults to 128 uploads and 64 MiB of reserved body bytes, selected by
+Ingress defaults to no upload count limit and 64 MiB of reserved body bytes, selected by
 `tenancy.capacity.ingress`, with a
 16 MiB ceiling per request and an absolute submission deadline (60 seconds by
 default, configured with `tenancy.submission_timeout_secs`). Bodies
@@ -384,8 +384,8 @@ On restart, recovery continues with the remaining intents and preserves the
 committed receipt bytes and execution identities. The recovery path writes the
 local ledger with provider effects marked unknown.
 
-Unknown obligations default to admission budgets of 100 per tenant and 1,000
-per instance, configurable in the same group. The transactionally maintained
+Unknown obligation count limits are optional. When configured they cover both
+outstanding unknown effects and uncovered active executions. The transactionally maintained
 indexed projection covers both receipts and pending OAuth work, deduplicated by
 execution. Startup validates its complete count and digest without retaining a
 vector of all unresolved identities. A cold tenant uses an indexed count under

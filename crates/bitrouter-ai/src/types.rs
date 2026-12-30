@@ -1337,6 +1337,10 @@ pub struct MessagesCompatibility {
     pub unsigned_thinking: bool,
     /// Honor deferred declarations and chronological loading records.
     pub deferred_tool_loading: bool,
+    /// Give each replayed assistant turn that calls tools without any thinking
+    /// an empty `thinking` block, for a target that refuses it otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning_placeholder: bool,
 }
 
 /// Explicit selected-target Responses capabilities.
@@ -1356,6 +1360,10 @@ pub struct ResponsesCompatibility {
     /// Accept client-executed Responses video; does not grant video capability.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub client_video: bool,
+    /// Give each replayed assistant turn that calls tools without any reasoning
+    /// a blank `reasoning` item, for a target that refuses it otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning_placeholder: bool,
     /// Whether a gateway WebSocket session may also use WebSocket mode upstream.
     /// Omitted, only the official OpenAI and Codex endpoints use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1392,6 +1400,11 @@ pub struct ChatCompletionsCompatibility {
     /// A cancelled stream can then report the usage reached so far.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continuous_usage_stats: bool,
+    /// Give each replayed assistant message that calls tools without any
+    /// reasoning an empty `reasoning_content`, for a target that refuses it
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reasoning_placeholder: bool,
 }
 
 /// Chat Completions streaming request options.

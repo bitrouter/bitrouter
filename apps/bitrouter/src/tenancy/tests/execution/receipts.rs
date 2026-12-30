@@ -60,13 +60,14 @@ struct Scripted {
     progress_floor_secs: Option<u64>,
     model: Option<Value>,
 }
-/// Receipt observer, optional owned storage and initial fixture, and script.
-type Storage<'a> = (
-    crate::telemetry::receipt_latency::Sink,
-    Option<&'a std::path::Path>,
-    Option<(Fixture, crate::tenancy::ownership::Lease)>,
-    Option<Scripted>,
-);
+#[derive(Default)]
+struct Storage<'a> {
+    observer: crate::telemetry::receipt_latency::Sink,
+    storage_path: Option<&'a std::path::Path>,
+    initial: Option<(Fixture, crate::tenancy::ownership::Lease)>,
+    scripted: Option<Scripted>,
+    ingress_limit: Option<usize>,
+}
 const TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 struct Reply {
@@ -162,16 +163,14 @@ impl Harness {
             true,
             gate,
             false,
-            (
-                crate::telemetry::receipt_latency::Sink::default(),
-                None,
-                None,
-                Some(Scripted {
+            Storage {
+                scripted: Some(Scripted {
                     body,
                     progress_floor_secs,
                     model: None,
                 }),
-            ),
+                ..Default::default()
+            },
         )
         .await
     }
@@ -242,7 +241,11 @@ impl Harness {
             stream,
             gate,
             additional_resources,
-            (observation.0, observation.1, None, None),
+            Storage {
+                observer: observation.0,
+                storage_path: observation.1,
+                ..Default::default()
+            },
         )
         .await
     }
@@ -263,12 +266,10 @@ impl Harness {
             stream,
             gate,
             additional_resources,
-            (
-                crate::telemetry::receipt_latency::Sink::default(),
-                None,
+            Storage {
                 initial,
-                None,
-            ),
+                ..Default::default()
+            },
         )
         .await
     }
@@ -281,7 +282,13 @@ impl Harness {
         additional_resources: bool,
         observation: Storage<'_>,
     ) -> Result<Self> {
-        let (observer, storage_path, initial, scripted) = observation;
+        let Storage {
+            observer,
+            storage_path,
+            initial,
+            scripted,
+            ingress_limit,
+        } = observation;
         let (path, request) = match protocol {
             "chat_completions" => (
                 "/v1/chat/completions",
@@ -407,6 +414,11 @@ impl Harness {
                 )
                 .await?;
             }
+        }
+        if let Some(limit) = ingress_limit {
+            let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
+            config.ingress.requests = Some(limit);
+            fixture.restart_with_capacity(config).await?;
         }
         if let Some(scripted) = &scripted {
             fixture.service.execution_settings.progress_floor_secs = scripted.progress_floor_secs;

@@ -15,7 +15,7 @@ fn empty_document() -> Configuration {
         }),
         eval_publication: false,
         limits: Limits {
-            active_executions: 1,
+            active_executions: Some(1),
             queued_work: 0,
         },
     }

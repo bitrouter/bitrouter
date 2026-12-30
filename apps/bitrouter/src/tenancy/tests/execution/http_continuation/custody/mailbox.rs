@@ -51,7 +51,8 @@ async fn read_permits_returned(ready: &Ready) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn full_actor_mailbox_rejects_http_lookup_without_leaking_its_read_permit() -> Result<()> {
+async fn full_actor_mailbox_backpressures_http_lookup_and_cancellation_releases_read_permit()
+-> Result<()> {
     let mut provider = Server::start().await?;
     let ready = ready(&provider).await?;
     let outcome: Result<()> = async {
@@ -80,13 +81,9 @@ async fn full_actor_mailbox_rejects_http_lookup_without_leaking_its_read_permit(
             ensure!(ready.fixture.service.reads.available_permits() == 8);
             let port = ready.fixture.service.http_continuation.clone();
             let mut lookup = Box::pin(port.resolve(access, public.clone()));
-            ensure!(
-                matches!(
-                    futures::poll!(&mut lookup),
-                    std::task::Poll::Ready(Err(ErrorCode::CapacityExceeded))
-                ),
-                "full mailbox must reject synchronously, without a waiter queue"
-            );
+            ensure!(futures::poll!(&mut lookup).is_pending());
+            ensure!(ready.fixture.service.reads.available_permits() == 7);
+            drop(lookup);
             ensure!(ready.fixture.service.reads.available_permits() == 8);
             ensure!(proof.disposition() == Disposition::Pending);
             ensure!(provider.state.calls.load(Ordering::SeqCst) == 1);

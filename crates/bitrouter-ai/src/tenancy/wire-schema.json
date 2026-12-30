@@ -388,14 +388,14 @@
           "type": "object",
           "properties": {
             "active_executions": {
-              "type": "integer",
+              "type": ["integer", "null"],
               "minimum": 0,
-              "maximum": 128
+              "maximum": 9007199254740991
             },
             "queued_work": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 256
+              "maximum": 65535
             }
           },
           "required": [

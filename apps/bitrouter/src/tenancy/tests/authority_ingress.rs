@@ -41,6 +41,42 @@ fn code(error: ErrorCode) -> anyhow::Error {
     anyhow::anyhow!("authority ingress failure: {error:?}")
 }
 
+#[tokio::test]
+async fn execution_reads_wait_for_short_bursts_and_release_on_deadline() -> Result<()> {
+    let fixture = Fixture::new().await?;
+    let service = &fixture.service;
+    let count = service.execution_settings.capacity.management.reads;
+    let held = tokio::time::timeout(
+        TIMEOUT,
+        service
+            .reads
+            .clone()
+            .acquire_many_owned(u32::try_from(count)?),
+    )
+    .await??;
+    let now = tokio::time::Instant::now();
+    let error = service
+        .execution_read_permit(now)
+        .await
+        .err()
+        .context("full read budget")?;
+    ensure!(error.0.code == ErrorCode::CapacityExceeded);
+    let mut waiting = std::pin::pin!(service.execution_read_permit(now + TIMEOUT));
+    ensure!(
+        tokio::time::timeout(Duration::from_millis(10), &mut waiting)
+            .await
+            .is_err()
+    );
+    drop(held);
+    let permit = waiting.await.map_err(failure)?;
+    ensure!(service.reads.available_permits() == count - 1);
+    drop(permit);
+    ensure!(service.reads.available_permits() == count);
+    ensure!(service.current().is_ok());
+    service.shutdown().await?;
+    Ok(())
+}
+
 /// UT: read saturation refuses work before constructing its owned payload.
 #[tokio::test]
 async fn saturated_read_does_not_prepare_payload_and_releases_failed_preparation() -> Result<()> {

@@ -238,7 +238,9 @@ impl Service {
         // must never select a different view only when the cache happens to be cold.
         // Read bounded facts before lookup; cache hits avoid authenticated decoding,
         // compilation and heap traversal, not the current-content integrity fence.
-        let _read = self.read_permit()?;
+        let _read = self
+            .execution_read_permit(self.read_deadline(submission))
+            .await?;
         let retained = tokio::time::timeout_at(
             self.read_deadline(submission),
             configuration_store::configuration(
@@ -316,7 +318,9 @@ impl Service {
             self.check_cached_revision(submission, &revision)?;
             return Ok(Some(revision));
         }
-        let _read = self.read_permit()?;
+        let _read = self
+            .execution_read_permit(self.read_deadline(submission))
+            .await?;
         let observed = authority_revision
             .try_into()
             .map_err(|_| self.unavailable())?;
@@ -366,7 +370,9 @@ impl Service {
         {
             Some(credential) => credential,
             None => {
-                let _read = self.read_permit()?;
+                let _read = self
+                    .execution_read_permit(self.read_deadline(submission))
+                    .await?;
                 if let Some(credential) = self
                     .caches
                     .credentials

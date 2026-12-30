@@ -260,8 +260,8 @@ fn request(stream: u32) -> Vec<u8> {
 
 fn stream_limits() -> super::super::super::Limits {
     super::super::super::Limits {
-        connections: 1,
-        requests: 128,
+        connections: Some(1),
+        requests: Some(128),
         reuse: false,
         request_bytes: 1024,
         header_timeout: STALL,

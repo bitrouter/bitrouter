@@ -816,31 +816,13 @@ fn conversion_matrix_4x4_streaming() -> crate::gateway::model::error::Result<()>
             "{outbound_proto:?}: terminal part (Finish / ResponseCompleted) survived"
         );
 
-        // and the decoded stream re-encodes in every inbound protocol
+        // and the decoded stream re-encodes in every inbound protocol, native
+        // reasoning of the Responses wire included
         for inbound_proto in all_protocols() {
             let inbound = adapter_for(inbound_proto.clone())?;
             let mut enc = inbound.stream_encoder("resp_s", "test-model");
             for part in &decoded {
-                let conversion = enc.encode(part);
-                if inbound_proto != ApiProtocol::Responses
-                    && matches!(
-                        part,
-                        StreamPart::ReasoningEnd {
-                            native: Some(_),
-                            ..
-                        }
-                    )
-                {
-                    assert!(
-                        matches!(
-                            conversion,
-                            Err(crate::gateway::model::error::ModelError::Incompatible { .. })
-                        ),
-                        "native reasoning cannot be silently discarded on {inbound_proto:?}"
-                    );
-                    break;
-                }
-                conversion?;
+                enc.encode(part)?;
             }
         }
     }
@@ -11517,4 +11499,5 @@ fn parsed_sampling_params_are_not_duplicated_in_extra()
     Ok(())
 }
 
+mod reasoning_placeholder;
 mod tool_fragment_association;
