@@ -865,6 +865,22 @@
         },
         "owner": "catalog"
       }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-30T02:33:37.785070293Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "zai-org/GLM-5.4-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
     }
   ],
   "name": "chutes",

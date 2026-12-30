@@ -82,5 +82,24 @@
     "output_modalities": [
       "text"
     ]
+  },
+  {
+    "context_window": 1048576,
+    "curation": {
+      "checked_at": "2026-12-30T02:33:48.567099634Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://models.dev/experimental/v2.0/api.json"
+    },
+    "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
+    "id": "moonshotai/kimi-k3.1-pro-highspeed",
+    "input_modalities": [
+      "image",
+      "text",
+      "video"
+    ],
+    "name": "Kimi K3.1 Pro Highspeed",
+    "output_modalities": [
+      "text"
+    ]
   }
 ]

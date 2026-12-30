@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-29T04:20:34.929Z",
+  "as_of": "2026-12-30T02:33:48.567099634Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.8",
   "data": {
@@ -658,6 +658,25 @@
           "text"
         ],
         "release_date": "2026-10-23"
+      },
+      {
+        "context_window": 1048576,
+        "curation": {
+          "checked_at": "2026-12-30T02:33:48.567099634Z",
+          "reason": "Eligible release in approved family retention window",
+          "source_url": "https://models.dev/experimental/v2.0/api.json"
+        },
+        "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
+        "id": "moonshotai/kimi-k3.1-pro-highspeed",
+        "input_modalities": [
+          "image",
+          "text",
+          "video"
+        ],
+        "name": "Kimi K3.1 Pro Highspeed",
+        "output_modalities": [
+          "text"
+        ]
       },
       {
         "context_window": 1048576,
@@ -13817,6 +13836,16 @@
             "interfaces": [],
             "provider_model_id": "zai-org/GLM-5.4",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-30T02:33:37.785070293Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "zai-org/GLM-5.4-TEE",
+            "status": "active"
           }
         ],
         "name": "chutes",
@@ -21315,9 +21344,9 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-29T04:20:34.929Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
-              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+              "source_url": "https://models.dev/api.json?type=all"
             },
             "canonical_id": "moonshotai/kimi-k3.1-pro",
             "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
@@ -21408,9 +21437,9 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-29T04:20:34.929Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
-              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+              "source_url": "https://models.dev/api.json?type=all"
             },
             "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
             "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
@@ -21501,9 +21530,9 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-29T04:20:34.929Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
-              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+              "source_url": "https://models.dev/api.json?type=all"
             },
             "canonical_id": "moonshotai/kimi-k3.2-flash",
             "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
@@ -21691,9 +21720,9 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-29T04:20:34.929Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
-              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+              "source_url": "https://models.dev/api.json?type=all"
             },
             "available_until": "2027-01-12T12:00:00Z",
             "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",
@@ -31963,7 +31992,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-25T09:38:41.324293243Z",
+              "checked_at": "2026-12-30T02:33:41.571760279Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -31974,7 +32003,8 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs"
+                  "structured_outputs",
+                  "logprobs"
                 ],
                 "input_modalities": [
                   "text"
@@ -57363,6 +57393,7 @@
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
+            "canonical_id": "tencent/hy-decision-v0.1-flash",
             "interfaces": [],
             "name": "Hy Decision Flash",
             "provider_model_id": "hy-decision-v0.1-flash",
@@ -57577,6 +57608,7 @@
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
+            "canonical_id": "moonshotai/kimi-k2.8-preview",
             "interfaces": [],
             "name": "Kimi K2.8 Preview",
             "provider_model_id": "kimi-k2.8-preview",
@@ -57623,6 +57655,7 @@
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
             "interfaces": [],
             "name": "Kimi K3.2 Flash",
             "provider_model_id": "kimi-k3.2-flash",
@@ -58430,6 +58463,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-30T02:33:45.953218750Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Tripo-3D-Mesh-Edit",
+            "provider_model_id": "tripo-3d-mesh-edit",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -58514,6 +58558,17 @@
             "interfaces": [],
             "name": "Tripo-3D-UV",
             "provider_model_id": "tripo-3d-uv",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-30T02:33:45.953218750Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Tripo-Text-to-Motion",
+            "provider_model_id": "tripo-text-to-motion",
             "status": "active"
           },
           {
@@ -59191,6 +59246,18 @@
             "interfaces": [],
             "name": "Kimi K3.1 Pro Highspeed",
             "provider_model_id": "kimi-k3.1-pro-highspeed",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-30T02:33:45.978610068Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash",
+            "provider_model_id": "kimi-k3.2-flash",
             "status": "staging"
           },
           {
