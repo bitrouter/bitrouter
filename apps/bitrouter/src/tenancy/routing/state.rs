@@ -347,7 +347,7 @@ pub(crate) struct Runtime {
     epoch: Instant,
     max_entries: usize,
     max_bytes: usize,
-    max_in_flight: usize,
+    max_in_flight: Option<usize>,
     state: Mutex<State>,
 }
 
@@ -391,10 +391,13 @@ impl Runtime {
     /// Rejects zero or unrepresentable budgets and an insufficient base allocation.
     pub(crate) fn configured(
         limits: &crate::config::tenancy::capacity::Routing,
-        max_in_flight: usize,
+        max_in_flight: Option<usize>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(limits.entries > 0, "routing entries must be positive");
-        anyhow::ensure!(max_in_flight > 0, "routing active owners must be positive");
+        anyhow::ensure!(
+            max_in_flight != Some(0),
+            "routing active owners must be positive"
+        );
         anyhow::ensure!(
             limits.bytes >= size_of::<Self>() && limits.bytes <= isize::MAX as usize,
             "routing bytes cannot represent the runtime allocation"
@@ -403,6 +406,7 @@ impl Runtime {
             map_bytes::<Key, Entry>(limits.entries)
                 .is_some_and(|bytes| bytes <= isize::MAX as usize)
                 && max_in_flight
+                    .unwrap_or_default()
                     .checked_mul(size_of::<Admission>())
                     .is_some_and(|bytes| bytes <= isize::MAX as usize),
             "routing capacity exceeds the addressable allocation range"
@@ -462,7 +466,7 @@ impl Runtime {
             .ok_or(Refusal::Capacity)?;
         let tick = now.saturating_duration_since(self.epoch).as_secs();
         let mut state = self.state.lock().map_err(|_| Refusal::Unavailable)?;
-        if state.active >= self.max_in_flight {
+        if self.max_in_flight.is_some_and(|n| state.active >= n) {
             return Err(Refusal::Capacity);
         }
         if let Some(entry) = state.targets.get_mut(&key) {

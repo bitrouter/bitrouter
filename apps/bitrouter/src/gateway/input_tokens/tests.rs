@@ -176,6 +176,57 @@ async fn post_to(
 }
 
 #[tokio::test]
+async fn each_count_protocol_can_hold_more_than_sixteen_upstream_requests() -> Result<()> {
+    const REQUESTS: usize = 33;
+    for protocol in [Protocol::Responses, Protocol::Messages] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://localhost:{}/v1", listener.local_addr()?.port());
+        let barrier = Arc::new(tokio::sync::Barrier::new(REQUESTS));
+        let router = Router::new().fallback(any(move || {
+            let barrier = barrier.clone();
+            async move {
+                // No request can finish until every caller has reached the provider.
+                barrier.wait().await;
+                Json(match protocol {
+                    Protocol::Responses => {
+                        json!({"object":"response.input_tokens","input_tokens":3})
+                    }
+                    Protocol::Messages => json!({"input_tokens":3}),
+                })
+            }
+        }));
+        let _server =
+            AbortOnDropHandle::new(tokio::spawn(
+                async move { axum::serve(listener, router).await },
+            ));
+        let (api, body) = match protocol {
+            Protocol::Responses => ("responses", json!({"model":"fixed","input":"hello"})),
+            Protocol::Messages => (
+                "messages",
+                json!({"model":"fixed","messages":[{"role":"user","content":"hello"}]}),
+            ),
+        };
+        let counter = counter_for(&url, false, true, api)?;
+        let mut requests = tokio::task::JoinSet::new();
+        for _ in 0..REQUESTS {
+            let counter = counter.clone();
+            let body = body.clone();
+            requests
+                .spawn(async move { post_to(&counter, &body, protocol, HeaderMap::new()).await });
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while let Some(result) = tokio::time::timeout_at(deadline, requests.join_next()).await? {
+            let (status, reply) = result??;
+            ensure!(
+                status == StatusCode::OK && reply["input_tokens"] == 3,
+                "{protocol:?}: {status} {reply}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn messages_counts_preserve_native_history_headers_and_static_credentials() -> Result<()> {
     let mut upstream = upstream(json!({"input_tokens":61})).await?;
     let counter = counter_for(&upstream.url, false, true, "messages")?;

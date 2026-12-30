@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
-/// Finite process budgets. These values never limit stored tenant or key counts.
+/// Process budgets. Omitted optional counts impose no concurrency cap.
 /// Effective values are traced at startup; the existing receipt-latency telemetry
 /// opt-in also exports numeric cache/routing usage and cached volume observations.
 /// These are accounting estimates, not measured RSS or an allocation guarantee.
@@ -26,8 +26,8 @@ pub struct CapacityConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Execution {
-    pub instance_active: usize,
-    pub tenant_active: usize,
+    pub instance_active: Option<usize>,
+    pub tenant_active: Option<usize>,
     /// Zero disables waiting; it never means an unbounded queue.
     pub instance_queue: usize,
     /// Request limits and the instance queue can further narrow this value.
@@ -38,8 +38,8 @@ pub struct Execution {
 impl Default for Execution {
     fn default() -> Self {
         Self {
-            instance_active: 128,
-            tenant_active: 16,
+            instance_active: None,
+            tenant_active: None,
             instance_queue: 256,
             tenant_queue: 32,
             queue_wait_ms: 5_000,
@@ -51,14 +51,14 @@ impl Default for Execution {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Ingress {
-    pub requests: usize,
+    pub requests: Option<usize>,
     pub bytes: usize,
 }
 
 impl Default for Ingress {
     fn default() -> Self {
         Self {
-            requests: 128,
+            requests: None,
             bytes: 64 * 1024 * 1024,
         }
     }
@@ -108,7 +108,8 @@ impl Default for Caches {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthorityViews {
-    pub entries: usize,
+    /// Optional live-view count. Each active execution can own a distinct view.
+    pub entries: Option<usize>,
     /// One third holds leased and optionally retained facts; two thirds cover
     /// staged replacements and construction overlap. Allocation is lazy.
     pub bytes: usize,
@@ -117,7 +118,7 @@ pub struct AuthorityViews {
 impl Default for AuthorityViews {
     fn default() -> Self {
         Self {
-            entries: 512,
+            entries: None,
             bytes: 64 * 1024 * 1024,
         }
     }
@@ -147,8 +148,8 @@ pub struct Receipts {
     pub high_water_bytes: u64,
     pub admission_free_bytes: u64,
     pub maintenance_free_bytes: u64,
-    pub unknown_instance: usize,
-    pub unknown_tenant: usize,
+    pub unknown_instance: Option<usize>,
+    pub unknown_tenant: Option<usize>,
 }
 
 impl Default for Receipts {
@@ -157,8 +158,8 @@ impl Default for Receipts {
             high_water_bytes: 8 * 1024 * 1024 * 1024,
             admission_free_bytes: 768 * 1024 * 1024,
             maintenance_free_bytes: 256 * 1024 * 1024,
-            unknown_instance: 1000,
-            unknown_tenant: 100,
+            unknown_instance: None,
+            unknown_tenant: None,
         }
     }
 }
@@ -167,14 +168,14 @@ impl Default for Receipts {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Transport {
-    pub connections: usize,
+    pub connections: Option<usize>,
     pub header_timeout_ms: u64,
 }
 
 impl Default for Transport {
     fn default() -> Self {
         Self {
-            connections: 256,
+            connections: None,
             header_timeout_ms: 30_000,
         }
     }
@@ -184,26 +185,26 @@ impl Default for Transport {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sessions {
-    pub instance_connections: usize,
-    pub tenant_connections: usize,
+    pub instance_connections: Option<usize>,
+    pub tenant_connections: Option<usize>,
     /// Queued events, running context and retained responses of all sessions.
     pub instance_bytes: usize,
     pub tenant_bytes: usize,
     /// Upstream WebSocket connections opened for these sessions. At a limit,
     /// the least recently used idle one closes; without one, turns use HTTP.
-    pub instance_upstream_connections: usize,
-    pub tenant_upstream_connections: usize,
+    pub instance_upstream_connections: Option<usize>,
+    pub tenant_upstream_connections: Option<usize>,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
         Self {
-            instance_connections: 128,
-            tenant_connections: 16,
+            instance_connections: None,
+            tenant_connections: None,
             instance_bytes: 1024 * 1024 * 1024,
             tenant_bytes: 256 * 1024 * 1024,
-            instance_upstream_connections: 256,
-            tenant_upstream_connections: 32,
+            instance_upstream_connections: None,
+            tenant_upstream_connections: None,
         }
     }
 }
@@ -211,24 +212,43 @@ impl Default for Sessions {
 impl CapacityConfig {
     /// Validate representation and budget relationships without allocating owners.
     pub(crate) fn validate(&self) -> Result<()> {
+        for (name, value) in [
+            ("execution.instance_active", self.execution.instance_active),
+            ("execution.tenant_active", self.execution.tenant_active),
+            ("ingress.requests", self.ingress.requests),
+            ("authority_views.entries", self.authority_views.entries),
+            ("transport.connections", self.transport.connections),
+            ("receipts.unknown_instance", self.receipts.unknown_instance),
+            ("receipts.unknown_tenant", self.receipts.unknown_tenant),
+            (
+                "sessions.instance_connections",
+                self.sessions.instance_connections,
+            ),
+            (
+                "sessions.tenant_connections",
+                self.sessions.tenant_connections,
+            ),
+            (
+                "sessions.instance_upstream_connections",
+                self.sessions.instance_upstream_connections,
+            ),
+            (
+                "sessions.tenant_upstream_connections",
+                self.sessions.tenant_upstream_connections,
+            ),
+        ] {
+            ensure!(
+                value.is_none_or(|n| n > 0 && n <= tokio::sync::Semaphore::MAX_PERMITS),
+                "tenancy.capacity.{name} exceeds the runtime permit range"
+            );
+        }
         for (name, value, zero) in [
-            (
-                "execution.instance_active",
-                self.execution.instance_active,
-                false,
-            ),
-            (
-                "execution.tenant_active",
-                self.execution.tenant_active,
-                false,
-            ),
             (
                 "execution.instance_queue",
                 self.execution.instance_queue,
                 true,
             ),
             ("execution.tenant_queue", self.execution.tenant_queue, true),
-            ("ingress.requests", self.ingress.requests, false),
             ("management.queue", self.management.queue, false),
             (
                 "management.safety_queue",
@@ -236,7 +256,6 @@ impl CapacityConfig {
                 false,
             ),
             ("management.reads", self.management.reads, false),
-            ("transport.connections", self.transport.connections, false),
         ] {
             // Tokio constructors panic above this representational limit.
             // https://docs.rs/tokio/latest/tokio/sync/struct.Semaphore.html#associatedconstant.MAX_PERMITS
@@ -251,30 +270,11 @@ impl CapacityConfig {
             ("caches.execution_bytes", self.caches.execution_bytes),
             ("caches.credential_entries", self.caches.credential_entries),
             ("caches.credential_bytes", self.caches.credential_bytes),
-            ("authority_views.entries", self.authority_views.entries),
             ("authority_views.bytes", self.authority_views.bytes),
             ("routing.entries", self.routing.entries),
             ("routing.bytes", self.routing.bytes),
-            ("receipts.unknown_instance", self.receipts.unknown_instance),
-            ("receipts.unknown_tenant", self.receipts.unknown_tenant),
-            (
-                "sessions.instance_connections",
-                self.sessions.instance_connections,
-            ),
-            (
-                "sessions.tenant_connections",
-                self.sessions.tenant_connections,
-            ),
             ("sessions.instance_bytes", self.sessions.instance_bytes),
             ("sessions.tenant_bytes", self.sessions.tenant_bytes),
-            (
-                "sessions.instance_upstream_connections",
-                self.sessions.instance_upstream_connections,
-            ),
-            (
-                "sessions.tenant_upstream_connections",
-                self.sessions.tenant_upstream_connections,
-            ),
         ] {
             ensure!(
                 value > 0 && value <= isize::MAX as usize,
@@ -282,19 +282,31 @@ impl CapacityConfig {
             );
         }
         ensure!(
-            self.execution.tenant_active <= self.execution.instance_active
+            self.execution
+                .tenant_active
+                .zip(self.execution.instance_active)
+                .is_none_or(|(tenant, instance)| tenant <= instance)
                 && self.execution.tenant_queue <= self.execution.instance_queue,
             "tenancy.capacity tenant execution budgets exceed instance budgets"
         );
         ensure!(
-            self.receipts.unknown_tenant <= self.receipts.unknown_instance,
+            self.receipts
+                .unknown_tenant
+                .zip(self.receipts.unknown_instance)
+                .is_none_or(|(tenant, instance)| tenant <= instance),
             "tenancy.capacity.receipts unknown tenant budget exceeds instance budget"
         );
         ensure!(
-            self.sessions.tenant_connections <= self.sessions.instance_connections
+            self.sessions
+                .tenant_connections
+                .zip(self.sessions.instance_connections)
+                .is_none_or(|(tenant, instance)| tenant <= instance)
                 && self.sessions.tenant_bytes <= self.sessions.instance_bytes
-                && self.sessions.tenant_upstream_connections
-                    <= self.sessions.instance_upstream_connections,
+                && self
+                    .sessions
+                    .tenant_upstream_connections
+                    .zip(self.sessions.instance_upstream_connections)
+                    .is_none_or(|(tenant, instance)| tenant <= instance),
             "tenancy.capacity.sessions tenant budgets exceed instance budgets"
         );
         ensure!(
@@ -323,6 +335,7 @@ impl CapacityConfig {
         // Validate aggregate owner bookkeeping before any channel is constructed.
         self.execution
             .instance_active
+            .unwrap_or_default()
             .checked_add(self.execution.instance_queue)
             .and_then(|n| n.checked_add(self.management.reads))
             .and_then(|n| n.checked_mul(std::mem::size_of::<usize>()))

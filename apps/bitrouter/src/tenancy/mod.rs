@@ -422,7 +422,20 @@ impl Service {
         // revokes and stop transitions. Neither queue waits for free capacity.
         let (commands, receiver) = mpsc::channel(capacity.management.queue);
         let (safety, safety_receiver) = mpsc::channel(capacity.management.safety_queue);
-        let (completions, completion_receiver) = mpsc::channel(capacity.execution.instance_active);
+        // Each live owner reserves receipt bytes before it can enqueue a completion.
+        // Size this lazy channel for all such owners even without an execution cap.
+        let receipt_slots =
+            usize::try_from(capacity.receipts.high_water_bytes / receipts::capacity::RESERVATION)?
+                .max(1);
+        let completion_slots = capacity
+            .execution
+            .instance_active
+            .map_or(receipt_slots, |n| n.min(receipt_slots));
+        anyhow::ensure!(
+            completion_slots <= Semaphore::MAX_PERMITS,
+            "receipt completion budget too large"
+        );
+        let (completions, completion_receiver) = mpsc::channel(completion_slots);
         let receipt_volume = owner
             .as_ref()
             .and_then(|owner| owner.volume().map(std::path::Path::to_path_buf));
@@ -781,6 +794,37 @@ impl Service {
             .map_err(|_| ErrorCode::CapacityExceeded.into())
     }
 
+    // Execution work shares storage with management commands. Wait for its
+    // existing read/write budgets instead of turning a brief burst into a denial.
+    async fn execution_read_permit(
+        &self,
+        deadline: tokio::time::Instant,
+    ) -> Result<OwnedSemaphorePermit, Failure> {
+        tokio::time::timeout_at(deadline, self.reads.clone().acquire_owned())
+            .await
+            .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))?
+            .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))
+    }
+
+    async fn execution_job_slot(
+        &self,
+        deadline: tokio::time::Instant,
+    ) -> Result<mpsc::OwnedPermit<Job>, Failure> {
+        let permit = tokio::time::timeout_at(deadline, self.commands.clone().reserve_owned())
+            .await
+            .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))?
+            .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))?;
+        if !*self
+            .accepting
+            .lock()
+            .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))?
+            || !self.live.load(Ordering::Acquire)
+        {
+            return Err(ErrorCode::AuthorityUnavailable.into());
+        }
+        Ok(permit)
+    }
+
     fn owned_read_permit(&self) -> Result<Arc<OwnedSemaphorePermit>, Failure> {
         self.reads
             .clone()
@@ -844,12 +888,30 @@ impl Service {
         if !token.starts_with("brtk_") || token.len() > 512 {
             return Err(ErrorCode::Unauthorized.into());
         }
-        self.authority_read(actor::AuthoritySubject::Token {
+        let subject = actor::AuthoritySubject::Token {
             hash: crate::auth::keys::hash_key(token),
             reuse,
             active,
-        })
-        .await
+        };
+        if active {
+            self.execution_authority_read(tokio::time::Instant::now() + MANAGEMENT_TIMEOUT, || {
+                Ok(subject)
+            })
+            .await
+        } else {
+            self.authority_read(subject).await
+        }
+    }
+
+    async fn execution_authority_read(
+        &self,
+        deadline: tokio::time::Instant,
+        prepare: impl FnOnce() -> Result<actor::AuthoritySubject, Failure>,
+    ) -> Result<authority::live::Authenticated, Failure> {
+        let permit = Arc::new(self.execution_read_permit(deadline).await?);
+        let subject = prepare()?;
+        self.authority_read_with_permit(subject, permit, deadline)
+            .await
     }
 
     async fn authority_read(
@@ -882,15 +944,22 @@ impl Service {
             return Err(ErrorCode::AuthorityUnavailable.into());
         }
         let (reply, receive) = oneshot::channel();
-        self.enqueue(
-            Job::AuthorityRead(actor::AuthorityRead {
-                subject,
-                deadline,
-                permit,
-                reply,
-            }),
-            false,
-        )?;
+        let inference = matches!(
+            &subject,
+            actor::AuthoritySubject::Token { active: true, .. }
+                | actor::AuthoritySubject::Extend { .. }
+        );
+        let job = Job::AuthorityRead(actor::AuthorityRead {
+            subject,
+            deadline,
+            permit,
+            reply,
+        });
+        if inference {
+            self.execution_job_slot(deadline).await?.send(job);
+        } else {
+            self.enqueue(job, false)?;
+        }
         tokio::time::timeout_at(deadline, receive)
             .await
             .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))?

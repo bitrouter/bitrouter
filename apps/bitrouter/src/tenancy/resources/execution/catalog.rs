@@ -524,7 +524,7 @@ impl Catalog {
                 }),
                 eval_publication: false,
                 limits: Limits {
-                    active_executions: 0,
+                    active_executions: Some(0),
                     queued_work: 0,
                 },
             },

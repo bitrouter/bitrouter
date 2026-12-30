@@ -510,10 +510,20 @@ async fn no_execution(harness: &Harness) -> Result<()> {
 }
 
 async fn harness() -> Result<Harness> {
-    Harness::new(
+    Harness::with_storage(
         "chat_completions",
         StatusCode::OK,
-        json_response("chat_completions", full_usage("chat_completions"))?,
+        serde_json::to_string(&json_response(
+            "chat_completions",
+            full_usage("chat_completions"),
+        )?)?,
+        false,
+        None,
+        false,
+        Storage {
+            ingress_limit: Some(MAX_UPLOADS),
+            ..Default::default()
+        },
     )
     .await
 }

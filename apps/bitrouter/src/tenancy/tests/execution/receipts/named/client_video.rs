@@ -15,11 +15,8 @@ async fn harness(stream: bool) -> Result<Harness> {
         stream,
         None,
         false,
-        (
-            crate::telemetry::receipt_latency::Sink::default(),
-            None,
-            None,
-            Some(Scripted {
+        Storage {
+            scripted: Some(Scripted {
                 body,
                 progress_floor_secs: None,
                 model: Some(
@@ -27,7 +24,8 @@ async fn harness(stream: bool) -> Result<Harness> {
                 "compatibility":{"responses":{"client_video":true}}}),
                 ),
             }),
-        ),
+            ..Default::default()
+        },
     )
     .await
 }

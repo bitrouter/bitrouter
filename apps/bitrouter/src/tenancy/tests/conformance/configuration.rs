@@ -236,7 +236,7 @@ async fn restricted_scope_cannot_activate_changed_tenant_limits() -> Result<()> 
             if learning {
                 document.eval_publication = true;
             } else {
-                document.limits.active_executions = 0;
+                document.limits.active_executions = Some(0);
             }
             let candidate = draft(&fixture, document, "limits-candidate").await?;
             let scope = GrantScope::Resources {

@@ -84,16 +84,18 @@ pub(super) async fn execute(
     let (reply, waiter) = oneshot::channel();
     let deadline = Instant::now() + MANAGEMENT_TIMEOUT;
     let safety = action.safety();
-    service.enqueue(
-        actor::Job::NamedClaim(Box::new(Job {
-            owner,
-            id,
-            action,
-            deadline,
-            reply,
-        })),
-        safety,
-    )?;
+    let job = actor::Job::NamedClaim(Box::new(Job {
+        owner,
+        id,
+        action,
+        deadline,
+        reply,
+    }));
+    if safety {
+        service.enqueue(job, true)?;
+    } else {
+        service.execution_job_slot(deadline).await?.send(job);
+    }
     tokio::time::timeout_at(deadline, waiter)
         .await
         .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))?

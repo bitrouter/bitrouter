@@ -18,7 +18,7 @@ async fn queued_http_rechecks_revoke_suspend_and_scope_without_a_second_receipt_
                 .fixture
                 .configuration_input("authority-queue-config")?;
             input.document.routes = vec![harness.route.clone()];
-            input.document.limits.active_executions = 1;
+            input.document.limits.active_executions = Some(1);
             input.document.limits.queued_work = 1;
             let revision = match harness
                 .fixture

@@ -6,7 +6,7 @@ fn one_entry_retention_cannot_refuse_the_next_cold_request_or_evict_an_owner() -
     for hit_first in [false, true] {
         let initial = header()?;
         let budget = AuthorityViews {
-            entries: 1,
+            entries: Some(1),
             ..AuthorityViews::default()
         };
         let authority = Authority::new(initial.clone(), &budget, Arc::new(AtomicBool::new(true)))
@@ -58,7 +58,7 @@ fn payload_is_charged_once_but_copy_and_container_capacity_are_charged() -> anyh
     let working =
         memory::registry(1).map_err(failure)? + value.bytes + memory::reuse(1).map_err(failure)?;
     let budget = AuthorityViews {
-        entries: 8,
+        entries: Some(8),
         bytes: 3 * working,
     };
     let authority = Authority::new(initial.clone(), &budget, Arc::new(AtomicBool::new(true)))
@@ -123,7 +123,7 @@ fn growing_replace_and_publication_drop_only_soft_owners_before_preflight() -> a
             assert!(large.bytes > small.bytes + 2 * memory::reuse(1).map_err(failure)?);
             assert!(large.bytes + memory::registry(2).map_err(failure)? < working);
             let budget = AuthorityViews {
-                entries: 2,
+                entries: Some(2),
                 bytes: 3 * working,
             };
             let authority =
@@ -226,7 +226,7 @@ fn eviction_releases_peak_registry_before_a_cold_fitting_large_grant() -> anyhow
         );
         assert!(large.bytes + active_bytes + memory::registry(3).map_err(failure)? > working);
         let budget = AuthorityViews {
-            entries: 4,
+            entries: Some(4),
             bytes: 3 * working,
         };
         let authority =

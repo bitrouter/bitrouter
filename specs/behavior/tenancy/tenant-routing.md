@@ -105,7 +105,7 @@ admission failures do not poison shared provider health.
 
 `tenancy.capacity.routing` defaults to 2,048 combined provider/target entries
 and 64 MiB of accounted state. Outstanding admissions derive from
-`tenancy.capacity.execution.instance_active` (128 by default), with at most
+`tenancy.capacity.execution.instance_active` (no count limit by default), with at most
 16 KiB of identity bytes per candidate. These operator budgets can be raised
 without a fixed directory-count ceiling; candidate wire constraints remain
 independent. Capacity exhaustion fails closed. Cleanup never evicts an outstanding owner or

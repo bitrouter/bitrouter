@@ -120,24 +120,31 @@ fn reject_overflow_and_inconsistent_resource_relations_before_construction() -> 
             .ok_or_else(|| anyhow::anyhow!("{path} accepted an unrepresentable budget"))?;
         assert!(error.to_string().contains(path), "{path}: {error}");
     }
-    assert!(
-        field("execution.instance_active", 1.into())?
-            .validate()
-            .is_err()
-    );
+    for (group, tenant, instance) in [
+        ("execution", "tenant_active", "instance_active"),
+        ("receipts", "unknown_tenant", "unknown_instance"),
+        ("sessions", "tenant_connections", "instance_connections"),
+        (
+            "sessions",
+            "tenant_upstream_connections",
+            "instance_upstream_connections",
+        ),
+    ] {
+        field(&format!("{group}.{instance}"), 1.into())?.validate()?;
+        let config: CapacityConfig =
+            serde_json::from_value(serde_json::json!({group: {tenant: 2, instance: 1}}))?;
+        assert!(config.validate().is_err());
+    }
     assert!(
         field("execution.instance_queue", 1.into())?
             .validate()
             .is_err()
     );
-    for path in [
-        "receipts.unknown_instance",
-        "sessions.instance_connections",
-        "sessions.instance_bytes",
-        "sessions.instance_upstream_connections",
-    ] {
-        assert!(field(path, 1.into())?.validate().is_err(), "{path}");
-    }
+    assert!(
+        field("sessions.instance_bytes", 1.into())?
+            .validate()
+            .is_err()
+    );
     assert!(
         field("receipts.admission_free_bytes", 1.into())?
             .validate()
@@ -166,7 +173,7 @@ fn reject_overflow_and_inconsistent_resource_relations_before_construction() -> 
         );
     }
     let mut owners = CapacityConfig::default();
-    owners.execution.instance_active = tokio::sync::Semaphore::MAX_PERMITS;
+    owners.execution.instance_active = Some(tokio::sync::Semaphore::MAX_PERMITS);
     owners.execution.instance_queue = tokio::sync::Semaphore::MAX_PERMITS;
     assert!(
         owners

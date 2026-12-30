@@ -251,7 +251,7 @@ impl Authority {
             .len()
             .checked_add(1)
             .ok_or(ErrorCode::CapacityExceeded)?;
-        if required > self.max_entries {
+        if self.max_entries.is_some_and(|max| required > max) {
             return Err(ErrorCode::CapacityExceeded);
         }
         // Charge unique registered payload once, even when it has many aliases.

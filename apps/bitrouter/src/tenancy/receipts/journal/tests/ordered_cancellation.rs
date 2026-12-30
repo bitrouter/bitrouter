@@ -55,7 +55,7 @@ async fn owner_with_deadline(
         .acquire_until(
             &tenant,
             &Limits {
-                active_executions: 16,
+                active_executions: Some(16),
                 queued_work: 32,
             },
             Instant::now() + Duration::from_secs(10),
@@ -108,7 +108,7 @@ async fn ordered_queue_expiry_before_begin_retains_cancelled_cleanup_without_fen
     let service = service(&directory.path().join("expired.sqlite")).await?;
     let blocker = new_owner(&service, "blocker").await?;
     let gate = service.cleanup.hold(Phase::Committing);
-    let first = enqueue(&service, &blocker)?;
+    let first = enqueue(&service, &blocker).await?;
     timeout(Duration::from_secs(2), gate.entered.notified()).await?;
     let expired = owner_with_deadline(
         &service,
@@ -117,7 +117,7 @@ async fn ordered_queue_expiry_before_begin_retains_cancelled_cleanup_without_fen
     )
     .await?;
     let ticket = service.pipelines.admit(expired.clone())?;
-    let waiting = enqueue(&service, &expired)?;
+    let waiting = enqueue(&service, &expired).await?;
     let begins = service.cleanup.sql_counts_for_test().0;
     tokio::time::sleep_until(expired.attachment_deadline + Duration::from_millis(10)).await;
     ensure!(service.cleanup.sql_counts_for_test().0 == begins);
@@ -174,7 +174,7 @@ async fn ordered_queue_expiry_before_begin_retains_cancelled_cleanup_without_fen
 
 type Ack = tokio::sync::oneshot::Receiver<Result<(), crate::tenancy::error::Failure>>;
 
-fn enqueue(service: &Service, owner: &Arc<ReceiptOwner>) -> Result<Ack> {
+async fn enqueue(service: &Service, owner: &Arc<ReceiptOwner>) -> Result<Ack> {
     let stamp = service
         .startup
         .as_ref()
@@ -185,7 +185,8 @@ fn enqueue(service: &Service, owner: &Arc<ReceiptOwner>) -> Result<Ack> {
         .set(Arc::new(Intent::new(&owner.identity, stamp)?))
         .map_err(|_| anyhow::anyhow!("intent already initialized"))?;
     let slot = service
-        .reserve_ordered_intent()
+        .execution_job_slot(owner.attachment_deadline)
+        .await
         .map_err(|error| anyhow::anyhow!("intent queue {:?}", error.0.code))?;
     let (reply, wait) = tokio::sync::oneshot::channel();
     slot.send(Job::OrderedIntent(IntentJob {
@@ -221,12 +222,12 @@ async fn abandoned_ordered_admission_waits_for_queued_intent_without_fencing() -
         let service = service(&directory.path().join("cancel.sqlite")).await?;
         let blocker = new_owner(&service, "blocker").await?;
         let gate = service.cleanup.hold(Phase::Committing);
-        let first = enqueue(&service, &blocker)?;
+        let first = enqueue(&service, &blocker).await?;
         timeout(Duration::from_secs(2), gate.entered.notified()).await?;
 
         let cancelled = new_owner(&service, "cancelled").await?;
         let ticket = service.pipelines.admit(cancelled.clone())?;
-        let abandoned = enqueue(&service, &cancelled)?;
+        let abandoned = enqueue(&service, &cancelled).await?;
         if cancel_token {
             cancelled.cancel();
         }
@@ -240,7 +241,7 @@ async fn abandoned_ordered_admission_waits_for_queued_intent_without_fencing() -
         .await?;
         // The registry is actively cleaning up, but cannot overtake its intent
         // through the writer's higher-priority completion queue.
-        ensure!(service.completions.capacity() == 128);
+        ensure!(service.completions.capacity() == service.completions.max_capacity());
         ensure!(cancelled.failure().is_none());
         service.cleanup.release_gate();
         ack(first).await?;

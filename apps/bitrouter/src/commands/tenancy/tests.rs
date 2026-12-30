@@ -325,7 +325,7 @@ async fn input_bounds_duplicate_fields_and_untrusted_diagnostics_are_enforced() 
     let mut numeric = draft();
     numeric["expected_authority_revision"] = json!(9_007_199_254_740_992_u64);
     let mut bound = draft();
-    bound["document"]["limits"]["active_executions"] = json!(129);
+    bound["document"]["limits"]["active_executions"] = json!(-1);
     let mut trailing = valid;
     trailing.extend_from_slice(b"{}");
     for invalid in [

@@ -3,6 +3,16 @@
 Provider keys and gateway databases belong on the service host. Remote clients
 need a reachable authenticated gateway and an authorized client credential.
 
+## Inference concurrency
+
+The gateway applies no default count limit to active executions, HTTP requests,
+connections or WebSocket sessions. Storage, upload and session byte budgets still
+apply. To bound execution at startup set `tenancy.capacity.execution.instance_active`
+and optionally `tenant_active`. A managed configuration requires the
+`limits.active_executions` key. Use `null` for no extra limit, a positive integer
+for a finite limit, or zero to disable execution. Upgrade the gateway before
+sending null to older installations. Explicit host limits still apply.
+
 ## Lifecycle
 
 ```sh

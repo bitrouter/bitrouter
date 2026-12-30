@@ -12,7 +12,8 @@ use tokio_util::sync::DropGuard;
 
 #[derive(Default)]
 struct State {
-    permit: Option<OwnedSemaphorePermit>,
+    // A pending exchange must wait for flush even with no shared limit.
+    permit: Option<Option<OwnedSemaphorePermit>>,
     response_done: bool,
 }
 
@@ -41,7 +42,7 @@ impl Exchange {
         }
     }
 
-    pub(super) fn start(&self, permit: OwnedSemaphorePermit) {
+    pub(super) fn start(&self, permit: Option<OwnedSemaphorePermit>) {
         let mut state = self.lock();
         state.response_done = false;
         state.permit = Some(permit);
