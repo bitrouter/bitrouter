@@ -165,7 +165,7 @@ async fn accepted_socket_cannot_register_after_the_force_gate() -> Result<()> {
         .register(accepted, Router::new(), super::super::tests::limits());
     let report = owner.join_forced().await?;
     ensure!(report.is_quiescent() && report.connections.started == 0);
-    ensure!(owner.connections.slots.available_permits() == 1);
+    ensure!(owner.connections.lock().tasks.is_empty());
     Ok(())
 }
 

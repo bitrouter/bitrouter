@@ -2658,7 +2658,7 @@ mod tests {
     fn capacity_reload_compares_effective_startup_budgets() -> anyhow::Result<()> {
         let omitted = crate::config::parse_resolved("tenancy: {}")?;
         let explicit = crate::config::parse_resolved(
-            "tenancy: {capacity: {execution: {instance_active: 128}}}",
+            "tenancy: {capacity: {execution: {instance_active: null}}}",
         )?;
         assert!(restart_required_fields(&omitted, &explicit, None).is_empty());
         let changed = crate::config::parse_resolved(

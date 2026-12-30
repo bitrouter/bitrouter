@@ -35,7 +35,7 @@ async fn acquire(admission: &Arc<Admission>, key: &Key) -> Result<Lease> {
         .acquire(
             &key.tenant,
             &Limits {
-                active_executions: 4,
+                active_executions: Some(4),
                 queued_work: 0,
             },
         )
@@ -277,7 +277,9 @@ async fn unconsumed_publication_retains_custody_before_and_after_commit() -> Res
 
 #[test]
 fn lowered_restart_budgets_refuse_before_cold_count_without_retaining_catalog() -> Result<()> {
-    let admission = Admission::new();
+    let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
+    config.receipts.unknown_instance = Some(1000);
+    let admission = Admission::configured(&config);
     admission
         .initialize_receipts(
             Inventory {

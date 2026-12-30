@@ -355,7 +355,7 @@ async fn exercise(disconnect: Disconnect) -> Result<()> {
         }
         no_settlement(&invocation)?;
         let limits = Limits {
-            active_executions: 1,
+            active_executions: Some(1),
             queued_work: 0,
         };
         ensure!(

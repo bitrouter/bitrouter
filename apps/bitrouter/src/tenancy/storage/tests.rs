@@ -247,8 +247,8 @@ async fn queued_execution_wakes_when_writer_charge_is_released_without_new_arriv
     db.execute_unprepared("CREATE TABLE queued_write_test (value INTEGER NOT NULL)")
         .await?;
     let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-    config.execution.instance_active = 1;
-    config.execution.tenant_active = 1;
+    config.execution.instance_active = Some(1);
+    config.execution.tenant_active = Some(1);
     config.receipts.maintenance_free_bytes = super::super::receipts::capacity::RESERVATION;
     let floor = 2 * config.receipts.maintenance_free_bytes;
     config.receipts.admission_free_bytes = floor;
@@ -259,7 +259,7 @@ async fn queued_execution_wakes_when_writer_charge_is_released_without_new_arriv
     let budget = Budget::new(admission.clone(), proof.clone());
     let tenant: TenantId = "queued-writer".try_into()?;
     let limits = Limits {
-        active_executions: 1,
+        active_executions: Some(1),
         queued_work: 1,
     };
 

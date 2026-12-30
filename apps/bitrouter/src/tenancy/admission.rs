@@ -26,19 +26,11 @@ use std::{
 use bitrouter_ai::tenancy::{configuration::Limits, identity::TenantId, operation::ErrorCode};
 use tokio::{sync::Notify, time::Instant};
 
-#[cfg(test)]
-const PROFILE: Profile = Profile {
-    tenant_active: 16,
-    tenant_queue: 32,
-    instance_active: 128,
-    instance_queue: 256,
-};
-
 #[derive(Clone, Copy)]
 struct Profile {
-    tenant_active: usize,
+    tenant_active: Option<usize>,
     tenant_queue: usize,
-    instance_active: usize,
+    instance_active: Option<usize>,
     instance_queue: usize,
 }
 
@@ -91,7 +83,7 @@ struct Counts {
 
 struct Waiter {
     tenant: TenantId,
-    active_limit: usize,
+    active_limit: Option<usize>,
     deadline: Instant,
     ready: Notify,
 }
@@ -307,7 +299,7 @@ impl Admission {
                 .ingress_bytes
                 .checked_add(bytes)
                 .ok_or(ErrorCode::CapacityExceeded)?;
-            if state.ingress >= self.ingress_limits.requests || total > self.ingress_limits.bytes {
+            if self.ingress_limits.requests.is_some_and(|n| state.ingress >= n) || total > self.ingress_limits.bytes {
                 return Err(ErrorCode::CapacityExceeded);
             }
             state.ingress += 1;
@@ -438,10 +430,10 @@ impl Admission {
     #[cfg(test)]
     fn with_profile(profile: Profile) -> Arc<Self> {
         let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-        config.execution.tenant_active = profile.tenant_active.min(PROFILE.tenant_active);
-        config.execution.tenant_queue = profile.tenant_queue.min(PROFILE.tenant_queue);
-        config.execution.instance_active = profile.instance_active.min(PROFILE.instance_active);
-        config.execution.instance_queue = profile.instance_queue.min(PROFILE.instance_queue);
+        config.execution.tenant_active = profile.tenant_active;
+        config.execution.tenant_queue = profile.tenant_queue;
+        config.execution.instance_active = profile.instance_active;
+        config.execution.instance_queue = profile.instance_queue;
         Self::configured(&config)
     }
 
@@ -467,7 +459,11 @@ impl Admission {
         limits: &Limits,
         request_deadline: Instant,
     ) -> Result<Lease, ErrorCode> {
-        let active_limit = usize::from(limits.active_executions).min(self.profile.tenant_active);
+        let active_limit = limits
+            .active_executions
+            .into_iter()
+            .chain(self.profile.tenant_active)
+            .min();
         let queue_limit = usize::from(limits.queued_work).min(self.profile.tenant_queue);
         self.acquire_with_limits(tenant, active_limit, queue_limit, request_deadline)
             .await
@@ -495,7 +491,7 @@ impl Admission {
     async fn acquire_with_limits(
         self: &Arc<Self>,
         tenant: &TenantId,
-        active_limit: usize,
+        active_limit: Option<usize>,
         queue_limit: usize,
         request_deadline: Instant,
     ) -> Result<Lease, ErrorCode> {
@@ -511,15 +507,18 @@ impl Admission {
                 if !state.receipts_ready(tenant) {
                     return Err(ErrorCode::CapacityExceeded);
                 }
-                if active_limit == 0 || self.profile.instance_active == 0 {
+                if active_limit == Some(0) || self.profile.instance_active == Some(0) {
                     return Err(ErrorCode::CapacityExceeded);
                 }
                 let (active, queued) = state
                     .tenants
                     .get(tenant)
                     .map_or((0, 0), |counts| (counts.active, counts.queued));
-                if active < active_limit
-                    && state.active < self.profile.instance_active
+                if active_limit.is_none_or(|n| active < n)
+                    && self
+                        .profile
+                        .instance_active
+                        .is_none_or(|n| state.active < n)
                     && queued == 0
                     && state.next_eligible(self.profile).is_none()
                 {
@@ -723,7 +722,7 @@ impl State {
     }
 
     fn next_eligible(&self, profile: Profile) -> Option<&Arc<Waiter>> {
-        if self.closed || self.active >= profile.instance_active {
+        if self.closed || profile.instance_active.is_some_and(|n| self.active >= n) {
             return None;
         }
         let mut seen = BTreeSet::new();
@@ -733,7 +732,7 @@ impl State {
                 && self
                     .tenants
                     .get(&waiter.tenant)
-                    .is_some_and(|counts| counts.active < waiter.active_limit)
+                    .is_some_and(|counts| waiter.active_limit.is_none_or(|n| counts.active < n))
         })
     }
 }

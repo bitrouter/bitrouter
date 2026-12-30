@@ -137,7 +137,7 @@ async fn queued_legacy_request_cannot_publish_ownership_after_protection_acknowl
     let checked = async {
         let mut input = harness.fixture.configuration_input("protection-queue")?;
         input.document.routes = vec![harness.route.clone()];
-        input.document.limits.active_executions = 1;
+        input.document.limits.active_executions = Some(1);
         input.document.limits.queued_work = 1;
         let revision = match harness
             .fixture

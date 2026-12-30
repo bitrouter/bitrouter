@@ -63,8 +63,7 @@ struct State {
 
 struct Connections {
     state: Mutex<State>,
-    slots: Arc<Semaphore>,
-    streams: Arc<Semaphore>,
+    streams: Option<Arc<Semaphore>>,
     stopping: CancellationToken,
 }
 
@@ -77,16 +76,12 @@ impl Connections {
         let mut state = self.lock();
         // This is the same gate that closes registration and aborts all tasks.
         // A socket accepted before force cannot escape by registering afterward.
-        if !state.accepting || state.tasks.len() >= limits.connections {
+        if !state.accepting || limits.connections.is_some_and(|n| state.tasks.len() >= n) {
             return;
         }
-        let Ok(permit) = self.slots.clone().try_acquire_owned() else {
-            return;
-        };
         let stopping = self.stopping.clone();
         let streams = self.streams.clone();
         state.tasks.spawn(async move {
-            let _permit = permit;
             #[cfg(feature = "http2")]
             http2::accept(socket, router, limits, stopping, streams).await;
             #[cfg(not(feature = "http2"))]
@@ -196,16 +191,23 @@ impl Drop for Waiter<'_> {
 impl Transport {
     #[cfg(test)]
     pub(super) fn available_requests(&self) -> usize {
-        self.connections.streams.available_permits()
+        self.connections
+            .streams
+            .as_ref()
+            .map_or(0, |s| s.available_permits())
     }
 
     pub fn start(listener: TcpListener, router: Router, limits: Limits) -> Result<Self> {
         ensure!(
-            limits.connections > 0 && limits.connections <= Semaphore::MAX_PERMITS,
+            limits
+                .connections
+                .is_none_or(|n| n > 0 && n <= Semaphore::MAX_PERMITS),
             "invalid transport connection limit"
         );
         ensure!(
-            limits.requests > 0 && limits.requests <= Semaphore::MAX_PERMITS,
+            limits
+                .requests
+                .is_none_or(|n| n > 0 && n <= Semaphore::MAX_PERMITS),
             "invalid transport request limit"
         );
         for timeout in [
@@ -227,8 +229,7 @@ impl Transport {
                 tasks: JoinSet::new(),
                 report: ConnectionsReport::default(),
             }),
-            slots: Arc::new(Semaphore::new(limits.connections)),
-            streams: Arc::new(Semaphore::new(limits.requests)),
+            streams: limits.requests.map(|n| Arc::new(Semaphore::new(n))),
             stopping: CancellationToken::new(),
         });
         // No await occurs before both roots are retained in this owner. The

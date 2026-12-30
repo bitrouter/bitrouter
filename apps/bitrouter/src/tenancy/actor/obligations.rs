@@ -188,20 +188,19 @@ impl crate::tenancy::Service {
         if let Some(pin) = self.admission.pin_unknown(tenant, false)? {
             return Ok(pin);
         }
-        let permit = self
-            .reads
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ErrorCode::CapacityExceeded)?;
+        let permit = self.execution_read_permit(deadline).await?;
+        if let Some(pin) = self.admission.pin_unknown(tenant, false)? {
+            return Ok(pin);
+        }
         let (reply, receive) = tokio::sync::oneshot::channel();
-        self.commands
-            .try_send(super::Job::UnknownCount(UnknownCount {
+        self.execution_job_slot(deadline)
+            .await?
+            .send(super::Job::UnknownCount(UnknownCount {
                 tenant: tenant.clone(),
                 deadline,
                 permit,
                 reply,
-            }))
-            .map_err(|_| ErrorCode::CapacityExceeded)?;
+            }));
         tokio::time::timeout_at(deadline, receive)
             .await
             .map_err(|_| ErrorCode::CapacityExceeded)?

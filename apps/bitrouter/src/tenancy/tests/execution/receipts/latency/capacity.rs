@@ -270,7 +270,7 @@ pub(super) async fn queued_cancel_and_unknown_length_ingress() -> Result<()> {
     let mut h = harness(sink.clone(), Some(provider_gate.clone())).await?;
     let mut input = h.fixture.configuration_input("capacity-queue")?;
     input.document.routes.push(h.route.clone());
-    input.document.limits.active_executions = 1;
+    input.document.limits.active_executions = Some(1);
     input.document.limits.queued_work = 1;
     h.revision = match h
         .fixture

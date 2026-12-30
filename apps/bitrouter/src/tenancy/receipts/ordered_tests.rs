@@ -600,22 +600,31 @@ async fn ordered_writer_queue_overload_before_admission_does_not_fence_receipts(
     ensure!(service.dispatch_ready(&state));
     ensure!(!service.ordered_dispatch_ready(&state));
     let mut slots = Vec::new();
-    for _ in 0..16 {
+    let deadline = tokio::time::Instant::now() + crate::tenancy::MANAGEMENT_TIMEOUT;
+    for _ in 0..service.commands.max_capacity() {
         slots.push(
             service
-                .reserve_ordered_intent()
+                .execution_job_slot(deadline)
+                .await
                 .map_err(|e| anyhow::anyhow!("slot: {:?}", e.0.code))?,
         );
     }
     let error = service
-        .reserve_ordered_intent()
+        .execution_job_slot(tokio::time::Instant::now())
+        .await
         .err()
         .context("full queue")?;
     ensure!(error.0.code == bitrouter_ai::tenancy::operation::ErrorCode::CapacityExceeded);
     ensure!(service.admission.receipts_ready());
+    let mut waiting = std::pin::pin!(service.execution_job_slot(deadline));
+    ensure!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), &mut waiting)
+            .await
+            .is_err()
+    );
     drop(slots);
-    let slot = service
-        .reserve_ordered_intent()
+    let slot = waiting
+        .await
         .map_err(|e| anyhow::anyhow!("slot: {:?}", e.0.code))?;
     drop(slot);
     ensure!(service.admission.receipts_ready());

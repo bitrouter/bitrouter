@@ -327,7 +327,7 @@ async fn full_object_allowance_is_independent_of_key_page_width() -> Result<()> 
                 }),
                 eval_publication: false,
                 limits: Limits {
-                    active_executions: 1,
+                    active_executions: Some(1),
                     queued_work: 0,
                 },
             },

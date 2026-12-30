@@ -224,13 +224,10 @@ fn ingress_byte_and_count_budgets_release_exactly_once_before_any_execution() ->
         ensure!(state.ingress_bytes == 0 && state.ingress == 0);
     }
     let mut empty = Vec::new();
-    for _ in 0..128 {
+    for _ in 0..512 {
         empty.push(admission.ingress(0).map_err(failure)?);
     }
-    ensure!(matches!(
-        admission.ingress(0),
-        Err(ErrorCode::CapacityExceeded)
-    ));
+    ensure!(admission.lock().ingress == 512);
     drop(empty);
     ensure!(admission.lock().ingress == 0);
     admission.close();

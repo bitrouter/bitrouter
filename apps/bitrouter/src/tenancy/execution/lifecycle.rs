@@ -54,7 +54,7 @@ struct State {
     entries: BTreeMap<ExecutionId, Arc<Entry>>,
 }
 pub(crate) struct Registry {
-    max_active: usize,
+    max_active: Option<usize>,
     state: Mutex<State>,
     draining: tokio::sync::Mutex<()>,
 }
@@ -83,9 +83,9 @@ impl Drop for AdmissionTicket {
 impl Registry {
     #[cfg(test)]
     pub(crate) fn new() -> Arc<Self> {
-        Self::with_capacity(MAX_ACTIVE)
+        Self::with_capacity(Some(MAX_ACTIVE))
     }
-    pub(crate) fn with_capacity(max_active: usize) -> Arc<Self> {
+    pub(crate) fn with_capacity(max_active: Option<usize>) -> Arc<Self> {
         Arc::new(Self {
             max_active,
             state: Mutex::new(State::default()),
@@ -103,7 +103,7 @@ impl Registry {
             .map_err(|_| BitrouterError::internal("execution admission requires a runtime"))?;
         let mut state = self.state();
         if state.closed
-            || state.entries.len() >= self.max_active
+            || self.max_active.is_some_and(|n| state.entries.len() >= n)
             || state.entries.contains_key(receipt.id())
         {
             return Err(BitrouterError::UpstreamUnavailable);
@@ -174,7 +174,7 @@ impl Registry {
         let entry = match existing {
             Some(entry) => entry,
             None => {
-                if state.entries.len() >= self.max_active {
+                if self.max_active.is_some_and(|n| state.entries.len() >= n) {
                     return Err(BitrouterError::internal(
                         "tenant pipeline capacity exceeded",
                     ));
@@ -635,7 +635,7 @@ mod tests {
     async fn capacity_recycles_automatically_and_close_rejects_new_roots() -> anyhow::Result<()> {
         // Exercise a configured owner bound beyond the former fixed profile.
         let max_active = MAX_ACTIVE + 1;
-        let registry = Registry::with_capacity(max_active);
+        let registry = Registry::with_capacity(Some(max_active));
         let mut tickets = vec![];
         for index in 0..max_active {
             tickets.push(
