@@ -250,9 +250,9 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-29T04:20:34.929Z",
+        "checked_at": "2026-12-30T02:33:39.847499155Z",
         "scope": "public",
-        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+        "source_url": "https://models.dev/api.json?type=all"
       },
       "canonical_id": "moonshotai/kimi-k3.1-pro",
       "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
@@ -350,9 +350,9 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-29T04:20:34.929Z",
+        "checked_at": "2026-12-30T02:33:39.847499155Z",
         "scope": "public",
-        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+        "source_url": "https://models.dev/api.json?type=all"
       },
       "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
       "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
@@ -450,9 +450,9 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-29T04:20:34.929Z",
+        "checked_at": "2026-12-30T02:33:39.847499155Z",
         "scope": "public",
-        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+        "source_url": "https://models.dev/api.json?type=all"
       },
       "canonical_id": "moonshotai/kimi-k3.2-flash",
       "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
@@ -653,9 +653,9 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-29T04:20:34.929Z",
+        "checked_at": "2026-12-30T02:33:39.847499155Z",
         "scope": "public",
-        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+        "source_url": "https://models.dev/api.json?type=all"
       },
       "available_until": "2027-01-12T12:00:00Z",
       "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",

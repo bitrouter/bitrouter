@@ -653,6 +653,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-30T02:33:45.978610068Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+      "interfaces": [],
+      "name": "Kimi K3.2 Flash",
+      "provider_model_id": "kimi-k3.2-flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-27T04:02:04.996593923Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

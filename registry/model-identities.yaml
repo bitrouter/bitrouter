@@ -10201,6 +10201,12 @@
         "provider_model_id": "kimi-for-coding",
         "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
         "verified_at": "2026-12-29T04:20:34.929Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k2.8-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.8-preview",
@@ -10447,6 +10453,12 @@
         "provider_model_id": "k3.2-flash",
         "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
         "verified_at": "2026-12-29T04:20:34.929Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k3.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3.2-flash",
@@ -14145,6 +14157,19 @@
     "canonical_id": "tencent/hunyuan-a13b-instruct",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "hy-decision-v0.1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
+      }
+    ],
+    "canonical_id": "tencent/hy-decision-v0.1-flash",
+    "observed_at": "2026-12-30T02:33:48.104947333Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [

@@ -5977,7 +5977,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-25T09:38:41.324293243Z",
+        "checked_at": "2026-12-30T02:33:41.571760279Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5988,7 +5988,8 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs"
+            "structured_outputs",
+            "logprobs"
           ],
           "input_modalities": [
             "text"
