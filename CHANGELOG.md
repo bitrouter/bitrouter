@@ -86,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages answers from a Messages upstream keep their native stop fields.
+  Streams no longer drop `stop_details` or turn a `stop_sequence` stop into
+  `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
+  every member instead of only `category` and `explanation`. Complete responses
+  now always include both fields, null when there is nothing to report.
 - **Streaming router tool loops number Responses output once.** A streaming
   Responses client of a router tool loop (such as hosted sandbox tools) whose
   Responses upstream assigns item ids got `response.failed`

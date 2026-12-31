@@ -26,9 +26,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::conversion::error::{ModelError, Result};
 use crate::conversion::protocol::{
-    InboundAdapter, NO_ARGUMENTS, OutboundAdapter, PROVIDER_ID_ANTHROPIC, SseEvent, StreamDecoder,
-    StreamEncoder, describe_deser_error, provider_defined_native, rendered_finish_reason,
-    stash_raw_finish_reason,
+    InboundAdapter, NO_ARGUMENTS, OutboundAdapter, PROVIDER_ID_ANTHROPIC, RAW_FINISH_REASON,
+    SseEvent, StreamDecoder, StreamEncoder, describe_deser_error, provider_defined_native,
+    rendered_finish_reason, stash_raw_finish_reason,
 };
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
@@ -1091,6 +1091,65 @@ fn render_stop_details(details: &StopDetails) -> serde_json::Value {
     serde_json::Value::Object(obj)
 }
 
+/// Keep the native stop fields a canonical finish cannot carry: a raw
+/// `stop_reason` the enum would rewrite, the matched `stop_sequence` and the
+/// whole `stop_details` object. `source` is a complete Messages body or a
+/// `message_delta.delta`; both use the same member names.
+fn stash_native_stop(
+    meta: &mut ProviderMetadata,
+    source: &serde_json::Value,
+    finish: Option<&FinishReason>,
+) {
+    stash_raw_finish_reason(
+        meta,
+        PROVIDER_ID_ANTHROPIC,
+        source.get("stop_reason").and_then(|s| s.as_str()),
+        finish,
+        finish_to_stop_reason,
+    );
+    if let Some(sequence) = source.get("stop_sequence").filter(|s| s.is_string()) {
+        set_provider_metadata(
+            meta,
+            PROVIDER_ID_ANTHROPIC,
+            native_blocks::STOP_SEQUENCE,
+            sequence.clone(),
+        );
+    }
+    if let Some(details) = source.get("stop_details").filter(|d| d.is_object()) {
+        set_provider_metadata(
+            meta,
+            PROVIDER_ID_ANTHROPIC,
+            native_blocks::STOP_DETAILS,
+            details.clone(),
+        );
+    }
+}
+
+/// The matched stop sequence, when it belongs to the `stop_reason` rendered.
+/// A router tool loop spans several upstream turns, so an earlier turn's native
+/// fields must not describe a later stop.
+fn native_stop_sequence(
+    fields: Option<&serde_json::Map<String, serde_json::Value>>,
+    stop_reason: &str,
+) -> Option<serde_json::Value> {
+    fields
+        .filter(|_| stop_reason == "stop_sequence")
+        .and_then(|fields| fields.get(native_blocks::STOP_SEQUENCE))
+        .cloned()
+}
+
+/// The verbatim native `stop_details`, when its `type` names the `stop_reason`
+/// rendered.
+fn native_stop_details(
+    fields: Option<&serde_json::Map<String, serde_json::Value>>,
+    stop_reason: &str,
+) -> Option<serde_json::Value> {
+    fields
+        .and_then(|fields| fields.get(native_blocks::STOP_DETAILS))
+        .filter(|details| details["type"] == stop_reason)
+        .cloned()
+}
+
 /// Detect content that is omitted or flattened on request ingestion. Output
 /// parsing retains its separate contract; in particular these rules do not
 /// reinterpret provider SSE control events as request content.
@@ -1520,6 +1579,14 @@ impl InboundAdapter for MessagesDialect {
         let stop_reason =
             rendered_finish_reason(result, PROVIDER_ID_ANTHROPIC, finish_to_stop_reason)
                 .map_or(serde_json::Value::Null, serde_json::Value::String);
+        let native = provider_namespace(&result.provider_metadata, PROVIDER_ID_ANTHROPIC);
+        let reason = stop_reason.as_str().unwrap_or_default();
+        let stop_sequence = native_stop_sequence(native, reason);
+        // A client sees the `stop_details` the upstream produced, or the
+        // canonical refusal detail when no native object was kept.
+        // <https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/responses>
+        let stop_details = native_stop_details(native, reason)
+            .or_else(|| result.stop_details.as_ref().map(render_stop_details));
         let mut body = serde_json::Map::new();
         body.insert("id".into(), request_id.into());
         body.insert("type".into(), "message".into());
@@ -1527,18 +1594,17 @@ impl InboundAdapter for MessagesDialect {
         body.insert("model".into(), prompt.model.clone().into());
         body.insert("content".into(), serde_json::Value::Array(content));
         body.insert("stop_reason".into(), stop_reason);
+        body.insert(
+            "stop_sequence".into(),
+            stop_sequence.unwrap_or(serde_json::Value::Null),
+        );
+        body.insert(
+            "stop_details".into(),
+            stop_details.unwrap_or(serde_json::Value::Null),
+        );
         let usage = result.usage.as_ref().ok_or_else(unavailable_usage_output)?;
         body.insert("usage".into(), render_usage(usage));
-        // Echo a refusal's structured detail back in Anthropic's shape so a
-        // Messages client sees the same `stop_details` the upstream produced.
-        // <https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#refusal-categories>
-        if let Some(details) = &result.stop_details {
-            body.insert("stop_details".into(), render_stop_details(details));
-        }
-        if let Some(container) =
-            provider_namespace(&result.provider_metadata, PROVIDER_ID_ANTHROPIC)
-                .and_then(|fields| fields.get(native_blocks::CONTAINER))
-        {
+        if let Some(container) = native.and_then(|fields| fields.get(native_blocks::CONTAINER)) {
             body.insert("container".into(), container.clone());
         }
         Ok(serde_json::Value::Object(body))
@@ -1559,7 +1625,7 @@ impl InboundAdapter for MessagesDialect {
             pending_usage: None,
             usage_unavailable: false,
             tool_tail: DeferredToolTail::default(),
-            pending_container: None,
+            pending_native: serde_json::Map::new(),
         })
     }
 }
@@ -1871,11 +1937,10 @@ impl OutboundAdapter for MessagesDialect {
                 _ => {}
             }
         }
-        let raw_stop = body
+        let finish_reason = body
             .get("stop_reason")
             .and_then(|s| s.as_str())
-            .map(str::to_string);
-        let finish_reason = raw_stop.as_deref().and_then(stop_reason_to_finish);
+            .and_then(stop_reason_to_finish);
         let usage = checked_usage(body.get("usage"))?;
         // Messages: top-level `id` (`msg_...`).
         // <https://docs.anthropic.com/en/api/messages>
@@ -1884,27 +1949,19 @@ impl OutboundAdapter for MessagesDialect {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
         // On a refusal, Opus 4.7+ returns a `stop_details` object with the
-        // policy `category` (`cyber` | `bio` | null) and an `explanation`.
-        // Surface it so callers can route refusal classes; it is null for every
-        // non-refusal stop reason.
+        // policy `category` and an `explanation`, both nullable. Surface them
+        // so callers can route refusal classes; the whole native object is
+        // kept in the provider metadata below.
         // <https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#refusal-categories>
         let stop_details = body.get("stop_details").and_then(parse_stop_details);
         // Anthropic's Messages response carries no result-level metadata field
         // without a dedicated canonical slot (unlike OpenAI's
         // `system_fingerprint` or Gemini's `modelVersion`); the per-block
         // signature / cache_control above are where its provider metadata lives.
-        // The one result-level value we preserve is the raw `stop_reason` when
-        // the unified enum can't reproduce it — `stop_sequence` (→ `Stop`, which
-        // renders `end_turn`) and `refusal` are the lossy cases — so a
-        // same-protocol render restores the exact native reason.
+        // The native stop fields are kept so a same-protocol render restores
+        // them exactly.
         let mut provider_metadata = ProviderMetadata::new();
-        stash_raw_finish_reason(
-            &mut provider_metadata,
-            PROVIDER_ID_ANTHROPIC,
-            raw_stop.as_deref(),
-            finish_reason.as_ref(),
-            finish_to_stop_reason,
-        );
+        stash_native_stop(&mut provider_metadata, &body, finish_reason.as_ref());
         // The code-execution `container` (`{id, expires_at, skills}`): a client
         // resumes a `pause_turn` or reuses its files by passing `container.id`.
         // <https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool>
@@ -3359,6 +3416,15 @@ impl StreamDecoder for MessagesStreamDecoder {
                 {
                     parts.push(container_part(container));
                 }
+                let reason = json["delta"]
+                    .get("stop_reason")
+                    .and_then(|s| s.as_str())
+                    .and_then(stop_reason_to_finish);
+                let mut provider_metadata = ProviderMetadata::new();
+                stash_native_stop(&mut provider_metadata, &json["delta"], reason.as_ref());
+                if !provider_metadata.is_empty() {
+                    parts.push(StreamPart::ResponseMetadata { provider_metadata });
+                }
                 // `message_delta.usage` carries the cumulative final counts
                 // (<https://docs.anthropic.com/en/api/messages-streaming>).
                 // Messages emits its wire-level `input_tokens` (the
@@ -3386,12 +3452,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                         parts.push(StreamPart::Usage { usage });
                     }
                 }
-                if let Some(reason) = json
-                    .get("delta")
-                    .and_then(|d| d.get("stop_reason"))
-                    .and_then(|s| s.as_str())
-                    .and_then(stop_reason_to_finish)
-                {
+                if let Some(reason) = reason {
                     let final_output = json
                         .get("usage")
                         .and_then(|usage| usage.get("output_tokens"))
@@ -3587,9 +3648,10 @@ struct MessagesStreamEncoder {
     pending_usage: Option<Usage>,
     usage_unavailable: bool,
     tool_tail: DeferredToolTail,
-    /// The code-execution `container` of a Messages upstream, emitted on the
-    /// terminal `message_delta` where Anthropic reports it.
-    pending_container: Option<serde_json::Value>,
+    /// Native response fields of a Messages upstream (the code-execution
+    /// `container` and the stop fields), emitted on the terminal
+    /// `message_delta` where Anthropic reports them.
+    pending_native: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Messages emits serial content blocks. Release the ready prefix in source
@@ -3770,6 +3832,7 @@ impl MessagesStreamEncoder {
                         "model": self.model,
                         "content": [],
                         "stop_reason": null,
+                        "stop_sequence": null,
                         "usage": { "input_tokens": 0, "output_tokens": 0 },
                     }
                 }),
@@ -3966,9 +4029,16 @@ impl MessagesStreamEncoder {
         }
         self.flush_pending_sources(frames);
         self.close_block(frames);
-        let mut delta = serde_json::json!({ "stop_reason": stop_reason });
-        if let Some(container) = self.pending_container.take() {
-            delta["container"] = container;
+        let native = std::mem::take(&mut self.pending_native);
+        let mut delta = serde_json::json!({
+            "stop_reason": stop_reason,
+            "stop_sequence": native_stop_sequence(Some(&native), stop_reason),
+        });
+        if let Some(details) = native_stop_details(Some(&native), stop_reason) {
+            delta["stop_details"] = details;
+        }
+        if let Some(container) = native.get(native_blocks::CONTAINER) {
+            delta["container"] = container.clone();
         }
         frames.push(Self::ev(
             "message_delta",
@@ -4040,11 +4110,8 @@ impl MessagesStreamEncoder {
             // encode() rejects native Responses items before entering this path.
             StreamPart::ResponsesItem { .. } => {}
             StreamPart::ResponseMetadata { provider_metadata } => {
-                if let Some(container) =
-                    provider_namespace(provider_metadata, PROVIDER_ID_ANTHROPIC)
-                        .and_then(|fields| fields.get(native_blocks::CONTAINER))
-                {
-                    self.pending_container = Some(container.clone());
+                if let Some(fields) = provider_namespace(provider_metadata, PROVIDER_ID_ANTHROPIC) {
+                    self.pending_native.extend(fields.clone());
                 }
             }
             StreamPart::File { .. } => {
@@ -4279,7 +4346,15 @@ impl MessagesStreamEncoder {
             }
             StreamPart::Finish { reason } => {
                 let usage = self.pending_usage.take();
-                self.emit_terminal(frames, &finish_to_stop_reason(reason), usage);
+                // Prefer the raw reason of this same finish (`stop_sequence`)
+                // over the enum mapping, as the complete response does.
+                let stop_reason = self
+                    .pending_native
+                    .get(RAW_FINISH_REASON)
+                    .and_then(|raw| raw.as_str())
+                    .filter(|raw| stop_reason_to_finish(raw).as_ref() == Some(reason))
+                    .map_or_else(|| finish_to_stop_reason(reason), str::to_string);
+                self.emit_terminal(frames, &stop_reason, usage);
             }
             StreamPart::ResponseCompleted {
                 status,
