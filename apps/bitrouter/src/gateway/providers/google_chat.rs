@@ -15,8 +15,8 @@ use bitrouter_ai::conversion::conversion_report::{
     ConversionReport, ConversionStage,
 };
 use bitrouter_ai::types::{
-    ApiProtocol, Content, GenerateResult, Prompt, ReasoningEffort, ResponseFormat, StreamPart,
-    Tool, provider_namespace, set_provider_metadata,
+    ApiProtocol, Content, GenerateResult, Prompt, ProviderMetadata, ReasoningEffort,
+    ResponseFormat, StreamPart, Tool, provider_namespace, set_provider_metadata,
 };
 
 fn supports(target: &ModelTarget) -> bool {
@@ -135,15 +135,31 @@ fn schema_supported(schema: &serde_json::Value) -> bool {
     })
 }
 
+// Messages keeps its enforcement flag in native metadata, and the Chat renderer
+// restores it from there. An explicit opt-out requires no enforcement.
+fn messages_strict(prompt: &Prompt, metadata: &ProviderMetadata) -> bool {
+    prompt.params.extra_protocol == Some(ApiProtocol::Messages)
+        && provider_namespace(metadata, "anthropic")
+            .and_then(|fields| fields.get("toolExtra"))
+            .and_then(|fields| fields.get("strict"))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+}
+
 /// Assess Google extensions against the concrete provider/model/account target.
 pub fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionReport {
     let mut report = ConversionReport::default();
     if supports(target) {
         for (tool, definition) in prompt.tools.iter().enumerate() {
             if let Tool::Function {
-                parameters, strict, ..
+                parameters,
+                strict,
+                provider_metadata,
+                ..
             } = definition
-                && (strict.is_some() || !schema_supported(parameters))
+                && (strict.is_some()
+                    || messages_strict(prompt, provider_metadata)
+                    || !schema_supported(parameters))
             {
                 let mut refusal = issue(
                     &target.api_protocol,
