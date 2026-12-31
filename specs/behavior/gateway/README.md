@@ -52,7 +52,8 @@ candidate. This reuses the existing deployment grammar and confers no grants.
 Counting creates no execution ID, receipt, attempt or inference usage charge.
 It does not consume generation admission profiles or prove future cache hits.
 
-Requests are bounded at 16 MiB and counting has a 60-second local deadline
+Both count endpoints admit concurrent calls without a fixed request count.
+Each request is bounded at 16 MiB and has a 60-second local deadline
 (tenant submission bounds apply on the owned path). Successful upstream JSON
 is bounded at 64 KiB and must contain `object: "response.input_tokens"` and a
 nonnegative integer `input_tokens`; zero is valid. Unknown or malformed counts

@@ -32,7 +32,7 @@ async fn local_http1_and_http2_share_request_capacity_and_reset_reclaims_it() ->
             router,
             Limits {
                 reuse: true,
-                requests: 1,
+                requests: Some(1),
                 ..limits()
             },
         )
@@ -74,7 +74,7 @@ async fn large_host_request_budget_keeps_intrinsic_stream_limit_without_narrowin
             Router::new().route("/", post(|| async { "ok" })),
             Limits {
                 reuse: true,
-                requests,
+                requests: Some(requests),
                 ..limits()
             },
         )
@@ -94,7 +94,7 @@ async fn local_http2_connections_are_bounded_before_handshake() -> Result<()> {
             Router::new().route("/", post(|| async { "ok" })),
             Limits {
                 reuse: true,
-                connections: 1,
+                connections: Some(1),
                 ..limits()
             },
         )

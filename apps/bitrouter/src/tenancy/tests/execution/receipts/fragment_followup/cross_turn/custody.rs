@@ -113,7 +113,7 @@ impl Campaign {
         // logical admission at four, so contenders reach the actual send gate.
         fixture.service.routing = Arc::new(state::Runtime::configured(
             &crate::config::tenancy::capacity::Routing::default(),
-            routing_capacity,
+            Some(routing_capacity),
         )?);
         let revision = draft(&fixture, &route, "custody-config", 25).await?;
         fixture

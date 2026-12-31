@@ -123,7 +123,7 @@
     },
     {
       "canonical_id": "deepseek/deepseek-v4.1-flash",
-      "description": "DeepSeek V4.1 Flash (1017), an efficient MoE model with a 1M-token context window, image input, Engram memory, built-in speculative decoding, and tool calling",
+      "description": "DeepSeek V4.1 Flash uses the 1214 weights and supports a 1M-token context window, image input, and tool calling.",
       "interfaces": [
         {
           "operation": "generation",

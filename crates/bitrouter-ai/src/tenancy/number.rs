@@ -15,9 +15,10 @@ where
         .ok_or_else(|| D::Error::custom("expected an exact bounded nonnegative integer"))
 }
 
-pub(super) fn nullable_integer<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+pub(super) fn nullable_integer<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
+    T: TryFrom<u64>,
 {
     let raw = Option::<Box<RawValue>>::deserialize(deserializer)?;
     raw.map(|raw| {

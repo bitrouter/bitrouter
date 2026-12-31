@@ -816,6 +816,7 @@
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
       },
+      "canonical_id": "tencent/hy-decision-v0.1-flash",
       "interfaces": [],
       "name": "Hy Decision Flash",
       "provider_model_id": "hy-decision-v0.1-flash",
@@ -1163,6 +1164,7 @@
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.8-preview",
       "interfaces": [],
       "name": "Kimi K2.8 Preview",
       "provider_model_id": "kimi-k2.8-preview",
@@ -1222,6 +1224,25 @@
       "interfaces": [],
       "name": "Kimi K3.1 Pro HighSpeed",
       "provider_model_id": "kimi-k3.1-pro-highspeed",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:05:16.818230038Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "canonical_id": "moonshotai/kimi-k3.2-flash",
+      "interfaces": [],
+      "name": "Kimi K3.2 Flash",
+      "provider_model_id": "kimi-k3.2-flash",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2442,6 +2463,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-30T02:33:45.953218750Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Tripo-3D-Mesh-Edit",
+      "provider_model_id": "tripo-3d-mesh-edit",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:26.456132256Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -2575,6 +2614,24 @@
       "interfaces": [],
       "name": "Tripo-3D-UV",
       "provider_model_id": "tripo-3d-uv",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-30T02:33:45.953218750Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Tripo-Text-to-Motion",
+      "provider_model_id": "tripo-text-to-motion",
       "status": "active",
       "sync": {
         "field_owners": {

@@ -19,8 +19,8 @@ mod shutdown;
 
 pub(super) fn limits() -> Limits {
     Limits {
-        connections: 1,
-        requests: 128,
+        connections: Some(1),
+        requests: Some(128),
         reuse: false,
         request_bytes: 1024,
         header_timeout: Duration::from_secs(2),

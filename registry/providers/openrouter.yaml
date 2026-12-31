@@ -5977,7 +5977,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-25T09:38:41.324293243Z",
+        "checked_at": "2026-12-30T02:33:41.571760279Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5988,7 +5988,8 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs"
+            "structured_outputs",
+            "logprobs"
           ],
           "input_modalities": [
             "text"
@@ -7425,7 +7426,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7504,7 +7505,7 @@
       ],
       "name": "Google: Gemini 2.5 Pro Preview 06-05",
       "provider_model_id": "google/gemini-2.5-pro-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7639,7 +7640,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7649,7 +7650,7 @@
       "model_types": [],
       "name": "Google: Nano Banana Pro (Gemini 3 Pro Image Preview)",
       "provider_model_id": "google/gemini-3-pro-image-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7685,7 +7686,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7695,7 +7696,7 @@
       "model_types": [],
       "name": "Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)",
       "provider_model_id": "google/gemini-3.1-flash-image-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7794,7 +7795,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7829,7 +7830,7 @@
       ],
       "name": "Google: Gemini 3.1 Flash Lite Preview",
       "provider_model_id": "google/gemini-3.1-flash-lite-preview",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -24766,7 +24767,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -24776,7 +24777,7 @@
       "model_types": [],
       "name": "Perplexity: Decider Flash V1.2",
       "provider_model_id": "perplexity/pplx-decider-flash-v1.2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -24950,7 +24951,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -24958,7 +24959,9 @@
       "description": "Sonar is lightweight, affordable, fast, and simple to use — now featuring citations and the ability to customize sources. It is designed for companies seeking to integrate lightweight question-and-answer features...",
       "interfaces": [
         {
-          "capabilities": [],
+          "capabilities": [
+            "structured_outputs"
+          ],
           "input_modalities": [
             "text",
             "image"
@@ -25006,7 +25009,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -25015,7 +25018,8 @@
       "interfaces": [
         {
           "capabilities": [
-            "reasoning"
+            "reasoning",
+            "structured_outputs"
           ],
           "input_modalities": [
             "text"
@@ -25178,7 +25182,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -25187,7 +25191,8 @@
       "interfaces": [
         {
           "capabilities": [
-            "reasoning"
+            "reasoning",
+            "structured_outputs"
           ],
           "input_modalities": [
             "text",
@@ -38981,7 +38986,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-29T04:05:12.099959933Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -38991,7 +38996,7 @@
       "model_types": [],
       "name": "Perplexity: Decider Flash Latest",
       "provider_model_id": "~perplexity/pplx-decider-flash-latest",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",

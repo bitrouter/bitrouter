@@ -153,18 +153,6 @@ impl crate::tenancy::Service {
     ) -> bool {
         self.startup.is_some() && self.dispatch_ready(state)
     }
-    /// Reserve the bounded writer slot before creating an admitted receipt owner.
-    pub(in crate::tenancy) fn reserve_ordered_intent(
-        &self,
-    ) -> Result<
-        tokio::sync::mpsc::OwnedPermit<crate::tenancy::actor::Job>,
-        crate::tenancy::error::Failure,
-    > {
-        self.commands
-            .clone()
-            .try_reserve_owned()
-            .map_err(|_| bitrouter_ai::tenancy::operation::ErrorCode::CapacityExceeded.into())
-    }
     /// The existing actor must acknowledge the intent before any provider work.
     pub(in crate::tenancy) async fn prepare_ordered_intent(
         &self,

@@ -255,13 +255,21 @@ impl Accounting {
                 .totals
                 .unknown
                 .checked_add(self.totals.uncovered)
-                .is_some_and(|n| n < self.limits.unknown_instance as u64)
+                .is_some_and(|n| {
+                    self.limits
+                        .unknown_instance
+                        .is_none_or(|limit| n < limit as u64)
+                })
     }
     pub fn ready(&self, tenant_unknown: u64, tenant_uncovered: u64) -> bool {
         self.globally_ready()
             && tenant_unknown
                 .checked_add(tenant_uncovered)
-                .is_some_and(|n| n < self.limits.unknown_tenant as u64)
+                .is_some_and(|n| {
+                    self.limits
+                        .unknown_tenant
+                        .is_none_or(|limit| n < limit as u64)
+                })
     }
     pub fn reserve(&mut self, tenant_unknown: u64, tenant_uncovered: u64) -> Result<(), ErrorCode> {
         if !self.ready(tenant_unknown, tenant_uncovered) {

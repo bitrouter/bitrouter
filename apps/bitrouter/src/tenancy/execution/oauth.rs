@@ -51,7 +51,12 @@ impl TenantExecution {
         }
         let _permit = self
             .service
-            .read_permit()
+            .execution_read_permit(
+                self.submission
+                    .deadline
+                    .min(tokio::time::Instant::now() + crate::tenancy::MANAGEMENT_TIMEOUT),
+            )
+            .await
             .map_err(|failure| failure.0.code)?;
         let row = tokio::time::timeout_at(
             self.submission

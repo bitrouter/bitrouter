@@ -11,7 +11,6 @@ use axum::{
 };
 use bitrouter_ai::{protocol::responses::input_tokens::CountRequest, types::ApiProtocol};
 use serde_json::Value;
-use tokio::sync::Semaphore;
 
 use super::{
     caller::CallerContext,
@@ -256,7 +255,6 @@ pub(crate) struct LocalCounter {
     pub(crate) auth: AuthHook,
     pub(crate) policy: PolicyHook,
     pub(crate) skip_auth: bool,
-    capacity: Semaphore,
 }
 
 impl LocalCounter {
@@ -273,7 +271,6 @@ impl LocalCounter {
             auth,
             policy,
             skip_auth,
-            capacity: Semaphore::new(16),
         }
     }
 
@@ -294,36 +291,27 @@ impl LocalCounter {
     }
 
     async fn handle(&self, request: Request, protocol: Protocol) -> Response {
-        let result = async {
-            let _permit = self.capacity.try_acquire().map_err(|_| {
-                BitrouterError::RateLimited {
-                    retry_after: Some(1),
-                }
-                .into_response()
-            })?;
-            tokio::time::timeout(Duration::from_secs(60), async {
-                let headers = request.headers().clone();
-                if headers.contains_key("bitrouter-beta")
-                    || crate::tenancy::http::retired_execution_headers(&headers)
-                {
-                    return Err(
-                        BitrouterError::bad_request("unsupported count headers").into_response()
-                    );
-                }
-                let Json(body) = Json::<Value>::from_request(request, &())
-                    .await
-                    .map_err(IntoResponse::into_response)?;
-                self.count(headers, body, protocol)
-                    .await
-                    .map_err(IntoResponse::into_response)
-            })
-            .await
-            .map_err(|_| BitrouterError::UpstreamTimeout.into_response())?
-        }
+        let result = tokio::time::timeout(Duration::from_secs(60), async {
+            let headers = request.headers().clone();
+            if headers.contains_key("bitrouter-beta")
+                || crate::tenancy::http::retired_execution_headers(&headers)
+            {
+                return Err(
+                    BitrouterError::bad_request("unsupported count headers").into_response()
+                );
+            }
+            let Json(body) = Json::<Value>::from_request(request, &())
+                .await
+                .map_err(IntoResponse::into_response)?;
+            self.count(headers, body, protocol)
+                .await
+                .map_err(IntoResponse::into_response)
+        })
         .await;
         match result {
-            Ok(count) => count.into_response(),
-            Err(response) => response,
+            Ok(Ok(count)) => count.into_response(),
+            Ok(Err(response)) => response,
+            Err(_) => BitrouterError::UpstreamTimeout.into_response(),
         }
     }
 

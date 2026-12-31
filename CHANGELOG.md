@@ -7,40 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Canonical model names now follow models.dev: 255 models are renamed, such as
-  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
-  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
-  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
-  model endpoints and key policies that use it keep working. Model listings and
-  new usage records show the new name. This is registry data, so 1.0.0-beta.7
-  and later gateways receive it without an upgrade. If you declare a renamed
-  model under `providers.<name>.models`, change its `id` to the new name;
-  otherwise requests for the old name reach only that provider.
-- An answer that contains signed or encrypted reasoning no longer fails when the
-  caller uses another protocol. Chat and Responses callers receive the visible
-  text, Messages callers receive none, and signatures and encrypted content are
-  left out.
-- **Release archives ship a `NOTICE`.** It carries the attribution of
-  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
-  code derives. The cargo-dist archives and the manual gateway archives both
-  include it beside `LICENSE`.
-- **Gateway stores gain the sandbox container registry.** The new
-  `sandbox_containers` table records each hosted sandbox container's owner,
-  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
-  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
-  The SQLite and PostgreSQL store formats move to
-  `m20261224_000019_gateway_sqlite_sandbox` and
-  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
-  formats; the previous formats upgrade in place, and an older binary cannot
-  open an upgraded store.
-
 ### Added
 
-- `compatibility.<protocol>.reasoning_placeholder` sends blank reasoning with
-  replayed tool calls that have none, for targets such as DeepSeek that refuse
-  them otherwise. It is off by default.
 - **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
   section, the gateway runs Responses `shell` (container environment) and
   Messages `code_execution_20260120` or later in a sandbox the operator brings
@@ -100,13 +68,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
 
+### Changed
+
+- **Release archives ship a `NOTICE`.** It carries the attribution of
+  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
+  code derives. The cargo-dist archives and the manual gateway archives both
+  include it beside `LICENSE`.
+- **Gateway stores gain the sandbox container registry.** The new
+  `sandbox_containers` table records each hosted sandbox container's owner,
+  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
+  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
+  The SQLite and PostgreSQL store formats move to
+  `m20261224_000019_gateway_sqlite_sandbox` and
+  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
+  formats; the previous formats upgrade in place, and an older binary cannot
+  open an upgraded store.
+
 ### Fixed
 
-- A finished tool call without arguments now reads as `{}` when the answer is
-  converted to another protocol, instead of an empty string that is not JSON.
-  Arguments that are JSON but not text are reported as an invalid response
-  instead of being dropped.
-- The encrypted payload of a Messages `redacted_thinking` block is no longer
 - **Streaming router tool loops number Responses output once.** A streaming
   Responses client of a router tool loop (such as hosted sandbox tools) whose
   Responses upstream assigns item ids got `response.failed`
@@ -137,6 +116,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `computer_call` was receipted with `finish_reason: stop`, unlike the
   codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
   `conversion::protocol::responses::has_client_call`.
+
+## [1.0.0-beta.8](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.7...v1.0.0-beta.8)
+
+
+### ⛰️ Features
+
+- *(ai)* Keep converted answers with native reasoning ([#1189](https://github.com/bitrouter/bitrouter/pull/1189)) - ([29ef803](https://github.com/bitrouter/bitrouter/commit/29ef80314e757c0b3d43d8390f37c3dfa5788b6c))
+- *(registry)* [**breaking**] Switch to the models.dev names ([#1184](https://github.com/bitrouter/bitrouter/pull/1184)) - ([199349d](https://github.com/bitrouter/bitrouter/commit/199349d4487da94273d4aaf13f6405292e78cc13))
+
+### ⚙️ Miscellaneous Tasks
+
+- Sync registry catalog ([#1183](https://github.com/bitrouter/bitrouter/pull/1183)) - ([f3aefe8](https://github.com/bitrouter/bitrouter/commit/f3aefe88819a0e1e4ebe43388ebf0a9bc0c8abc8))
+
+
+### Changed
+
+- Canonical model names now follow models.dev: 255 models are renamed, such as
+  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
+  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
+  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
+  model endpoints and key policies that use it keep working. Model listings and
+  new usage records show the new name. This is registry data, so 1.0.0-beta.7
+  and later gateways receive it without an upgrade. If you declare a renamed
+  model under `providers.<name>.models`, change its `id` to the new name;
+  otherwise requests for the old name reach only that provider.
+- An answer that contains signed or encrypted reasoning no longer fails when the
+  caller uses another protocol. Chat and Responses callers receive the visible
+  text, Messages callers receive none, and signatures and encrypted content are
+  left out.
+
+### Added
+
+- `compatibility.<protocol>.reasoning_placeholder` sends blank reasoning with
+  replayed tool calls that have none, for targets such as DeepSeek that refuse
+  them otherwise. It is off by default.
+
+### Fixed
+
+- A finished tool call without arguments now reads as `{}` when the answer is
+  converted to another protocol, instead of an empty string that is not JSON.
+  Arguments that are JSON but not text are reported as an invalid response
+  instead of being dropped.
+- The encrypted payload of a Messages `redacted_thinking` block is no longer
   shown as reasoning text to Chat and Responses callers.
 
 ## [1.0.0-beta.7](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.6...v1.0.0-beta.7)

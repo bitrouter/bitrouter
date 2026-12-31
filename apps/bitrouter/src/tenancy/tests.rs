@@ -199,12 +199,12 @@ async fn startup_applies_capacity_before_publishing_the_service() -> Result<()> 
     let issued = fixture.issue("capacity-safety").await?;
     fixture.service.shutdown().await?;
     let mut settings = crate::config::tenancy::TenancyConfig::default();
-    settings.capacity.ingress.requests = 1;
+    settings.capacity.ingress.requests = Some(1);
     settings.capacity.ingress.bytes = 32;
     settings.capacity.management.queue = 3;
     settings.capacity.management.safety_queue = 2;
     settings.capacity.management.reads = 1;
-    settings.capacity.execution.instance_active = 17;
+    settings.capacity.execution.instance_active = Some(17);
     let service = Service::open_profile(
         fixture.db.clone(),
         None,

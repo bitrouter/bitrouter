@@ -13,6 +13,37 @@ use std::sync::{Arc, atomic::Ordering};
 
 const MODEL: &str = "provider:literal-route";
 
+impl Fixture {
+    async fn restart_with_capacity(
+        &mut self,
+        capacity: crate::config::tenancy::capacity::CapacityConfig,
+    ) -> Result<()> {
+        self.service.shutdown().await?;
+        self.service = Service::start_resources_with_continuations(
+            self.db.clone(),
+            None,
+            crate::tenancy::store::load(&self.db, Utc::now()).await?,
+            self.service.resources.clone(),
+            crate::tenancy::Provisioning {
+                import: None,
+                continuations: &crate::config::ContinuationConfig::default(),
+                claim: None,
+                receipt_observer: Default::default(),
+                config: &crate::config::tenancy::TenancyConfig {
+                    capacity,
+                    ..Default::default()
+                },
+            },
+            None,
+        )
+        .await?;
+        self.service
+            .dispatch_test_ready
+            .store(true, Ordering::Release);
+        Ok(())
+    }
+}
+
 mod cache;
 mod defaults;
 mod eval_loop;
@@ -172,7 +203,7 @@ async fn draft_with_policy(
     if let Some(defaults) = input.document.generation_defaults.as_mut() {
         defaults.max_output_tokens = tokens;
     }
-    input.document.limits.active_executions = 4;
+    input.document.limits.active_executions = Some(4);
     input.document.limits.queued_work = 4;
     match fixture
         .service
@@ -213,7 +244,7 @@ async fn queued_execution_rechecks_revoke_suspend_and_reduced_credential_scope()
         let (fixture, route, _) = provision("https://example.invalid/v1").await?;
         let mut input = fixture.configuration_input("queued-config")?;
         input.document.routes = vec![route.clone()];
-        input.document.limits.active_executions = 1;
+        input.document.limits.active_executions = Some(1);
         input.document.limits.queued_work = 1;
         let revision = match fixture
             .service

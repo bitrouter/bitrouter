@@ -735,14 +735,35 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:17.285377385Z",
+        "checked_at": "2026-12-29T04:05:11.030050743Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
       "description": "Hybrid reasoning model with a 1M-token context window, featuring 560B total parameters and 25B activated parameters.",
       "interfaces": [],
-      "name": "Ling 3.1 Flash 1019",
+      "name": "Ling 3.1 Flash",
       "provider_model_id": "inclusionai/ling-3.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:05:11.030050743Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "canonical_id": "inclusionai/ling-3.3-flash",
+      "description": "Ling-3.3-flash is a native multimodal model developed by Baile, featuring a hybrid linear MoE architecture with approximately 560B total parameters and about 25B activations per token. The model supports 1M context length and is designed for complex agent tasks requiring visual comprehension, programming, and tool invocation.",
+      "interfaces": [],
+      "name": "Ling 3.3 Flash",
+      "provider_model_id": "inclusionai/ling-3.3-flash",
       "status": "active",
       "sync": {
         "field_owners": {

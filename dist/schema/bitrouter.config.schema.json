@@ -157,10 +157,14 @@
           "type": "integer"
         },
         "entries": {
-          "default": 512,
+          "default": null,
+          "description": "Optional live-view count. Each active execution can own a distinct view.",
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -258,7 +262,7 @@
     },
     "CapacityConfig": {
       "additionalProperties": false,
-      "description": "Finite process budgets. These values never limit stored tenant or key counts.\nEffective values are traced at startup; the existing receipt-latency telemetry\nopt-in also exports numeric cache/routing usage and cached volume observations.\nThese are accounting estimates, not measured RSS or an allocation guarantee.",
+      "description": "Process budgets. Omitted optional counts impose no concurrency cap.\nEffective values are traced at startup; the existing receipt-latency telemetry\nopt-in also exports numeric cache/routing usage and cached volume observations.\nThese are accounting estimates, not measured RSS or an allocation guarantee.",
       "properties": {
         "authority_views": {
           "$ref": "#/$defs/AuthorityViews"
@@ -794,10 +798,13 @@
       "description": "Active owners retain their slot through required cleanup, including disconnects.",
       "properties": {
         "instance_active": {
-          "default": 128,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "instance_queue": {
           "default": 256,
@@ -813,10 +820,13 @@
           "type": "integer"
         },
         "tenant_active": {
-          "default": 16,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tenant_queue": {
           "default": 32,
@@ -1018,10 +1028,13 @@
           "type": "integer"
         },
         "requests": {
-          "default": 128,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2112,16 +2125,22 @@
           "type": "integer"
         },
         "unknown_instance": {
-          "default": 1000,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "unknown_tenant": {
-          "default": 100,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2732,17 +2751,23 @@
           "type": "integer"
         },
         "instance_connections": {
-          "default": 128,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "instance_upstream_connections": {
-          "default": 256,
+          "default": null,
           "description": "Upstream WebSocket connections opened for these sessions. At a limit,\nthe least recently used idle one closes; without one, turns use HTTP.",
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tenant_bytes": {
           "default": 268435456,
@@ -2751,16 +2776,22 @@
           "type": "integer"
         },
         "tenant_connections": {
-          "default": 16,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tenant_upstream_connections": {
-          "default": 32,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -3021,10 +3052,13 @@
       "description": "Connections are owned before parsing; request slots share the ingress budget.",
       "properties": {
         "connections": {
-          "default": 256,
+          "default": null,
           "format": "uint",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "header_timeout_ms": {
           "default": 30000,
@@ -3409,7 +3443,7 @@
       "type": "object"
     }
   },
-  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.7/config.schema.json",
+  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.8/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The top-level configuration.",

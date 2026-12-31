@@ -168,14 +168,19 @@ not inherit the official endpoint's capabilities.
 - Prefix completion is explicit: set `prefix: true` on the final assistant
   message. Only targets declaring `supports_prefix_completion` are eligible;
   ordinary requests do not acquire a prefix automatically.
-- For DeepSeek Responses, send the complete `input` history on every request.
-  `previous_response_id`, `conversation` and `store: true` are unsupported; the
-  gateway does not reconstruct a saved conversation.
+- For DeepSeek Responses over HTTP, send the complete `input` history on every
+  request. The upstream does not support `previous_response_id`, `conversation`
+  or `store: true`. In gateway [WebSocket mode](../../../docs/clients.md#websocket-mode),
+  a same-connection public `previous_response_id` is expanded to full history
+  before the HTTP upstream request; it does not enable provider-side storage.
 - Keep complete thinking/tool history. Flash supports client tool discovery;
   Pro must not be selected for workflows requiring images or deferred loading.
 - URL/Base64 images and already-uploaded DeepSeek file references are supported
-  where the selected interface permits them. Upload directly to the issuing
-  account; the gateway adds no Files API and does not move IDs across accounts.
+  where the selected interface permits them. Upload provider files directly to
+  the issuing account; those IDs cannot move across accounts. The separate
+  [managed Files API](../../../docs/files.md) expands gateway originals into
+  supported inline inputs; DeepSeek PDFs requiring upstream parsing remain
+  outside that feature.
 
 For custom providers, declare compatibility only for verified interfaces.
 An OpenAI-compatible wire alone does not establish prefix, unsigned thinking

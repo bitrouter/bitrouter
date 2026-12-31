@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-28T04:17:44.328Z",
+  "as_of": "2026-12-30T02:33:48.567099634Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.8",
   "data": {
@@ -658,6 +658,25 @@
           "text"
         ],
         "release_date": "2026-10-23"
+      },
+      {
+        "context_window": 1048576,
+        "curation": {
+          "checked_at": "2026-12-30T02:33:48.567099634Z",
+          "reason": "Eligible release in approved family retention window",
+          "source_url": "https://models.dev/experimental/v2.0/api.json"
+        },
+        "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
+        "id": "moonshotai/kimi-k3.1-pro-highspeed",
+        "input_modalities": [
+          "image",
+          "text",
+          "video"
+        ],
+        "name": "Kimi K3.1 Pro Highspeed",
+        "output_modalities": [
+          "text"
+        ]
       },
       {
         "context_window": 1048576,
@@ -13817,6 +13836,16 @@
             "interfaces": [],
             "provider_model_id": "zai-org/GLM-5.4",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-30T02:33:37.785070293Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "zai-org/GLM-5.4-TEE",
+            "status": "active"
           }
         ],
         "name": "chutes",
@@ -15677,6 +15706,7 @@
             "status": "active"
           },
           {
+            "canonical_id": "paperinstruments/ultramarine-1-flash",
             "interfaces": [
               {
                 "capabilities": [
@@ -15743,6 +15773,35 @@
               }
             ],
             "provider_model_id": "accounts/fireworks/models/ultramarine-1-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:20:34.929Z",
+              "scope": "public",
+              "source_url": "https://fireworks.ai/models/fireworks/ultramarine-1p5-flash"
+            },
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.03,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.0
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "accounts/fireworks/models/ultramarine-1p5-flash",
             "status": "active"
           }
         ],
@@ -21064,6 +21123,17 @@
             "interfaces": [],
             "provider_model_id": "kimi-k3.1-pro-highspeed",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:05:10.566697979Z",
+              "scope": "account",
+              "source_url": "https://api.moonshot.ai/v1/models"
+            },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
+            "interfaces": [],
+            "provider_model_id": "kimi-k3.2-flash",
+            "status": "active"
           }
         ],
         "name": "moonshotai",
@@ -21091,66 +21161,473 @@
         "models": [
           {
             "availability": {
-              "checked_at": "2026-11-25T04:51:08.347396371Z",
+              "checked_at": "2026-12-29T04:20:34.929Z",
               "scope": "public",
-              "source_url": "https://models.dev/api.json?type=all"
+              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
             },
+            "canonical_id": "moonshotai/kimi-k3",
             "description": "Multimodal Kimi model with 1M context and always-on thinking for long-horizon agent work",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              }
+            ],
             "name": "Kimi K3",
             "provider_model_id": "k3",
-            "status": "staging"
+            "status": "active"
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:16.581838591Z",
+              "checked_at": "2026-12-29T04:20:34.929Z",
               "scope": "public",
-              "source_url": "https://models.dev/api.json?type=all"
+              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
             },
+            "canonical_id": "moonshotai/kimi-k3",
             "description": "256K-context version of Kimi K3, reducing token consumption for shorter coding sessions",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              }
+            ],
             "name": "Kimi K3-256K",
             "provider_model_id": "k3-256k",
-            "status": "staging"
+            "status": "active"
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:16.581838591Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
             },
+            "canonical_id": "moonshotai/kimi-k3.1-pro",
             "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              }
+            ],
             "name": "Kimi K3.1 Pro",
             "provider_model_id": "k3.1-pro",
-            "status": "staging"
+            "status": "active"
           },
           {
             "availability": {
-              "checked_at": "2026-12-02T11:35:19.445157203Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
             },
+            "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
             "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              }
+            ],
             "name": "Kimi K3.1 Pro Highspeed",
             "provider_model_id": "k3.1-pro-highspeed",
-            "status": "staging"
+            "status": "active"
           },
           {
             "availability": {
-              "checked_at": "2026-12-22T03:12:10.624779611Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
             },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
             "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "high",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              }
+            ],
             "name": "Kimi K3.2 Flash",
             "provider_model_id": "k3.2-flash",
-            "status": "staging"
+            "status": "active"
           },
           {
-            "canonical_id": "moonshotai/kimi-k3",
+            "availability": {
+              "checked_at": "2026-12-29T04:20:34.929Z",
+              "scope": "public",
+              "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+            },
+            "canonical_id": "moonshotai/kimi-k2.8-preview",
             "description": "Kimi coding model with more efficient thinking and up to 1M context, available through Kimi Code",
             "interfaces": [
               {
@@ -21158,10 +21635,82 @@
                   "reasoning",
                   "tools"
                 ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
                 "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
                 "protocol": "chat_completions",
                 "rate_limits": {
                   "requests_per_minute": 60
+                },
+                "reasoning_effort": {
+                  "default": "max",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "default": "max",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
+                }
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages",
+                "reasoning_effort": {
+                  "default": "max",
+                  "levels": [
+                    "low",
+                    "high",
+                    "max"
+                  ]
                 }
               }
             ],
@@ -21171,15 +21720,73 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:16.581838591Z",
+              "checked_at": "2026-12-30T02:33:39.847499155Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
             },
+            "available_until": "2027-01-12T12:00:00Z",
+            "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",
             "description": "Lower-latency Kimi Code variant for interactive edits and coding-agent loops",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "responses"
+              },
+              {
+                "base_url": "https://api.kimi.com/coding/v1",
+                "capabilities": [
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "messages"
+              }
+            ],
             "name": "Kimi For Coding HighSpeed",
             "provider_model_id": "kimi-for-coding-highspeed",
-            "status": "staging"
+            "status": "active"
           }
         ],
         "name": "moonshotai_coding_plan",
@@ -21625,14 +22232,27 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:17.285377385Z",
+              "checked_at": "2026-12-29T04:05:11.030050743Z",
               "scope": "public",
               "source_url": "https://api.novita.ai/openai/models"
             },
             "description": "Hybrid reasoning model with a 1M-token context window, featuring 560B total parameters and 25B activated parameters.",
             "interfaces": [],
-            "name": "Ling 3.1 Flash 1019",
+            "name": "Ling 3.1 Flash",
             "provider_model_id": "inclusionai/ling-3.1-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:05:11.030050743Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "canonical_id": "inclusionai/ling-3.3-flash",
+            "description": "Ling-3.3-flash is a native multimodal model developed by Baile, featuring a hybrid linear MoE architecture with approximately 560B total parameters and about 25B activations per token. The model supports 1M context length and is designed for complex agent tasks requiring visual comprehension, programming, and tool invocation.",
+            "interfaces": [],
+            "name": "Ling 3.3 Flash",
+            "provider_model_id": "inclusionai/ling-3.3-flash",
             "status": "active"
           },
           {
@@ -27398,6 +28018,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-29T04:20:34.929Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/docs/console/models/"
+            },
+            "interfaces": [],
+            "provider_model_id": "subq-savant-1.4",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-05T03:30:25.151078574Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
@@ -27407,6 +28037,16 @@
             "name": "SubQ Savant 1.4 Free",
             "provider_model_id": "subq-savant-1.4-free",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:20:34.929Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/docs/console/models/"
+            },
+            "interfaces": [],
+            "provider_model_id": "subq-savant-1.5",
+            "status": "staging"
           },
           {
             "availability": {
@@ -27433,6 +28073,16 @@
             "name": "text-embedding-3-small",
             "provider_model_id": "text-embedding-3-small",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:20:34.929Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/docs/console/models/"
+            },
+            "interfaces": [],
+            "provider_model_id": "tidepool-alpha-free",
+            "status": "staging"
           },
           {
             "availability": {
@@ -31342,7 +31992,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-25T09:38:41.324293243Z",
+              "checked_at": "2026-12-30T02:33:41.571760279Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -31353,7 +32003,8 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs"
+                  "structured_outputs",
+                  "logprobs"
                 ],
                 "input_modalities": [
                   "text"
@@ -32257,7 +32908,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32336,7 +32987,7 @@
             ],
             "name": "Google: Gemini 2.5 Pro Preview 06-05",
             "provider_model_id": "google/gemini-2.5-pro-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32407,7 +33058,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32417,7 +33068,7 @@
             "model_types": [],
             "name": "Google: Nano Banana Pro (Gemini 3 Pro Image Preview)",
             "provider_model_id": "google/gemini-3-pro-image-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32435,7 +33086,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32445,7 +33096,7 @@
             "model_types": [],
             "name": "Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)",
             "provider_model_id": "google/gemini-3.1-flash-image-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32502,7 +33153,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32537,7 +33188,7 @@
             ],
             "name": "Google: Gemini 3.1 Flash Lite Preview",
             "provider_model_id": "google/gemini-3.1-flash-lite-preview",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -43218,7 +43869,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43228,7 +43879,7 @@
             "model_types": [],
             "name": "Perplexity: Decider Flash V1.2",
             "provider_model_id": "perplexity/pplx-decider-flash-v1.2",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -43330,7 +43981,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43338,7 +43989,9 @@
             "description": "Sonar is lightweight, affordable, fast, and simple to use — now featuring citations and the ability to customize sources. It is designed for companies seeking to integrate lightweight question-and-answer features...",
             "interfaces": [
               {
-                "capabilities": [],
+                "capabilities": [
+                  "structured_outputs"
+                ],
                 "input_modalities": [
                   "text",
                   "image"
@@ -43362,7 +44015,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43371,7 +44024,8 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "reasoning"
+                  "reasoning",
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text"
@@ -43462,7 +44116,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43471,7 +44125,8 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "reasoning"
+                  "reasoning",
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text",
@@ -52326,7 +52981,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-29T04:05:12.099959933Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -52336,7 +52991,7 @@
             "model_types": [],
             "name": "Perplexity: Decider Flash Latest",
             "provider_model_id": "~perplexity/pplx-decider-flash-latest",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -56738,6 +57393,7 @@
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
+            "canonical_id": "tencent/hy-decision-v0.1-flash",
             "interfaces": [],
             "name": "Hy Decision Flash",
             "provider_model_id": "hy-decision-v0.1-flash",
@@ -56952,6 +57608,7 @@
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
+            "canonical_id": "moonshotai/kimi-k2.8-preview",
             "interfaces": [],
             "name": "Kimi K2.8 Preview",
             "provider_model_id": "kimi-k2.8-preview",
@@ -56990,6 +57647,18 @@
             "interfaces": [],
             "name": "Kimi K3.1 Pro HighSpeed",
             "provider_model_id": "kimi-k3.1-pro-highspeed",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-29T04:05:16.818230038Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash",
+            "provider_model_id": "kimi-k3.2-flash",
             "status": "active"
           },
           {
@@ -57794,6 +58463,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-30T02:33:45.953218750Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Tripo-3D-Mesh-Edit",
+            "provider_model_id": "tripo-3d-mesh-edit",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -57878,6 +58558,17 @@
             "interfaces": [],
             "name": "Tripo-3D-UV",
             "provider_model_id": "tripo-3d-uv",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-30T02:33:45.953218750Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Tripo-Text-to-Motion",
+            "provider_model_id": "tripo-text-to-motion",
             "status": "active"
           },
           {
@@ -58559,6 +59250,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-30T02:33:45.978610068Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash",
+            "provider_model_id": "kimi-k3.2-flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-27T04:02:04.996593923Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -58876,7 +59579,7 @@
           },
           {
             "canonical_id": "deepseek/deepseek-v4.1-flash",
-            "description": "DeepSeek V4.1 Flash (1017), an efficient MoE model with a 1M-token context window, image input, Engram memory, built-in speculative decoding, and tool calling",
+            "description": "DeepSeek V4.1 Flash uses the 1214 weights and supports a 1M-token context window, image input, and tool calling.",
             "interfaces": [
               {
                 "operation": "generation",

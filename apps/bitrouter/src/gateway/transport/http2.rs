@@ -23,14 +23,12 @@ use tokio::time::timeout_at;
 
 use super::*;
 
-const MAX_STREAMS: u32 = 128;
-
 pub(super) async fn accept<I>(
     socket: I,
     router: Router,
     limits: Limits,
     stop: CancellationToken,
-    slots: Arc<Semaphore>,
+    slots: Option<Arc<Semaphore>>,
 ) where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -56,7 +54,7 @@ async fn serve<I>(
     router: Router,
     limits: Limits,
     stop: CancellationToken,
-    slots: Arc<Semaphore>,
+    slots: Option<Arc<Semaphore>>,
     deadline: Instant,
 ) -> Result<()>
 where
@@ -66,8 +64,10 @@ where
     // reset bookkeeping. Keep adaptive/unbounded window growth disabled.
     // https://docs.rs/h2/latest/h2/server/struct.Builder.html
     let mut builder = h2::server::Builder::new();
+    if let Some(n) = limits.requests.and_then(|n| u32::try_from(n).ok()) {
+        builder.max_concurrent_streams(n);
+    }
     builder
-        .max_concurrent_streams(limits.requests.min(MAX_STREAMS as usize) as u32)
         .initial_window_size(CHUNK_BYTES as u32)
         .initial_connection_window_size(1024 * 1024)
         .max_header_list_size(METADATA_BYTES as u32)
@@ -98,11 +98,11 @@ where
                 let (request, response) = accepted?;
                 // Bound application work across all HTTP/2 connections. No
                 // waiting queue is created before the Router's own admission.
-                let permit = if draining { None } else { slots.clone().try_acquire_owned().ok() };
+                let permit = slots.clone().map(Semaphore::try_acquire_owned).transpose();
+                let admitted = !draining && permit.is_ok();
                 let router = router.clone();
                 let headers = headers.clone();
                 streams.push(async move {
-                    let admitted = permit.is_some();
                     let _permit = permit;
                     if let Err(error) = stream(request, response, router, limits, headers, admitted).await {
                         tracing::debug!(%error, "shared HTTP/2 stream closed");

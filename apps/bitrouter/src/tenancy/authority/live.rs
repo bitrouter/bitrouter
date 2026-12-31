@@ -205,7 +205,7 @@ struct State {
 pub(in crate::tenancy) struct Authority {
     live: Arc<AtomicBool>,
     integrity_epoch: AtomicU64,
-    max_entries: usize,
+    max_entries: Option<usize>,
     working_bytes: usize,
     state: RwLock<State>,
     #[cfg(test)]
@@ -293,7 +293,7 @@ impl Authority {
         // One third holds live views. The other two cover final replacements
         // plus the current old view during clone-and-replace construction.
         let working_bytes = budget.bytes / 3;
-        if budget.entries == 0 || memory::registry(0)? > working_bytes {
+        if budget.entries == Some(0) || memory::registry(0)? > working_bytes {
             return Err(ErrorCode::CapacityExceeded);
         }
         Ok(Arc::new(Self {
@@ -419,7 +419,7 @@ impl Authority {
     /// Preflight registry storage and all resident payload before making a copy.
     fn reserve_registration(&self, state: &mut State, extra: usize) -> Result<Vec<Weak<Inner>>> {
         state.views.retain(|view| view.strong_count() > 0);
-        if state.views.len() >= self.max_entries {
+        if self.max_entries.is_some_and(|max| state.views.len() >= max) {
             return Err(ErrorCode::CapacityExceeded);
         }
         let mut bytes = extra;

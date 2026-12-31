@@ -69,8 +69,8 @@ impl Admission {
                 .tenants
                 .get(tenant)
                 .map_or(0, |counts| counts.sessions.connections);
-            if state.sessions.connections >= limits.instance_connections
-                || held >= limits.tenant_connections
+            if limits.instance_connections.is_some_and(|n| state.sessions.connections >= n)
+                || limits.tenant_connections.is_some_and(|n| held >= n)
             {
                 return Err(ErrorCode::CapacityExceeded);
             }

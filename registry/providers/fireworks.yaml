@@ -1380,6 +1380,7 @@
       }
     },
     {
+      "canonical_id": "paperinstruments/ultramarine-1-flash",
       "interfaces": [
         {
           "capabilities": [
@@ -1446,6 +1447,38 @@
         }
       ],
       "provider_model_id": "accounts/fireworks/models/ultramarine-1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:20:34.929Z",
+        "scope": "public",
+        "source_url": "https://fireworks.ai/models/fireworks/ultramarine-1p5-flash"
+      },
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.03,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.0
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/ultramarine-1p5-flash",
       "status": "active",
       "sync": {
         "field_owners": {}

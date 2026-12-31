@@ -3521,6 +3521,19 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-29T04:20:34.929Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/docs/console/models/"
+      },
+      "interfaces": [],
+      "provider_model_id": "subq-savant-1.4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-05T03:30:25.151078574Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -3537,6 +3550,19 @@
           "/status": "catalog"
         },
         "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:20:34.929Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/docs/console/models/"
+      },
+      "interfaces": [],
+      "provider_model_id": "subq-savant-1.5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {}
       }
     },
     {
@@ -3579,6 +3605,19 @@
           "/status": "catalog"
         },
         "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:20:34.929Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/docs/console/models/"
+      },
+      "interfaces": [],
+      "provider_model_id": "tidepool-alpha-free",
+      "status": "staging",
+      "sync": {
+        "field_owners": {}
       }
     },
     {

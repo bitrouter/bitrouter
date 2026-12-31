@@ -241,31 +241,36 @@ impl Service {
         {
             return Ok(());
         }
-        self.admitted_authority_read(|| {
-            // All queued copies together fit one third of the working share.
-            // The read permit is acquired before reserving or cloning payloads.
-            let bytes = self.authority.load_budget()
-                / self.execution_settings.capacity.management.reads
-                / 3;
-            let required = dependencies
-                .len()
-                .checked_mul(512 + std::mem::size_of::<ResourceRef>())
-                .ok_or(ErrorCode::CapacityExceeded)?;
-            if required > bytes {
-                return Err(ErrorCode::CapacityExceeded.into());
-            }
-            let mut copied = Vec::new();
-            copied
-                .try_reserve_exact(dependencies.len())
-                .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))?;
-            copied.extend_from_slice(dependencies);
-            Ok(super::actor::AuthoritySubject::Extend {
-                caller: submission.caller.clone(),
-                lease: submission.authority.clone(),
-                dependencies: copied,
-                intent,
-            })
-        })
+        self.execution_authority_read(
+            submission
+                .deadline()
+                .min(tokio::time::Instant::now() + super::MANAGEMENT_TIMEOUT),
+            || {
+                // All queued copies together fit one third of the working share.
+                // The read permit is acquired before reserving or cloning payloads.
+                let bytes = self.authority.load_budget()
+                    / self.execution_settings.capacity.management.reads
+                    / 3;
+                let required = dependencies
+                    .len()
+                    .checked_mul(512 + std::mem::size_of::<ResourceRef>())
+                    .ok_or(ErrorCode::CapacityExceeded)?;
+                if required > bytes {
+                    return Err(ErrorCode::CapacityExceeded.into());
+                }
+                let mut copied = Vec::new();
+                copied
+                    .try_reserve_exact(dependencies.len())
+                    .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))?;
+                copied.extend_from_slice(dependencies);
+                Ok(super::actor::AuthoritySubject::Extend {
+                    caller: submission.caller.clone(),
+                    lease: submission.authority.clone(),
+                    dependencies: copied,
+                    intent,
+                })
+            },
+        )
         .await?;
         self.with_dispatch_authority(submission, |_| Ok(()))
             .map_err(Failure::from)
@@ -635,10 +640,11 @@ impl Service {
                 .await
         }
         .map_err(Failure::from)?;
-        let intent_slot = route
-            .is_ordered()
-            .then(|| self.reserve_ordered_intent())
-            .transpose()?;
+        let intent_slot = if route.is_ordered() {
+            Some(self.execution_job_slot(submission.deadline()).await?)
+        } else {
+            None
+        };
         let execution = self.finish_admission(
             submission,
             route,

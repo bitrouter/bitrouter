@@ -7226,6 +7226,19 @@
   {
     "bindings": [
       {
+        "provider": "novita",
+        "provider_model_id": "inclusionai/ling-3.3-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-29T04:05:19.080238274Z"
+      }
+    ],
+    "canonical_id": "inclusionai/ling-3.3-flash",
+    "observed_at": "2026-12-29T04:05:19.080238274Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "inclusionai/lingsante-3.1-air-vl",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -10169,10 +10182,35 @@
         "provider_model_id": "kimi-k2.7-code-highspeed",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "kimi-for-coding-highspeed",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.7-code-highspeed",
     "observed_at": "2026-12-28T02:00:22.326972641Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "kimi-for-coding",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k2.8-preview",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k2.8-preview",
+    "observed_at": "2026-12-29T04:20:34.929Z",
     "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
@@ -10238,12 +10276,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "moonshotai_coding_plan",
-        "provider_model_id": "kimi-for-coding",
-        "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "redpill",
         "provider_model_id": "moonshotai/kimi-k3",
         "source_url": "https://docs.redpill.ai/get-started/introduction",
@@ -10278,6 +10310,18 @@
         "provider_model_id": "kimi-k3",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "k3",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "k3-256k",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3",
@@ -10327,6 +10371,12 @@
         "provider_model_id": "moonshotai/Kimi-K3.1-Pro",
         "source_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
         "verified_at": "2026-12-28T04:17:44.328Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "k3.1-pro",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3.1-pro",
@@ -10353,6 +10403,12 @@
         "provider_model_id": "kimi-k3.1-pro-highspeed",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "k3.1-pro-highspeed",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
@@ -10385,6 +10441,24 @@
         "provider_model_id": "moonshotai/kimi-k3.2-flash",
         "source_url": "https://models.dev/experimental/v2.0/api.json",
         "verified_at": "2026-12-28T02:00:22.326972641Z"
+      },
+      {
+        "provider": "moonshotai",
+        "provider_model_id": "kimi-k3.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-29T04:05:19.080238274Z"
+      },
+      {
+        "provider": "moonshotai_coding_plan",
+        "provider_model_id": "k3.2-flash",
+        "source_url": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+        "verified_at": "2026-12-29T04:20:34.929Z"
+      },
+      {
+        "provider": "tencent",
+        "provider_model_id": "kimi-k3.2-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3.2-flash",
@@ -12747,6 +12821,19 @@
   {
     "bindings": [
       {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/ultramarine-1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-29T04:05:19.080238274Z"
+      }
+    ],
+    "canonical_id": "paperinstruments/ultramarine-1-flash",
+    "observed_at": "2026-12-29T04:05:19.080238274Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
         "provider": "openrouter",
         "provider_model_id": "parallel/decisions-fast",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -14070,6 +14157,19 @@
     "canonical_id": "tencent/hunyuan-a13b-instruct",
     "observed_at": "2026-10-31T18:49:26.697912Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "tencent",
+        "provider_model_id": "hy-decision-v0.1-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-30T02:33:48.104947333Z"
+      }
+    ],
+    "canonical_id": "tencent/hy-decision-v0.1-flash",
+    "observed_at": "2026-12-30T02:33:48.104947333Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
   },
   {
     "bindings": [
