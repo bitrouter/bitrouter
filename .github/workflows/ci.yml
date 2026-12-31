@@ -39,6 +39,8 @@ jobs:
     - uses: oven-sh/setup-bun@v2
     - name: Verify CI path selection and required job results
       run: bun test ./.github/scripts/ci/jobs.test.ts
+    - name: Verify the upstream API watcher without network or credentials
+      run: bun test ./.github/scripts/upstream-api
     - id: paths
       name: Select product checks without omitting the aggregate check
       env:
