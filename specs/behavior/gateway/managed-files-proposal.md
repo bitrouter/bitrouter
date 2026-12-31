@@ -1,9 +1,12 @@
 # OSS 托管文件与完整 File Inputs 设计提案
 
-> 状态：**实施中 / 用户已授权按 F1–F5 逐步实现并端到端验收；尚未全部验收**。
-> 本文是 gateway 项目下的设计提案，不改变 [当前文件输入契约](file-inputs.md)。
-> 代码基线：`e26982ee2bfd47d376653308fb1af5e295dabc55`（2026-12-22）。
-> 实施时需要同步行为规范、协议、schema、SDK、测试、用户指南和 shipped skill。
+> **Design baseline, superseded by the [managed Files contract](managed-files.md).**
+> The resource API, inference references, tenant access and SDK described as
+> implementation work below are now implemented. The current contract and
+> [file-input rules](file-inputs.md) define shipped behavior and verification;
+> the baseline gaps, review questions and implementation sequence below do not
+> describe the current code. Live upstream acceptance remains a separate check.
+> Design baseline: `e26982ee2bfd47d376653308fb1af5e295dabc55` (2026-12-22).
 
 ## 1. 已确定的目标与待决定的范围
 

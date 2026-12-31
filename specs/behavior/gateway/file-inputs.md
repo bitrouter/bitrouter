@@ -4,13 +4,14 @@ This page covers file, document and native audio/video content in inference requ
 content parts and tool-result parts on `/v1/chat/completions`, `/v1/responses`
 and `/v1/messages`, and how they project onto Chat Completions, Responses and
 Messages upstreams. Response-side media and citations keep their adapter
-contracts. The opt-in [managed Files resource API](managed-files.md) is a separate
-contract; its resource slice alone does not enable inference references.
+contracts. The opt-in [managed Files resource API](managed-files.md) defines
+persisted originals and reserved managed references, which are resolved into
+native inline inputs before route admission.
 
 The three public generation protocols implement the requirements below.
 Generate Content projection notes describe retained internal codec behavior;
 native Gemini Generate Content is retired and cannot be enabled as a provider
-protocol. The future upload extension is not part of the contract.
+protocol. Managed Files does not upload copies to upstream providers.
 
 Vendor references: [Responses and Chat file inputs](https://developers.openai.com/api/docs/guides/file-inputs),
 [Messages PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support),
