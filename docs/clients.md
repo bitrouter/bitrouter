@@ -125,8 +125,9 @@ Anthropic describes its count as an estimate that may differ slightly from
 generated input usage. Counting does not warm prompt caches or predict cache
 hits, output length or the final charge. See
 [Anthropic's token-counting guide](https://platform.claude.com/docs/en/build-with-claude/token-counting).
-Cross-protocol counting, subscription authentication, BYOK through Cloud and
-Spare market model counting are separate work.
+Cross-protocol counting and subscription authentication are unsupported by the
+OSS count path. A hosted endpoint can supply native counts for its registered
+local models, as described under [model input profile pins](#model-input-profile-pins).
 
 Static upstream authentication includes explicitly configured no-auth targets.
 Gateway and tenant authorization still apply. Count targets cannot use provider

@@ -772,15 +772,18 @@ declarations, as documented by [Vision](https://api-docs.deepseek.com/guides/vis
 [Responses compatibility](https://api-docs.deepseek.com/guides/responses_api/).
 Pro's ignored image or loading fields are not positive capabilities.
 [Multi-round Chat](https://api-docs.deepseek.com/guides/multi_round_chat/) and
-Responses require clients to replay their full history, including the relevant
-thinking/tool/loading records. Responses is full-history-only; neither native
-response IDs nor tool-call IDs authorize gateway-side history reconstruction.
-No Files API endpoint or storage is added. Existing provider-uploaded file IDs
-remain subject to provider/account affinity. Flash's `file_input` capability and
+Responses upstreams require full history, including the relevant
+thinking/tool/loading records. Native response IDs and tool-call IDs do not
+provide that history. The gateway's [WebSocket sessions](../../behavior/gateway/README.md#responses-websocket-mode)
+can expand a same-connection public continuation before sending HTTP upstream.
+Existing provider-uploaded file IDs remain subject to provider/account affinity.
+Flash's `file_input` capability and
 `file` input modality on all three interfaces cover these existing references,
 as explicitly documented by [File Parsing](https://api-docs.deepseek.com/guides/document_parsing/).
-They do not advertise file input for Pro or authorize the gateway to upload,
-parse or store documents. Documents needing parsing are referenced by `file_id`,
+They do not advertise file input for Pro or authorize upstream uploads or
+parsing. The separate [managed Files service](../../behavior/gateway/managed-files.md)
+stores gateway originals and expands supported inline inputs. DeepSeek documents
+needing upstream parsing are referenced by provider `file_id`,
 not inline bytes or a file URL. A reference with unknown media type is not proof
 of an image; known images still require `image_input`. No document-type-specific
 capabilities or prices are inferred; omitted tariffs remain unknown.

@@ -62,11 +62,14 @@ schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
 The PostgreSQL storage baseline is
-`m20261209_000014_gateway_postgres_reasoning_provenance`. Upgrading from
-`m20261201_000012_gateway_postgres_executions` adds the reasoning provenance
-index. Upgrading from `m20261124_000010_gateway_postgres_capacity` adds both
-the named execution and reasoning provenance indexes. Each upgrade advances
-its ledger marker in the same transaction.
+`m20261222_000018_gateway_postgres_files`. Upgrading from
+`m20261220_000016_gateway_postgres_execution_outputs` adds managed-file tables;
+the `m20261209_000014_gateway_postgres_reasoning_provenance` predecessor also
+gains retained execution-output storage. Supported older execution and capacity
+formats additionally gain the missing named-execution and reasoning-provenance
+indexes. Each upgrade installs the current schema and advances its ledger marker
+in the same transaction. Managed-file tables are installed even when the
+[Files service](files.md) is disabled.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary
