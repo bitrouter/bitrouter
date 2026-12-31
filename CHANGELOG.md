@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
+
+
+### ⛰️ Features
+
+- *(tenancy)* Allow deployments without a fixed execution count ([#1193](https://github.com/bitrouter/bitrouter/pull/1193)) - ([6af5369](https://github.com/bitrouter/bitrouter/commit/6af53695390d1425f02275d3d43a39c8c41cc58c))
+
+### 🐛 Bug Fixes
+
+- *(gateway)* Refuse strict Messages tools on Google ([#1187](https://github.com/bitrouter/bitrouter/pull/1187)) - ([47798c4](https://github.com/bitrouter/bitrouter/commit/47798c4617c6c2027e3ffd8ba8dbc970061e4f07))
+
+### 📚 Documentation
+
+- Align guides with current gateway behavior ([#1188](https://github.com/bitrouter/bitrouter/pull/1188)) - ([7dfeb10](https://github.com/bitrouter/bitrouter/commit/7dfeb107902181c2d4344e9aeaf444bd066bd641))
+
+### ⚙️ Miscellaneous Tasks
+
+- Sync registry catalog ([#1192](https://github.com/bitrouter/bitrouter/pull/1192)) - ([85a5e6a](https://github.com/bitrouter/bitrouter/commit/85a5e6ad6f6eff268b40b3e11be51acaeb77d2c1))
+- Sync registry catalog ([#1190](https://github.com/bitrouter/bitrouter/pull/1190)) - ([1725a5e](https://github.com/bitrouter/bitrouter/commit/1725a5ed3a4be3018613f1344960c1ab5ab6a204))
+
+
 ### Fixed
 
 - Messages requests with a `strict: true` tool no longer route to Gemini models
