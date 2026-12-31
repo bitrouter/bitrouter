@@ -405,3 +405,40 @@ async fn native_citation_stream_collection_keeps_text_locations_and_refuses_orph
     assert!(collect_generate(parts(decoded)).await.is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn collected_messages_streams_keep_native_stop_fields() -> anyhow::Result<()> {
+    use bitrouter_ai::conversion::protocol::{
+        InboundAdapter, OutboundAdapter, SseEvent, messages::MessagesAdapter,
+    };
+    let details = json!({"type":"refusal","category":"cyber","explanation":null});
+    let prompt = MessagesAdapter.parse_request(json!({
+        "model":"fixture","max_tokens":16,"messages":[{"role":"user","content":"go"}]
+    }))?;
+    for (reason, sequence, details) in [
+        ("stop_sequence", json!("END"), serde_json::Value::Null),
+        ("refusal", serde_json::Value::Null, details),
+    ] {
+        let mut decoder = MessagesAdapter.stream_decoder();
+        let mut source = Vec::new();
+        for value in [
+            json!({"type":"message_start","message":{"id":"msg_1",
+                "usage":{"input_tokens":3,"output_tokens":1}}}),
+            json!({"type":"message_delta","delta":{"stop_reason":reason,
+                "stop_sequence":sequence,"stop_details":details},"usage":{"output_tokens":2}}),
+            json!({"type":"message_stop"}),
+        ] {
+            source.extend(decoder.decode(&SseEvent {
+                event: value["type"].as_str().map(str::to_string),
+                data: value.to_string(),
+            })?);
+        }
+        source.extend(decoder.finish()?);
+        let result = collect_generate(parts(source)).await?;
+        let rendered = MessagesAdapter.render_response(&result, &prompt, "gateway")?;
+        assert_eq!(rendered["stop_reason"], reason);
+        assert_eq!(rendered["stop_sequence"], sequence);
+        assert_eq!(rendered["stop_details"], details);
+    }
+    Ok(())
+}
