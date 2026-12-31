@@ -26,8 +26,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::conversion::error::{ModelError, Result};
 use crate::conversion::protocol::{
-    InboundAdapter, OutboundAdapter, PROVIDER_ID_ANTHROPIC, SseEvent, StreamDecoder, StreamEncoder,
-    describe_deser_error, provider_defined_native, rendered_finish_reason, stash_raw_finish_reason,
+    InboundAdapter, NO_ARGUMENTS, OutboundAdapter, PROVIDER_ID_ANTHROPIC, SseEvent, StreamDecoder,
+    StreamEncoder, describe_deser_error, provider_defined_native, rendered_finish_reason,
+    stash_raw_finish_reason,
 };
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
@@ -285,6 +286,15 @@ fn is_replayable_reasoning_block(block: &serde_json::Value, block_type: &str) ->
     }
 }
 
+/// Whether reasoning is a `redacted_thinking` block, whose canonical text is
+/// its encrypted payload rather than anything a caller can read.
+pub(crate) fn redacted(meta: &ProviderMetadata) -> bool {
+    provider_namespace(meta, PROVIDER_ID_ANTHROPIC)
+        .and_then(|o| o.get(ANTHROPIC_REDACTED))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
 /// Render a canonical reasoning part back into its Anthropic block, inverting
 /// [`parse_reasoning_metadata`]. A `redactedThinking` flag re-emits a
 /// `redacted_thinking` block whose `data` is the preserved encrypted payload
@@ -306,11 +316,7 @@ pub(crate) fn render_reasoning_block(
     meta: &ProviderMetadata,
 ) -> Option<serde_json::Value> {
     let ns = provider_namespace(meta, PROVIDER_ID_ANTHROPIC);
-    let is_redacted = ns
-        .and_then(|o| o.get(ANTHROPIC_REDACTED))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if is_redacted {
+    if redacted(meta) {
         // Prefer the preserved encrypted payload; the canonical `text` mirrors
         // it on parse, so it is the correct fallback if metadata was stripped.
         let data = ns
@@ -1484,10 +1490,7 @@ impl InboundAdapter for MessagesDialect {
         request_id: &str,
     ) -> Result<serde_json::Value> {
         self.validate_result_native(result)?;
-        crate::conversion::protocol::reject_unrepresentable_native_reasoning(
-            result,
-            &ApiProtocol::Messages,
-        )?;
+        crate::conversion::protocol::reject_unrepresentable_output(result, &ApiProtocol::Messages)?;
         // Content blocks keep their canonical order (#416).
         let mut content: Vec<serde_json::Value> = result
             .content
@@ -2818,6 +2821,8 @@ struct MessagesStreamDecoder {
     /// Open native client-tool blocks, by their wire index.
     block_tool_ids: HashMap<usize, String>,
     seen_tool_ids: HashSet<String>,
+    /// Client tool calls that have received no input so far.
+    tools_without_input: HashSet<String>,
     last_block_index: Option<usize>,
     last_tool_stop: Option<String>,
     tool_terminal: Option<ToolMessageEnd>,
@@ -2920,10 +2925,7 @@ impl StreamDecoder for MessagesStreamDecoder {
         };
         let mut parts = Vec::new();
         if let Some(id) = &self.last_tool_stop {
-            parts.push(messages_tool_end(
-                id.clone(),
-                messages_tools_complete(reason),
-            ));
+            parts.extend(self.tool_end(id, messages_tools_complete(reason)));
         }
         parts.push(StreamPart::Finish {
             reason: reason.clone(),
@@ -3013,7 +3015,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                 let block = json.get("content_block");
                 self.last_block_index = Some(index);
                 if let Some(id) = self.last_tool_stop.take() {
-                    parts.push(messages_tool_end(id, true));
+                    parts.extend(self.tool_end(&id, true));
                 }
                 if self.block_kinds.get(&index) == Some(&BlockKind::ToolUse) {
                     return Err(invalid_tool_stream("Messages tool block index was reused"));
@@ -3182,6 +3184,9 @@ impl StreamDecoder for MessagesStreamDecoder {
                             return Err(invalid_tool_stream("duplicate Messages tool call ID"));
                         }
                         self.block_tool_ids.insert(index, tool_id.to_owned());
+                        if arguments.is_empty() {
+                            self.tools_without_input.insert(tool_id.to_owned());
+                        }
                         if self.tool_terminal.is_none() {
                             self.tool_terminal = Some(ToolMessageEnd::Open);
                             if let Some(usage) = self.reported_usage() {
@@ -3266,6 +3271,9 @@ impl StreamDecoder for MessagesStreamDecoder {
                             .ok_or_else(|| {
                                 invalid_tool_stream("Messages tool delta has no arguments")
                             })?;
+                        if !arguments.is_empty() {
+                            self.tools_without_input.remove(id);
+                        }
                         parts.push(StreamPart::ToolCallDelta {
                             id: id.clone(),
                             name: None,
@@ -3322,7 +3330,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                         if self.last_block_index == Some(index) {
                             self.last_tool_stop = Some(id);
                         } else {
-                            parts.push(messages_tool_end(id, true));
+                            parts.extend(self.tool_end(&id, true));
                         }
                     }
                     Some(BlockKind::ServerToolUse) => {
@@ -3463,10 +3471,22 @@ impl StreamDecoder for MessagesStreamDecoder {
     }
 }
 
-fn messages_tool_end(id: String, complete: bool) -> StreamPart {
-    StreamPart::ToolCallEnd {
-        id,
-        boundary: ToolCallBoundary::MessagesBlock { complete },
+impl MessagesStreamDecoder {
+    /// Close a client tool call. A finished one that received no input takes
+    /// none, which only the block's own empty `input` said so far.
+    fn tool_end(&self, id: &str, complete: bool) -> impl Iterator<Item = StreamPart> {
+        (complete && self.tools_without_input.contains(id))
+            .then(|| StreamPart::ToolCallDelta {
+                id: id.to_owned(),
+                name: None,
+                arguments: NO_ARGUMENTS.into(),
+                provider_metadata: Default::default(),
+            })
+            .into_iter()
+            .chain([StreamPart::ToolCallEnd {
+                id: id.to_owned(),
+                boundary: ToolCallBoundary::MessagesBlock { complete },
+            }])
     }
 }
 
@@ -4322,10 +4342,7 @@ impl StreamEncoder for MessagesStreamEncoder {
                 validate_native_reasoning(&content)?;
             }
         } else {
-            crate::conversion::protocol::reject_unrepresentable_native_reasoning_part(
-                part,
-                &ApiProtocol::Messages,
-            )?;
+            crate::conversion::protocol::reject_unrepresentable_part(part, &ApiProtocol::Messages)?;
         }
         let mut frames = Vec::new();
         let terminal = match part {

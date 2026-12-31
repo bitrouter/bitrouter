@@ -33,7 +33,7 @@ async fn yields() {
 
 fn duplex_server(router: Router, limits: Limits) -> (JoinHandle<()>, DuplexStream) {
     let (socket, peer) = tokio::io::duplex(4096);
-    let slots = Arc::new(Semaphore::new(limits.requests));
+    let slots = limits.requests.map(|n| Arc::new(Semaphore::new(n)));
     let task = tokio::spawn(super::super::accept(
         socket,
         router,
@@ -367,7 +367,7 @@ async fn cancelled_overload_on_second_connection_keeps_a_healthy_sibling() -> Re
             .route("/", post(|| async { "healthy" }));
         let shared_slots = Arc::new(Semaphore::new(2));
         let config = Limits {
-            requests: 2,
+            requests: Some(2),
             ..limits()
         };
         let (first_socket, first_peer) = tokio::io::duplex(4096);
@@ -376,7 +376,7 @@ async fn cancelled_overload_on_second_connection_keeps_a_healthy_sibling() -> Re
             router.clone(),
             config,
             CancellationToken::new(),
-            shared_slots.clone(),
+            Some(shared_slots.clone()),
         ));
         let (sender, connection) = h2::client::handshake(first_peer).await?;
         let mut first = Client {
@@ -394,7 +394,7 @@ async fn cancelled_overload_on_second_connection_keeps_a_healthy_sibling() -> Re
             router,
             config,
             CancellationToken::new(),
-            shared_slots.clone(),
+            Some(shared_slots.clone()),
         ));
         // Queue HEADERS, its RST_STREAM, and a sibling atomically before h2 is
         // polled. The first accepted request is already reset when overload
@@ -592,7 +592,7 @@ async fn force_cancels_connection_retained_by_pending_final_flush() -> Result<()
             ..limits()
         },
         CancellationToken::new(),
-        slots.clone(),
+        Some(slots.clone()),
     ));
     let (sender, connection) = h2::client::handshake(peer).await?;
     let mut client = Client {

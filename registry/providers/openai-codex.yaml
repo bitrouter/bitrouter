@@ -212,6 +212,39 @@
         }
       ],
       "canonical_id": "openai/gpt-6.1-terra"
+    },
+    {
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "responses",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "openai/gpt-6.3-astra"
+    },
+    {
+      "provider_model_id": "gpt-6.2-sol",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "responses",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "openai/gpt-6.2-sol"
+    },
+    {
+      "provider_model_id": "gpt-6.2-astra",
+      "status": "active",
+      "interfaces": [
+        {
+          "protocol": "responses",
+          "operation": "generation"
+        }
+      ],
+      "canonical_id": "openai/gpt-6.2-astra"
     }
   ]
 }

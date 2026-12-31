@@ -99,8 +99,8 @@ fn configured_receipt_gates_reject_independently_without_partial_reservation() -
     for tenant_gate in [false, true] {
         for count in [2, 3, 4] {
             let limits = Receipts {
-                unknown_instance: if tenant_gate { 8 } else { 3 },
-                unknown_tenant: if tenant_gate { 3 } else { 2 },
+                unknown_instance: Some(if tenant_gate { 8 } else { 3 }),
+                unknown_tenant: Some(if tenant_gate { 3 } else { 2 }),
                 ..Default::default()
             };
             let mut state = Accounting::configured(&limits);
@@ -267,6 +267,8 @@ fn restored_history_and_pending_sources_have_no_live_row_count_limit() -> Result
         )
         .map_err(failure)?;
     ensure!(state.totals.bytes == 17 && state.totals.unknown == 100_001 && !state.fenced);
+    ensure!(state.globally_ready());
+    state.limits.unknown_instance = Some(1000);
     ensure!(!state.globally_ready());
     Ok(())
 }
@@ -274,7 +276,7 @@ fn restored_history_and_pending_sources_have_no_live_row_count_limit() -> Result
 #[test]
 fn configured_unknown_limits_and_overflow_are_checked_without_partial_reservation() -> Result<()> {
     let limits = crate::config::tenancy::capacity::Receipts {
-        unknown_tenant: 128,
+        unknown_tenant: Some(128),
         high_water_bytes: 101 * RESERVATION,
         ..Default::default()
     };

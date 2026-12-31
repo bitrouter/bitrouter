@@ -106,6 +106,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "baichuan/baichuan-m2-32b",
       "description": "Baichuan-M2 is a medically-enhanced reasoning model specifically designed for real-world medical reasoning tasks. We begin with real-world medical questions and conduct reinforcement learning training based on a large-scale verifier system. While maintaining the model's general capabilities, the medical effectiveness of Baichuan-M2 has achieved breakthrough improvements.\n\nBaichuan-M2 is currently the world's best open-source medical model. On the HealthBench Benchmark, it surpasses all open-source models, including GPT-OSS-120B, as well as many cutting-edge closed-source models. It is the open-source model closest to GPT-5 in terms of medical capabilities.\n\nOur research demonstrates that a robust verifier is crucial for aligning model capabilities with real-world applications, and an end-to-end reinforcement learning approach fundamentally enhances the model's medical reasoning abilities. The release of Baichuan-M2 represents a significant advancement in the field of medical artificial intelligence, pushing t",
       "interfaces": [],
       "name": "Baichuan M2 32B",
@@ -126,6 +127,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "baidu/cobuddy",
       "description": "CoBuddy is a specialized code generation model developed by Baidu, engineered with targeted optimizations for Coding and AI Agent scenarios. It delivers exceptional performance, characterized by high inference throughput and ultra-low end-to-end (E2E) latency.",
       "interfaces": [],
       "name": "CoBuddy",
@@ -186,6 +188,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "deepseek/deepseek-r1-0528",
       "description": "DeepSeek R1 0528 is the latest open-source model released by the DeepSeek team, featuring impressive reasoning capabilities, particularly achieving performance comparable to OpenAI's o1 model in mathematics, coding, and reasoning tasks.",
       "interfaces": [],
       "name": "DeepSeek R1 0528",
@@ -206,6 +209,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "deepseek/deepseek-r1-0528-qwen3-8b",
       "description": "DeepSeek-R1-0528-Qwen3-8B is a high-performance reasoning model based on the Qwen3 8B Base model, enhanced through the integration of DeepSeek-R1-0528's Chain-of-Thought (CoT) optimization. In the AIME 2024 evaluation, this open-source model achieved state-of-the-art (SOTA) performance, delivering a 10% improvement over the original Qwen3 8B while matching the reasoning capabilities of the much larger 235-billion-parameter Qwen3-235B-thinking. ",
       "interfaces": [],
       "name": "DeepSeek R1 Distill Qwen3 8B 0528",
@@ -266,6 +270,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-flash-0731",
       "description": "DeepSeek V4 Flash 0731 is a sparse mixture-of-experts model from DeepSeek, with 13B active parameters out of 284B total. This re-post-trained revision is suited for coding, reasoning, and agent workflows.",
       "interfaces": [],
       "name": "DeepSeek V4 Flash 0731",
@@ -306,6 +311,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro",
       "description": "DeepSeek-V4-Pro is the next-generation flagship open-source large language model developed by DeepSeek, delivering comprehensive performance that rivals the world's premier closed-source models. Compared to its predecessor, V4-Pro achieves a breakthrough evolution in Agentic capabilities. It firmly holds the top position among open-source models in Agentic Coding, providing a high-quality, end-to-end code delivery experience that surpasses mainstream industry benchmarks (such as Sonnet 4.5). Furthermore, the model not only boasts an expansive repository of world knowledge that leads the open-source community, but it also demonstrates ultimate logical reasoning prowess in highly demanding evaluations—including mathematics, STEM, and competitive programming. In these rigorous domains, V4-Pro outperforms all publicly evaluated open-source models and matches the capabilities of global closed-source giants. As the ideal foundational model for building complex agentic workflows, professional-grade software developm",
       "interfaces": [],
       "name": "DeepSeek V4 Pro",
@@ -326,6 +332,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "deepseek/deepseek-v4-pro-0813",
       "description": "",
       "interfaces": [],
       "name": "DeepSeek V4 Pro 0813",
@@ -546,6 +553,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "google/gemma-3-12b-it",
       "description": "",
       "interfaces": [],
       "name": "Gemma 3 12B",
@@ -626,6 +634,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "gryphe/mythomax-l2-13b",
       "description": "The idea behind this merge is that each layer is composed of several tensors, which are in turn responsible for specific functions. Using MythoLogic-L2's robust understanding as its input and Huginn's extensive writing capability as its output seems to have resulted in a model that exceeds at both, confirming my theory. (More details to be released at a later time).",
       "interfaces": [],
       "name": "MythoMax L2 13B",
@@ -646,6 +655,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "inclusionai/ling-3.0-flash",
       "description": "Ling-3.0-flash is a 124B-parameter Mixture-of-Experts (MoE) model, with approximately 5.1B parameters activated per token.\nThe model is designed with token efficiency and production-scale agentic inference as key priorities, enabling developers to complete more useful work within constrained token, latency, and serving-cost budgets.",
       "interfaces": [],
       "name": "Ling 3.0 Flash",
@@ -666,6 +676,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "inclusionai/ling-3.0-flash-fin",
       "description": "Ling-3.0-flash-Fin is a finance-enhanced MoE model built on Ling-3.0-flash, with 124 billion total parameters and approximately 5.1 billion activated parameters. Designed for real-world investment workflows, it is optimized for complex multi-step tasks and long-horizon planning and execution. With a relatively small active parameter footprint, it delivers competitive financial performance while maintaining strong general capabilities in reasoning, coding, and mathematics.",
       "interfaces": [],
       "name": "Ling 3.0 Flash Fin",
@@ -686,6 +697,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "inclusionai/ling-3.0-flash-sante",
       "description": "Ling-3.0-Flash-Sante is a Mixture-of-Experts (MoE) model with enhanced capabilities across health and medicine. Built on Ling-3.0-Flash, it has 124 billion total parameters and activates approximately 5.1 billion parameters per token. The model excels in medical knowledge reasoning, clinical safety, evidence-based retrieval, and long-horizon medical tasks, while retaining strong general capabilities in reasoning, coding, and agentic tasks.",
       "interfaces": [],
       "name": "Ling 3.0 Flash Sante",
@@ -706,6 +718,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "inclusionai/ling-3.0-flash-vl",
       "description": "Ling-3.0-flash-VL builds on Ling-3.0-flash, further strengthening its language capabilities while adding native visual perception and advanced visual agent capabilities. ",
       "interfaces": [],
       "name": "Ling 3.0 Flash VL",
@@ -722,14 +735,35 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:17.285377385Z",
+        "checked_at": "2026-12-29T04:05:11.030050743Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
       "description": "Hybrid reasoning model with a 1M-token context window, featuring 560B total parameters and 25B activated parameters.",
       "interfaces": [],
-      "name": "Ling 3.1 Flash 1019",
+      "name": "Ling 3.1 Flash",
       "provider_model_id": "inclusionai/ling-3.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-29T04:05:11.030050743Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "canonical_id": "inclusionai/ling-3.3-flash",
+      "description": "Ling-3.3-flash is a native multimodal model developed by Baile, featuring a hybrid linear MoE architecture with approximately 560B total parameters and about 25B activations per token. The model supports 1M context length and is designed for complex agent tasks requiring visual comprehension, programming, and tool invocation.",
+      "interfaces": [],
+      "name": "Ling 3.3 Flash",
+      "provider_model_id": "inclusionai/ling-3.3-flash",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -746,6 +780,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "meta/llama-3.1-8b-instruct",
       "description": "Meta's latest class of models, Llama 3.1, launched with a variety of sizes and configurations. The 8B instruct-tuned version is particularly fast and efficient. It has demonstrated strong performance in human evaluations, outperforming several leading closed-source models.",
       "interfaces": [],
       "name": "Llama 3.1 8B Instruct",
@@ -846,6 +881,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "microsoft/wizardlm-2-8x22b",
       "description": "WizardLM-2 8x22B is Microsoft AI's most advanced Wizard model. It demonstrates highly competitive performance compared to leading proprietary models, and it consistently outperforms all existing state-of-the-art opensource models.",
       "interfaces": [],
       "name": "WizardLM 2 8x22B",
@@ -866,6 +902,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "mindlab/macaron-v1-tall",
       "description": "Macaron-V1-Tall is the efficient model of the Macaron-V1 family, built on Qwen3.6-35B-A3B with four specialist LoRA adapters for Chat, Agent, Coding, and GenUI. It follows the same routed Mixture of LoRA (MoL) design as Macaron-V1-Venti, bringing Macaron’s personal-intelligence, coding, tool-use, and code-native Generative UI capabilities to a smaller and more accessible deployment profile.",
       "interfaces": [],
       "name": "Macaron V1 Tall",
@@ -886,6 +923,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "mindlab/macaron-v1-venti",
       "description": "Macaron-V1-Venti is a 748B-parameter flagship model in the Macaron-V1 family, built for personal intelligence, tool use, coding workflows, and code-native Generative UI. The model uses a Mixture of LoRA (MoL) architecture on top of GLM-5.2, consisting of a 744B-parameter base model and four 1B-parameter LoRA specialists. The specialists cover chat, personal-agent tasks, coding, and GenUI, with an L0 router selecting the most suitable specialist for each new user request.",
       "interfaces": [],
       "name": "Macaron V1 Venti",
@@ -946,6 +984,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "minimax/MiniMax-M2.5",
       "description": "MiniMax-M2.5 is a SOTA large language model designed for real-world productivity. Trained in a diverse range of complex real-world digital working environments, M2.5 builds upon the coding expertise of M2.1 to extend into general office work, reaching fluency in generating and operating Word, Excel, and Powerpoint files, context switching between diverse software environments, and working across different agent and human teams. Scoring 80.2% on SWE-Bench Verified, 51.3% on Multi-SWE-Bench, and 76.3% on BrowseComp, M2.5 is also more token efficient than previous generations, having been trained to optimize its actions and output through planning.",
       "interfaces": [],
       "name": "MiniMax M2.5",
@@ -996,6 +1035,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "minimax/MiniMax-M2.7-highspeed",
       "description": "MiniMax M2.7-highspeed is an accelerated SOTA model engineered for scenarios demanding extreme efficiency. It perfectly inherits the core intelligence and robust digital workspace capabilities of the standard M2.7.\nIn real-world software engineering, M2.7 excels by independently driving end-to-end project delivery while efficiently handling advanced tasks such as log analysis, bug troubleshooting, code security, and machine learning. In the professional workspace, it boasts the highest open-source GDPval-AA score (1495 ELO). It delivers high-fidelity, complex editing and multi-turn revisions across the Office suite (Excel, PPT, Word), elevating task execution to industry-leading standards.\nBuilt for complex environment interactions, M2.7 maintains an impressive 97% skill-following rate even with complex, long-context tool calls (>2000 tokens).  Beyond its robust productivity, M2.7 breaks the \"cold tool\" stereotype of traditional models. With exceptional identity retention and high emotional intelligence (EQ),",
       "interfaces": [],
       "name": "MiniMax M2.7-highspeed",
@@ -1096,6 +1136,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "moonshotai/kimi-k2-0905",
       "description": "Kimi K2 0905 is the September update of Kimi K2 0711. It is a large-scale Mixture-of-Experts (MoE) language model developed by Moonshot AI, featuring 1 trillion total parameters with 32 billion active per forward pass. It supports long-context inference up to 256k tokens, extended from the previous 128k.\nThis update improves agentic coding with higher accuracy and better generalization across scaffolds, and enhances frontend coding with more aesthetic and functional outputs for web, 3D, and related tasks. Kimi K2 is optimized for agentic capabilities, including advanced tool use, reasoning, and code synthesis. It excels across coding (LiveCodeBench, SWE-bench), reasoning (ZebraLogic, GPQA), and tool-use (Tau2, AceBench) benchmarks. The model is trained with a novel stack incorporating the MuonClip optimizer for stable large-scale MoE training.",
       "interfaces": [],
       "name": "Kimi K2 Instruct 0905",
@@ -1116,6 +1157,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "moonshotai/kimi-k2-instruct",
       "description": "Kimi K2 is a state-of-the-art mixture-of-experts (MoE) language model with 32 billion activated parameters and 1 trillion total parameters. Trained with the Muon optimizer, Kimi K2 achieves exceptional performance across frontier knowledge, reasoning, and coding tasks while being meticulously optimized for agentic capabilities.Specifically designed for tool use, reasoning, and autonomous problem-solving.",
       "interfaces": [],
       "name": "Kimi K2 Instruct",
@@ -1136,6 +1178,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "moonshotai/kimi-k2-thinking",
       "description": "The kimi-k2-thinking model is a general-purpose agentic reasoning model developed by Moonshot AI. ",
       "interfaces": [],
       "name": "Kimi K2 Thinking",
@@ -1176,6 +1219,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "moonshotai/kimi-k2.6",
       "description": "Kimi K2.6 is an open-source, native multimodal agentic model that significantly advances practical capabilities in long-horizon coding, coding-driven design, and swarm-based task orchestration. It robustly executes complex, end-to-end development tasks across multiple programming languages and domains, seamlessly transforming simple prompts and visual inputs into production-ready, aesthetically precise interfaces and full-stack workflows. Uniquely engineered for high scalability, K2.6 can horizontally orchestrate up to 300 domain-specialized sub-agents through 4,000 coordinated steps, dynamically decomposing intricate tasks to deliver diverse end-to-end outputs—from documents and spreadsheets to fully functional websites—in a single autonomous run. Furthermore, its proactive execution capabilities empower persistent, 24/7 background agents to manage schedules, deploy code, and orchestrate cross-platform operations entirely without human oversight, establishing it as a premier foundational model for next-gener",
       "interfaces": [],
       "name": "Kimi K2.6",
@@ -1307,6 +1351,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "moonshotai/kimi-k3.1-pro-highspeed",
       "description": "Kimi K3.1 Pro Highspeed is the high-speed model released.",
       "interfaces": [],
       "name": "Kimi K3.1 Pro Highspeed",
@@ -1327,6 +1372,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "nousresearch/hermes-2-pro-llama-3-8b",
       "description": "Hermes 2 Pro is an upgraded, retrained version of Nous Hermes 2, consisting of an updated and cleaned version of the OpenHermes 2.5 Dataset, as well as a newly introduced Function Calling and JSON Mode dataset developed in-house.",
       "interfaces": [],
       "name": "Hermes 2 Pro Llama 3 8B",
@@ -1436,6 +1482,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "paddlepaddle/paddleocr-vl",
       "description": "",
       "interfaces": [],
       "name": "PaddleOCR VL",
@@ -1456,6 +1503,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen-mt-plus",
       "description": "Qwen-MT is a large language model optimized for machine translation, built upon the foundation of the Tongyi Qianwen model. It supports translation across 92 languages — including Chinese, English, Japanese, Korean, French, Spanish, German, Thai, Indonesian, Vietnamese, Arabic, and more — enabling seamless multilingual communication.",
       "interfaces": [],
       "name": "Qwen MT Plus",
@@ -1496,6 +1544,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3-vl-30b-a3b-instruct",
       "description": "",
       "interfaces": [],
       "name": "Qwen3 VL 30B A3B Instruct",
@@ -1516,6 +1565,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3-vl-plus",
       "description": "The Qwen3 series VL models effectively integrates thinking and non-thinking modes, achieving world-leading performance in visual agent capabilities on public benchmark datasets such as OS World. This version features comprehensive upgrades in areas like visual coding, spatial perception, and multimodal reasoning, significantly enhancing visual perception and recognition abilities, and supporting the understanding of ultra-long videos.",
       "interfaces": [],
       "name": "Qwen3 VL Plus",
@@ -1536,6 +1586,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3.5-122b-a10b",
       "description": "The Qwen3.5-122B-A10B native vision-language model is built on a hybrid architecture that integrates a linear attention mechanism with a sparse mixture-of-experts model, achieving higher inference efficiency. In terms of overall performance, this model is second only to Qwen3.5-397B-A17B. Its text capabilities significantly outperform those of Qwen3-235B-2507, and its visual capabilities surpass those of Qwen3-VL-235B.",
       "interfaces": [],
       "name": "Qwen3.5 122B A10B",
@@ -1576,6 +1627,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3.5-35b-a3b",
       "description": "The Qwen3.5 Series 35B-A3B is a native vision-language model designed with a hybrid architecture that integrates linear attention mechanisms and a sparse mixture-of-experts model, achieving higher inference efficiency. Its overall performance is comparable to that of the Qwen3.5-27B.",
       "interfaces": [],
       "name": "Qwen3.5 35B A3B",
@@ -1596,6 +1648,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3.5-397b-a17b",
       "description": "The Qwen3.5 series 397B-A17B native vision-language model is based on a hybrid architecture design that integrates linear attention mechanisms with sparse Mixture-of-Experts (MoE), achieving higher inference efficiency. Across a variety of tasks—including language understanding, logical reasoning, code generation, agentic tasks, image understanding, video understanding, and graphical user interface (GUI) interaction—it demonstrates exceptional performance comparable to current top-tier frontier models. Possessing robust code generation and agentic capabilities, it exhibits strong generalization across various agent scenarios.",
       "interfaces": [],
       "name": "Qwen3.5 397B A17B",
@@ -1636,6 +1689,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen3.6-35b-a3b",
       "description": "The Qwen3.6 35B-A3B native vision-language model is built on a hybrid architecture that integrates linear attention mechanisms with a sparse mixture-of-experts framework, achieving higher inference efficiency. Compared with the 3.5-35B-A3B, this model demonstrates significantly improved agentic coding capabilities, mathematical and code reasoning abilities, spatial intelligence, as well as object localization and object detection performance.",
       "interfaces": [],
       "name": "Qwen3.6 35B A3B",
@@ -1772,6 +1826,7 @@
       }
     },
     {
+      "canonical_id": "alibaba/qwen3.8-max",
       "description": " A 2.4T-parameter MoE flagship for coding and knowledge work. Programs autonomously for days to deliver complete projects end to end, with native visual understanding across planning, execution, and verification, plus deep semantic analysis of ultra-long documents and video.",
       "interfaces": [
         {
@@ -1826,6 +1881,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "alibaba/qwen4-max",
       "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。",
       "interfaces": [],
       "name": "Qwen4 Max",
@@ -1866,6 +1922,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "stepfun/step-3.7-flash",
       "description": "Step-3.7-Flash is StepFun's flagship high-efficiency multimodal reasoning model, built on a sparse Mixture-of-Experts architecture (198B total / ~11B active parameters) that delivers high throughput and low latency for real-time agentic workflows and high-frequency calls. It natively understands images and video — no extra vision model needed in agent frameworks — and offers a 256K context window with three selectable reasoning levels (low/medium/high) to balance speed, cost and reasoning depth. With reliable multi-step tool calling, task decomposition and plan execution, it excels at coding, solution planning and vision-to-workflow tasks, producing complete plans in a single call.",
       "interfaces": [],
       "name": "Step 3.7 Flash",
@@ -1886,6 +1943,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "stepfun/step-5",
       "description": "Step 5 is StepFun’s latest flagship model for agentic work, built on a sparse Mixture-of-Experts (MoE) architecture with 27B active and 600B total parameters. Compared with Step 5 Preview, it delivers stronger performance in software engineering and professional knowledge work while using substantially fewer output tokens and reducing task costs.",
       "interfaces": [],
       "name": "Step 5",
@@ -1906,6 +1964,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "stepfun/step-5-preview",
       "description": "Step 5 Preview is StepFun's flagship model for coding, software engineering, and professional knowledge work. Its sparse MoE architecture uses 600B total and 27B active parameters, with a 1M-token context window and up to 64K output tokens. It accepts text, images, and video and supports tool calling, structured JSON output, three reasoning effort levels, streaming, and prompt caching. ",
       "interfaces": [],
       "name": "Step 5 Preview",
@@ -1926,6 +1985,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "tencent/hy3",
       "description": "Built for real-world business scenarios, Hy3 features a 295B/21B active MoE architecture, native 256K context support, and three reasoning modes. It enhances coding, long-form comprehension, multi-turn dialogue, and agentic task execution, balancing reliability, efficiency, and cost across both high-frequency interactions and complex workflows.",
       "interfaces": [],
       "name": "Hy3",
@@ -1946,6 +2006,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "tencent/hy4",
       "description": "Tencent: The official release of Hy4 delivers comprehensive and substantial improvements over Hy4 Preview, with particularly strong gains in agentic capabilities and performance across a wide range of long-horizon, real-world productivity tasks. It also introduces visual understanding for the first time.",
       "interfaces": [],
       "name": "Hy4",
@@ -1966,6 +2027,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "tencent/hy4-flash",
       "description": "Tencent: The official release of Hy4 delivers comprehensive and substantial improvements over Hy4 Preview, with particularly strong gains in agentic capabilities and performance across a wide range of long-horizon, real-world productivity tasks. It also introduces visual understanding for the first time.",
       "interfaces": [],
       "name": "Hy4 Flash",
@@ -1986,6 +2048,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "tencent/hy4-preview",
       "description": "Tencent: Hy4 preview is a mixture-of-experts model from Tencent, with 49B active parameters out of 770B total. It is designed for coding agents, complex tool-use workflows, and productivity tasks that require planning, context continuity, and sustained multi-step execution.",
       "interfaces": [],
       "name": "Hy4 Preview",
@@ -2006,6 +2069,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.6-flash",
       "description": "MiMo V2.6 Flash is Xiaomi's cost-efficient open-source reasoning model for high-frequency calls and large-scale professional workflows. It combines native text, image, video, and audio understanding with a 1M-token context window and up to 128K output tokens, while supporting controllable deep thinking, tool calling, JSON mode, streaming, and prompt caching.",
       "interfaces": [],
       "name": "MiMo V2.6 Flash",
@@ -2026,6 +2090,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "xiaomi/mimo-v2.6-pro",
       "description": "MiMo V2.6 Pro is Xiaomi's flagship open-source reasoning model for complex projects, long-horizon agent tasks, cybersecurity, research, and high-value professional work. It natively understands text, images, video, and audio, supports a 1M-token context window and up to 128K output tokens, and provides controllable deep thinking, tool calling, JSON mode, streaming, and prompt caching.",
       "interfaces": [],
       "name": "MiMo V2.6 Pro",
@@ -2066,6 +2131,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-4.5-air",
       "description": "",
       "interfaces": [],
       "name": "GLM 4.5 Air",
@@ -2106,6 +2172,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-4.6",
       "description": "As the latest iteration in the GLM series, GLM-4.6 achieves comprehensive enhancements across multiple domains, including real-world coding, long-context processing, reasoning, searching, writing, and agentic applications. ",
       "interfaces": [],
       "name": "GLM 4.6",
@@ -2146,6 +2213,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-4.7",
       "description": "GLM-4.7 is Z.AI's latest flagship model, with major upgrades focused on advanced coding capabilities and more reliable multi-step reasoning and execution. It shows clear gains in complex agent workflows, while delivering a more natural conversational experience and stronger front-end design sensibility.",
       "interfaces": [],
       "name": "GLM 4.7",
@@ -2206,6 +2274,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-5",
       "description": "GLM-5 is an open-source foundation model engineered for complex system engineering and long-horizon Agent tasks, delivering reliable productivity for top-tier programmers. Transcending the boundary from \"writing code\" to \"building systems,\" it moves beyond traditional snippet generation to offer senior-architect-level planning and execution capabilities. By rejecting the \"frontend-heavy, logic-light\" approach, GLM-5 demonstrates exceptional reasoning and self-healing abilities in backend refactoring, complex algorithm implementation, and deep debugging—autonomously analyzing logs and iteratively fixing persistent bugs until the system runs. As the first open-source model featuring Opus-class style and system engineering depth, GLM-5 provides extreme logic density alongside the freedom of local deployment and high cost-effectiveness, making it the ideal choice for large-scale backend development and automated Agent construction.",
       "interfaces": [],
       "name": "GLM 5",
@@ -2336,6 +2405,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-5.3-flashx",
       "description": "GLM-5.3-FlashX is a speed-optimized version built on the same foundation as GLM-5.3-Flash. Targeted at low-latency use cases including programming, Agents and real-time customer service, it features a 1 million token context window.",
       "interfaces": [],
       "name": "GLM 5.3 FlashX",
@@ -2376,6 +2446,7 @@
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
+      "canonical_id": "zhipuai/glm-5.4",
       "description": "GLM-5.4 is Zhipu AI's first flagship model to adopt the Loop Transformer architecture, with newly added visual understanding capabilities, and its programming support has been extended to video production, game development, 3D modeling and mechanical design.",
       "interfaces": [],
       "name": "GLM 5.4",

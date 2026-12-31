@@ -14,8 +14,16 @@ struct Session {
 
 impl Session {
     async fn start() -> Result<Self> {
+        Self::with_session_limit(None).await
+    }
+    async fn with_session_limit(limit: Option<usize>) -> Result<Self> {
         let provider = Server::start().await?;
-        let ready = ready(&provider).await?;
+        let mut ready = ready(&provider).await?;
+        if let Some(limit) = limit {
+            let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
+            config.sessions.tenant_connections = Some(limit);
+            ready.fixture.restart_with_capacity(config).await?;
+        }
         let gateway = Gateway::start(&ready.fixture.service).await?;
         Ok(Self {
             provider,
@@ -255,7 +263,7 @@ async fn private_reasoning_continues_through_the_stored_response() -> Result<()>
 
 #[tokio::test]
 async fn a_tenant_holds_a_bounded_number_of_sessions() -> Result<()> {
-    let session = Session::start().await?;
+    let session = Session::with_session_limit(Some(16)).await?;
     let mut clients = Vec::new();
     for _ in 0..16 {
         clients.push(session.connect().await?);

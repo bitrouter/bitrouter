@@ -17,8 +17,8 @@ use super::super::owned::Transport;
 
 fn limits() -> Limits {
     Limits {
-        connections: 8,
-        requests: 128,
+        connections: Some(8),
+        requests: Some(128),
         write_timeout: Duration::from_millis(200),
         request_timeout: Duration::from_millis(200),
         ..super::super::tests::limits()
@@ -87,9 +87,9 @@ async fn stop(owner: Transport) -> Result<()> {
 }
 
 #[tokio::test]
-async fn same_listener_serves_http1_and_128_concurrent_http2_streams() -> Result<()> {
+async fn same_listener_serves_http1_and_513_concurrent_http2_streams() -> Result<()> {
     timeout(Duration::from_secs(15), async {
-        let barrier = Arc::new(Barrier::new(128));
+        let barrier = Arc::new(Barrier::new(513));
         let router = Router::new()
             .route("/echo", post(|body: Bytes| async move { body }))
             .route(
@@ -105,7 +105,15 @@ async fn same_listener_serves_http1_and_128_concurrent_http2_streams() -> Result
                     }
                 }),
             );
-        let (owner, address) = start(router, limits()).await?;
+        let (owner, address) = start(
+            router,
+            Limits {
+                connections: None,
+                requests: None,
+                ..limits()
+            },
+        )
+        .await?;
         let h1 = reqwest::Client::builder().http1_only().no_proxy().build()?;
         let response = h1
             .post(format!("http://{address}/echo"))
@@ -122,7 +130,7 @@ async fn same_listener_serves_http1_and_128_concurrent_http2_streams() -> Result
         ensure!(response.version() == http::Version::HTTP_2);
         ensure!(collect(response.into_body()).await? == "same API");
         let mut responses = Vec::new();
-        for _ in 0..128 {
+        for _ in 0..513 {
             responses.push(client.request("/sse", true).await?.0);
         }
         for response in responses {
@@ -237,7 +245,7 @@ async fn global_stream_limit_and_force_join_include_pending_handlers() -> Result
         let (owner, address) = start(
             router,
             Limits {
-                requests: 1,
+                requests: Some(1),
                 ..limits()
             },
         )
@@ -387,8 +395,8 @@ async fn five_hundred_in_flight_streams_complete_on_four_connections() -> Result
         let (owner, address) = start(
             router,
             Limits {
-                connections: 4,
-                requests: 512,
+                connections: Some(4),
+                requests: Some(512),
                 write_timeout: Duration::from_secs(5),
                 ..limits()
             },

@@ -51,10 +51,11 @@ pub struct GenerationDefaults {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
-    /// At most 128 simultaneously active executions.
-    #[serde(deserialize_with = "super::number::integer")]
-    pub active_executions: u16,
-    /// At most 256 queued work items.
+    /// Simultaneously active executions. Null leaves the count unrestricted,
+    /// while zero disables execution and omission is invalid.
+    #[serde(deserialize_with = "super::number::nullable_integer")]
+    pub active_executions: Option<usize>,
+    /// Maximum queued work items. Zero requests immediate admission only.
     #[serde(deserialize_with = "super::number::integer")]
     pub queued_work: u16,
 }
@@ -187,7 +188,9 @@ impl Validate for Configuration {
             "generation bounds",
         )?;
         require(
-            self.limits.active_executions <= 128 && self.limits.queued_work <= 256,
+            self.limits
+                .active_executions
+                .is_none_or(|n| n as u64 <= AuthorityRevision::MAX),
             "admission bounds",
         )?;
         bytes(self, 1_048_576)

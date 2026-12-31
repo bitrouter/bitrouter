@@ -53,7 +53,7 @@ pub(super) fn full_authority(
             .ok_or_else(|| anyhow::anyhow!("test budget"))?;
     }
     let budget = AuthorityViews {
-        entries: views.len(),
+        entries: Some(views.len()),
         bytes: working
             .checked_mul(3)
             .ok_or_else(|| anyhow::anyhow!("test budget"))?,
@@ -75,7 +75,10 @@ fn byte_budget_rounding_preserves_registration_and_publication_boundaries() -> a
     for bytes in [3 * working - 1, 3 * working, 3 * working + 1] {
         let authority = Authority::new(
             initial.clone(),
-            &AuthorityViews { entries: 1, bytes },
+            &AuthorityViews {
+                entries: Some(1),
+                bytes,
+            },
             Arc::new(AtomicBool::new(true)),
         )
         .map_err(failure)?;

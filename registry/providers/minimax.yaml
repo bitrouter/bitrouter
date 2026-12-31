@@ -331,6 +331,7 @@
         "scope": "account",
         "source_url": "https://api.minimax.io/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M4",
       "interfaces": [],
       "provider_model_id": "MiniMax-M4",
       "status": "active",
@@ -347,6 +348,7 @@
         "scope": "account",
         "source_url": "https://api.minimax.io/v1/models"
       },
+      "canonical_id": "minimax/MiniMax-M4-Highspeed",
       "interfaces": [],
       "provider_model_id": "MiniMax-M4-Highspeed",
       "status": "active",

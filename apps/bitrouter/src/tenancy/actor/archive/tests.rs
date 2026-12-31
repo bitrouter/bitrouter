@@ -102,7 +102,7 @@ async fn live_owner_blocks_relocation_until_actual_release() -> Result<()> {
         .acquire(
             &receipt.tenant_id,
             &Limits {
-                active_executions: 1,
+                active_executions: Some(1),
                 queued_work: 0,
             },
         )

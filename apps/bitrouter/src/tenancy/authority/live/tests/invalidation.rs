@@ -89,7 +89,7 @@ fn invalid_owners_remain_charged_until_the_last_alias_drops() -> anyhow::Result<
         let value = view(&initial, "a")?;
         let payload = value.bytes;
         let budget = AuthorityViews {
-            entries: if entry_limit { 1 } else { 8 },
+            entries: Some(if entry_limit { 1 } else { 8 }),
             bytes: 3 * (memory::registry(2).map_err(failure)? + payload),
         };
         let authority = Authority::new(initial.clone(), &budget, Arc::new(AtomicBool::new(true)))

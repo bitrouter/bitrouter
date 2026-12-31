@@ -21,7 +21,7 @@ pub(super) fn tools(protocol: &str) -> (Value, Value) {
     }
 }
 
-fn sse(events: &[Value], named: bool) -> Result<String> {
+pub(super) fn sse(events: &[Value], named: bool) -> Result<String> {
     Ok(events
         .iter()
         .map(|event| {

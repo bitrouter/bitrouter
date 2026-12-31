@@ -130,7 +130,7 @@ fn full_view_budget_still_publishes_exact_revocation_for_loaded_absence() -> any
     facts.resource_lifecycle.absent(reference.clone());
     let view = View::new(facts, Vec::new()).map_err(failure)?;
     let budget = AuthorityViews {
-        entries: 1,
+        entries: Some(1),
         bytes: 3 * (memory::registry(1).map_err(failure)? + view.bytes),
     };
     let authority = Authority::new(initial.clone(), &budget, Arc::new(AtomicBool::new(true)))
@@ -168,10 +168,46 @@ fn full_view_budget_still_publishes_exact_revocation_for_loaded_absence() -> any
 }
 
 #[test]
+fn default_authority_keeps_more_than_512_distinct_live_execution_leases() -> anyhow::Result<()> {
+    let initial = header()?;
+    let authority = Authority::new(
+        initial.clone(),
+        &AuthorityViews::default(),
+        Arc::new(AtomicBool::new(true)),
+    )
+    .map_err(failure)?;
+    let mut leases = Vec::new();
+    for _ in 0..1025 {
+        leases.push(
+            authority
+                .register(view(&initial, "a")?, 0)
+                .map_err(failure)?,
+        );
+    }
+    let mut next = initial.clone();
+    next.revision = 2.try_into()?;
+    authority
+        .prepare(next, &[], None)
+        .map_err(failure)?
+        .publish()
+        .map_err(failure)?;
+    let mut guard = authority.read().map_err(failure)?;
+    for lease in &leases {
+        guard
+            .check(lease, |view| {
+                assert_eq!(view.facts.revision.get(), 2);
+                Ok(())
+            })
+            .map_err(failure)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn unloaded_resources_deny_and_dropped_owners_release_capacity() -> anyhow::Result<()> {
     let initial = header()?;
     let budget = AuthorityViews {
-        entries: 1,
+        entries: Some(1),
         ..AuthorityViews::default()
     };
     let authority = Authority::new(initial.clone(), &budget, Arc::new(AtomicBool::new(true)))

@@ -124,8 +124,8 @@ async fn bootstrap_backlog(count: usize, per_tenant: usize) -> Result<()> {
     drop((startup, proof, lease));
 
     let mut config = crate::config::tenancy::TenancyConfig::default();
-    config.capacity.receipts.unknown_instance = 1;
-    config.capacity.receipts.unknown_tenant = 1;
+    config.capacity.receipts.unknown_instance = Some(1);
+    config.capacity.receipts.unknown_tenant = Some(1);
     let mut previous = None;
     for _ in 0..2 {
         let owned =

@@ -111,12 +111,18 @@ impl State {
             .pending
             .lock()
             .map_err(|_| ErrorCode::AuthorityUnavailable)?;
-        if self.closed() || pending.len() >= super::super::MAX_PENDING_PUBLICATIONS {
+        if self.closed() {
             return Err(ErrorCode::CapacityExceeded);
         }
         if pending.contains_key(&delivery) {
             return Err(ErrorCode::InvalidRequest);
         }
+        // One marker belongs to an already admitted receipt owner. Its byte
+        // reservation remains held through Runtime::drain, including actor
+        // cleanup. Do not apply the independent local registry count here.
+        pending
+            .try_reserve(1)
+            .map_err(|_| ErrorCode::CapacityExceeded)?;
         let ticket = Ticket {
             owner,
             execution,
@@ -144,7 +150,7 @@ impl State {
         );
         Ok(ticket)
     }
-    /// Run before try_send, under the same marker lock used by abandonment.
+    /// Run after reserving mailbox space, immediately before transferring custody.
     pub(crate) fn queue(
         &self,
         ticket: &Ticket,
@@ -165,10 +171,6 @@ impl State {
         tenant.queued = true;
         row.receipt = Some(receipt.clone());
         Ok(())
-    }
-    /// A failed enqueue has no actor custody. A failed/abandoned reply does.
-    pub(crate) fn not_admitted(&self, ticket: &Ticket) {
-        self.release(ticket);
     }
     pub(crate) fn abandon(&self, ticket: &Ticket) {
         let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());

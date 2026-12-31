@@ -8,7 +8,7 @@ use bitrouter_ai::tenancy::operation::ErrorCode;
 
 fn limits(active: u16, queued: u16) -> Limits {
     Limits {
-        active_executions: active,
+        active_executions: Some(usize::from(active)),
         queued_work: queued,
     }
 }
@@ -20,9 +20,9 @@ fn narrow(
     queued: usize,
 ) -> Arc<Admission> {
     Admission::with_profile(Profile {
-        tenant_active,
+        tenant_active: Some(tenant_active),
         tenant_queue,
-        instance_active: active,
+        instance_active: Some(active),
         instance_queue: queued,
     })
 }
@@ -44,6 +44,51 @@ fn tenant_totals(admission: &Admission, tenant: &TenantId) -> (usize, usize) {
         .map_or((0, 0), |counts| (counts.active, counts.queued))
 }
 
+#[tokio::test(start_paused = true)]
+async fn default_count_limits_do_not_block_shared_tenant_or_its_sessions() -> Result<()> {
+    let admission = Admission::new();
+    let tenant: TenantId = "large".try_into()?;
+    let unlimited = Limits {
+        active_executions: None,
+        queued_work: 0,
+    };
+    let mut held = Vec::new();
+    for _ in 0..1025 {
+        let lease = admission
+            .acquire(&tenant, &unlimited)
+            .await
+            .map_err(failure)?;
+        let session = admission.session(&tenant).map_err(failure)?;
+        let upstream = session
+            .connect()
+            .ok_or_else(|| anyhow::anyhow!("upstream"))?;
+        held.push((
+            lease,
+            session,
+            upstream,
+            admission.ingress(64).map_err(failure)?,
+        ));
+    }
+    ensure!(totals(&admission) == (1025, 0, 1));
+    ensure!(matches!(
+        admission.acquire(&tenant, &limits(1025, 0)).await,
+        Err(ErrorCode::CapacityExceeded)
+    ));
+    ensure!(matches!(
+        admission.acquire(&tenant, &limits(0, 0)).await,
+        Err(ErrorCode::CapacityExceeded)
+    ));
+    drop(held.pop());
+    let replacement = admission
+        .acquire(&tenant, &limits(1025, 0))
+        .await
+        .map_err(failure)?;
+    drop((held, replacement));
+    admission.wait_drained().await;
+    ensure!(totals(&admission) == (0, 0, 0));
+    Ok(())
+}
+
 #[test]
 fn lease_and_controller_are_send_sync() {
     fn send_sync<T: Send + Sync>() {}
@@ -54,8 +99,8 @@ fn lease_and_controller_are_send_sync() {
 #[tokio::test(start_paused = true)]
 async fn configured_execution_budget_can_cross_the_old_instance_limit() -> Result<()> {
     let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-    config.execution.instance_active = 160;
-    config.execution.tenant_active = 40;
+    config.execution.instance_active = Some(160);
+    config.execution.tenant_active = Some(40);
     config.execution.instance_queue = 0;
     config.execution.tenant_queue = 0;
     config.validate()?;
@@ -97,7 +142,7 @@ async fn configured_execution_budget_can_cross_the_old_instance_limit() -> Resul
 #[test]
 fn ingress_enforces_configured_count_and_bytes_independently() -> Result<()> {
     let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-    config.ingress.requests = 2;
+    config.ingress.requests = Some(2);
     config.ingress.bytes = 20;
     config.validate()?;
     let admission = Admission::configured(&config);
@@ -127,8 +172,8 @@ fn ingress_enforces_configured_count_and_bytes_independently() -> Result<()> {
 #[tokio::test(start_paused = true)]
 async fn queue_uses_operator_wait_budget_and_request_deadline() -> Result<()> {
     let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-    config.execution.instance_active = 1;
-    config.execution.tenant_active = 1;
+    config.execution.instance_active = Some(1);
+    config.execution.tenant_active = Some(1);
     config.execution.queue_wait_ms = 20;
     config.validate()?;
     let admission = Admission::configured(&config);
@@ -193,7 +238,7 @@ async fn request_deadline_precedes_queue_timeout_and_free_capacity() -> Result<(
 
 #[tokio::test(start_paused = true)]
 async fn fixed_profile_bounds_tenant_and_instance_totals() -> Result<()> {
-    let admission = Admission::new();
+    let admission = narrow(16, 32, 128, 256);
     let requested = limits(128, 256);
     let no_queue = limits(128, 0);
     let tenants = (0..8)
@@ -500,8 +545,8 @@ mod receipts;
 #[test]
 fn sessions_share_tenant_and_instance_budgets() -> Result<()> {
     let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
-    config.sessions.instance_connections = 3;
-    config.sessions.tenant_connections = 2;
+    config.sessions.instance_connections = Some(3);
+    config.sessions.tenant_connections = Some(2);
     config.sessions.instance_bytes = 12;
     config.sessions.tenant_bytes = 10;
     config.validate()?;

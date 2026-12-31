@@ -5,6 +5,16 @@ BRO inference endpoints (`bro --endpoint`) do not select a control host or move 
 The client needs only a named endpoint and its control-token environment variable.
 Provider credentials, router config, and metering stay on the server.
 
+## Inference concurrency
+
+The gateway applies no default count limit to active executions, HTTP requests,
+connections or WebSocket sessions. Storage, upload and session byte budgets still
+apply. To bound execution at startup set `tenancy.capacity.execution.instance_active`
+and optionally `tenant_active`. A managed configuration requires the
+`limits.active_executions` key. Use `null` for no extra limit, a positive integer
+for a finite limit, or zero to disable execution. Upgrade the gateway before
+sending null to older installations. Explicit host limits still apply.
+
 ## Host credentials
 
 Keep the listener on loopback behind an existing private tunnel or TLS proxy:

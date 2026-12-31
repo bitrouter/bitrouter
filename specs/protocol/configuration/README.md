@@ -149,6 +149,16 @@ requests, and registry documents do not carry it. Writers omit it when false,
 which preserves existing serialized compatibility and retained target encodings.
 Remove it before downgrading to a reader that does not know it.
 
+`reasoning_placeholder` exists for all three protocols and defaults to false.
+Set it only for a target that refuses replayed tool calls without the reasoning
+that led to them, as DeepSeek does for calls it did not issue itself. The gateway
+then adds blank reasoning to each assistant turn that calls tools and carries
+none: an empty Chat `reasoning_content`, an empty Messages `thinking` block, or a
+Responses `reasoning` item whose text is one space, ahead of the turn. Reasoning
+the caller sent is kept. The setting adds nothing to other turns and proves
+nothing about origin. Registry documents do not carry it, and writers omit it
+when false. Remove it before downgrading to a reader that does not know it.
+
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
 `stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
 to false. These opt-ins preserve existing configured providers' behavior when
@@ -262,27 +272,31 @@ candidate order, admission profiles and attempt limit.
 ### Process capacity
 
 `tenancy.capacity` contains startup-only operator resource budgets. Omission
-preserves finite defaults; an empty nested mapping preserves that group's
-defaults. Unknown fields, null numeric values, fractions, negative values,
+preserves the defaults; an empty nested mapping preserves that group's
+defaults. Unknown fields, null required numeric values, fractions, negative values,
 arithmetic overflow and values outside the consumer's representable range are
 rejected. These settings do not impose limits on the number of persisted tenants,
 principals, bindings, credentials, resource revisions or retained history rows.
 
 | Group | Default fields and units |
 | --- | --- |
-| `execution` | `instance_active: 128`, `tenant_active: 16`, `instance_queue: 256`, `tenant_queue: 32`, `queue_wait_ms: 5000` |
-| `ingress` | `requests: 128`, `bytes: 67108864` |
+| `execution` | `instance_active: null`, `tenant_active: null`, `instance_queue: 256`, `tenant_queue: 32`, `queue_wait_ms: 5000` |
+| `ingress` | `requests: null`, `bytes: 67108864` |
 | `management` | `queue: 16`, `safety_queue: 8`, `reads: 8` |
 | `caches` | `execution_entries: 64`, `execution_bytes: 134217728`, `credential_entries: 256`, `credential_bytes: 8388608` |
-| `authority_views` | `entries: 512`, `bytes: 67108864`, including publication staging headroom |
+| `authority_views` | `entries: null`, `bytes: 67108864`, including publication staging headroom |
 | `routing` | `entries: 2048`, `bytes: 67108864` |
-| `receipts` | `high_water_bytes: 8589934592`, `admission_free_bytes: 805306368`, `maintenance_free_bytes: 268435456`, `unknown_instance: 1000`, `unknown_tenant: 100` |
-| `transport` | `connections: 256`, `header_timeout_ms: 30000` |
-| `sessions` | `instance_connections: 128`, `tenant_connections: 16`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456`, `instance_upstream_connections: 256`, `tenant_upstream_connections: 32` |
+| `receipts` | `high_water_bytes: 8589934592`, `admission_free_bytes: 805306368`, `maintenance_free_bytes: 268435456`, `unknown_instance: null`, `unknown_tenant: null` |
+| `transport` | `connections: null`, `header_timeout_ms: 30000` |
+| `sessions` | `instance_connections: null`, `tenant_connections: null`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456`, `instance_upstream_connections: null`, `tenant_upstream_connections: null` |
 
-Only execution queue counts accept zero, meaning no waiting. Other resource
+Fields with a null default have no count limit unless a positive integer is configured.
+The receipt high-water budget still reserves 4 MiB per active execution. The
+completion channel holds one slot per possible active receipt owner. An explicit
+execution limit can narrow this count. Only execution queue counts accept zero,
+meaning no waiting. Other resource
 counts, byte budgets and durations are positive. Tenant execution, unknown and
-session budgets MUST NOT exceed their corresponding instance budgets. Admission free
+session budgets MUST NOT exceed their corresponding instance budgets when both are set. Admission free
 space MUST exceed the maintenance reserve. Count/byte products and sums MUST be
 checked before allocation or permit construction. Runtime implementation limits,
 such as the semaphore's representable permit count, are checked explicitly;
@@ -300,9 +314,10 @@ cache payload bytes; the implementation guide describes allocation ownership.
 `authority_views.bytes` includes publication headroom: one third is available
 for leased and optionally retained facts and two thirds for staged replacements
 and construction overlap. The storage is allocated lazily; directory entries are
-not preallocated. `authority_views.entries` bounds simultaneously retained views,
-not stored identities. Pressure releases optional retention before refusing new
-allocation; active leases keep their ownership. Routing send ownership derives from
+not preallocated. Each execution can hold a distinct authorization view. By
+default, only the byte budget limits these views. Setting `authority_views.entries`
+also limits simultaneously retained views. Pressure releases optional retention
+before refusing new allocation. Active leases keep their ownership. Routing send ownership derives from
 `execution.instance_active`; there is no separate routing-in-flight setting.
 
 With tenancy enabled, the local inference listener uses

@@ -102,6 +102,12 @@ For vLLM or SGLang, add
 model. The server then reports usage on every streamed chunk, so interrupted or
 cancelled streams keep the counts reached so far.
 
+DeepSeek refuses tool calls it did not issue when they come back without
+reasoning, for example after a conversation moves to it from another model. Add
+`compatibility: { chat_completions: { reasoning_placeholder: true } }` to the
+model, and the gateway sends blank reasoning with those calls. Use `messages` or
+`responses` instead for a model reached through that protocol.
+
 `api_protocol` chooses an implemented adapter; a URL or protocol label does not
 implement an arbitrary new wire format.
 

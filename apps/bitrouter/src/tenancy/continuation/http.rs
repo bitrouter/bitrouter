@@ -57,20 +57,24 @@ impl Port {
         }
         Ok(())
     }
-    async fn send(&self, work: Work, deadline: Instant) -> Result<Reply, ErrorCode> {
+    async fn slot(&self, deadline: Instant) -> Result<mpsc::Permit<'_, ActorJob>, ErrorCode> {
         self.available(deadline)?;
+        let slot = tokio::time::timeout_at(deadline, self.sender.reserve())
+            .await
+            .map_err(|_| ErrorCode::CapacityExceeded)?
+            .map_err(|_| ErrorCode::AuthorityUnavailable)?;
+        self.available(deadline)?;
+        Ok(slot)
+    }
+    async fn send(&self, work: Work, deadline: Instant) -> Result<Reply, ErrorCode> {
+        let slot = self.slot(deadline).await?;
         let (reply, receive) = oneshot::channel();
-        self.sender
-            .try_send(ActorJob::Continuation(Box::new(Job {
-                origin: self.origin.clone(),
-                deadline,
-                work,
-                reply,
-            })))
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => ErrorCode::CapacityExceeded,
-                mpsc::error::TrySendError::Closed(_) => ErrorCode::AuthorityUnavailable,
-            })?;
+        slot.send(ActorJob::Continuation(Box::new(Job {
+            origin: self.origin.clone(),
+            deadline,
+            work,
+            reply,
+        })));
         tokio::time::timeout_at(deadline, receive)
             .await
             .map_err(|_| ErrorCode::AuthorityUnavailable)?
@@ -85,12 +89,11 @@ impl Port {
         if self.state.closed() {
             return Err(ErrorCode::AuthorityUnavailable);
         }
-        let permit = self
-            .reads
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ErrorCode::CapacityExceeded)?;
         let deadline = access.deadline();
+        let permit = tokio::time::timeout_at(deadline, self.reads.clone().acquire_owned())
+            .await
+            .map_err(|_| ErrorCode::CapacityExceeded)?
+            .map_err(|_| ErrorCode::AuthorityUnavailable)?;
         match self
             .send(
                 Work::Resolve {
@@ -113,10 +116,10 @@ impl Port {
         receipt: &RequiredFinalizationReceipt,
         deadline: Instant,
     ) -> Result<bool, ErrorCode> {
-        self.available(deadline)?;
+        let slot = self.slot(deadline).await?;
+        // Wait before setting queued. Once custody transfers, no await may
+        // intervene before sending, even if the caller has disconnected.
         self.state.queue(&ticket, receipt)?;
-        // Admission is synchronously decided so a failed enqueue releases only
-        // this generation; once sent, timeout/drop cannot release its marker.
         let (reply, receive) = oneshot::channel();
         let job = Job {
             origin: self.origin.clone(),
@@ -127,13 +130,7 @@ impl Port {
             },
             reply,
         };
-        if let Err(error) = self.sender.try_send(ActorJob::Continuation(Box::new(job))) {
-            self.state.not_admitted(&ticket);
-            return Err(match error {
-                mpsc::error::TrySendError::Full(_) => ErrorCode::CapacityExceeded,
-                mpsc::error::TrySendError::Closed(_) => ErrorCode::AuthorityUnavailable,
-            });
-        }
+        slot.send(ActorJob::Continuation(Box::new(job)));
         #[cfg(test)]
         if self.state.take_lost_reply() {
             // Lose the real oneshot receiver after successful mailbox admission.

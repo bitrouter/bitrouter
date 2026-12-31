@@ -486,7 +486,7 @@ pub(super) async fn exercise(
     late_reads(h, &ledger, &retained.head, TOKEN).await?;
     if !large {
         let default_unknown = h.config.capacity.receipts.unknown_tenant;
-        h.config.capacity.receipts.unknown_tenant = 2;
+        h.config.capacity.receipts.unknown_tenant = Some(2);
         h.restart().await?;
         let pin = h
             .fixture
@@ -504,7 +504,7 @@ pub(super) async fn exercise(
                 .acquire(
                     &h.fixture.tenant,
                     &bitrouter_ai::tenancy::configuration::Limits {
-                        active_executions: 1,
+                        active_executions: Some(1),
                         queued_work: 0,
                     }
                 )

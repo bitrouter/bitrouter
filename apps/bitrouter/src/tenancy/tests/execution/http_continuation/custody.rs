@@ -161,11 +161,11 @@ async fn losing_queued_waiter_retains_marker_until_acknowledged_release() -> Res
 }
 
 #[tokio::test]
-async fn pending_reservations_are_bounded_and_close_does_not_forge_cleanliness() -> Result<()> {
+async fn pending_reservations_cross_512_and_close_does_not_forge_cleanliness() -> Result<()> {
     let (ready, server, state, owner) = fixture().await?;
     let result: Result<()> = async {
         let mut tickets = Vec::new();
-        for id in 0..256_u64 {
+        for id in 0..1025_u64 {
             let ticket = state
                 .reserve(
                     owner.clone(),
@@ -173,17 +173,17 @@ async fn pending_reservations_are_bounded_and_close_does_not_forge_cleanliness()
                     encode_gateway_continuation_id(&format!("request-{id}"))?,
                     id,
                 )
-                .map_err(|_| anyhow::anyhow!("bounded reservation"))?;
+                .map_err(|_| anyhow::anyhow!("tenant reservation"))?;
             tickets.push(ticket);
         }
         ensure!(matches!(
             state.reserve(
                 owner.clone(),
-                "overflow".try_into()?,
-                encode_gateway_continuation_id("overflow")?,
+                "duplicate".try_into()?,
+                encode_gateway_continuation_id("duplicate")?,
                 256
             ),
-            Err(ErrorCode::CapacityExceeded)
+            Err(ErrorCode::InvalidRequest)
         ));
         let first = tickets.first().context("first reservation")?;
         state

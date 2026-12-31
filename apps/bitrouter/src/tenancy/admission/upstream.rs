@@ -12,8 +12,8 @@ use tokio_util::sync::CancellationToken;
 
 /// Every open connection of the instance.
 pub(super) struct Connections {
-    tenant_limit: usize,
-    instance_limit: usize,
+    tenant_limit: Option<usize>,
+    instance_limit: Option<usize>,
     state: Mutex<State>,
 }
 
@@ -71,10 +71,10 @@ impl Connections {
     pub(super) fn claim(self: &Arc<Self>, tenant: &TenantId) -> Option<Place> {
         let mut state = self.state();
         let held = state.open.values().filter(|open| open.tenant == *tenant);
-        if held.count() >= self.tenant_limit && !state.evict(Some(tenant)) {
+        if self.tenant_limit.is_some_and(|n| held.count() >= n) && !state.evict(Some(tenant)) {
             return None;
         }
-        if state.open.len() >= self.instance_limit && !state.evict(None) {
+        if self.instance_limit.is_some_and(|n| state.open.len() >= n) && !state.evict(None) {
             return None;
         }
         let id = state.tick();
@@ -145,8 +145,8 @@ mod tests {
     #[test]
     fn idle_connections_make_room_in_least_recently_used_order() -> Result<()> {
         let connections = Connections::new(&crate::config::tenancy::capacity::Sessions {
-            tenant_upstream_connections: 2,
-            instance_upstream_connections: 3,
+            tenant_upstream_connections: Some(2),
+            instance_upstream_connections: Some(3),
             ..Default::default()
         });
         let (one, two): (TenantId, TenantId) = ("one".try_into()?, "two".try_into()?);

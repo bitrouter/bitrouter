@@ -279,8 +279,8 @@ fn conversion_errors_keep_reports_and_project_request_vs_output_status()
         ConversionDisposition, ConversionLocation, ConversionStage,
     };
     let native = serde_json::json!({"type":"reasoning","id":"rs-secret","summary":[],"encrypted_content":"opaque-secret"});
-    let source = ResponsesAdapter
-        .parse_request(serde_json::json!({"model":"fixture","input":[native.clone()]}))?;
+    let source =
+        ResponsesAdapter.parse_request(serde_json::json!({"model":"fixture","input":[native]}))?;
     let report = request_admission(&source, &ApiProtocol::Responses);
     let request_error = BitrouterError::from(ModelError::Incompatible {
         report: report.clone(),
@@ -294,7 +294,9 @@ fn conversion_errors_keep_reports_and_project_request_vs_output_status()
     assert!(
         matches!(&request_error,BitrouterError::Incompatible {report: retained} if retained == &report)
     );
-    let result = ResponsesAdapter.parse_response(serde_json::json!({"output":[native]}))?;
+    let clock =
+        serde_json::json!({"type":"clock_call","id":"clock-secret","call_id":"clock-call-secret"});
+    let result = ResponsesAdapter.parse_response(serde_json::json!({"output":[clock.clone()]}))?;
     let error = ChatCompletionsAdapter
         .render_response(&result, &source, "request-id")
         .err()
@@ -314,13 +316,7 @@ fn conversion_errors_keep_reports_and_project_request_vs_output_status()
         ConversionDisposition::FailOutput
     );
     let mut encoder = ChatCompletionsAdapter.stream_encoder("request-id", "fixture");
-    let part = bitrouter_ai::types::StreamPart::ReasoningEnd {
-        id: "rs-secret".into(),
-        signature: None,
-        native: Some(bitrouter_ai::types::NativeReasoning::Responses(
-            serde_json::json!({"type":"reasoning","encrypted_content":"opaque-secret"}),
-        )),
-    };
+    let part = bitrouter_ai::types::StreamPart::ResponsesItem { item: clock };
     let error = encoder
         .encode(&part)
         .err()

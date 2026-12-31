@@ -141,6 +141,9 @@ struct Session {
 
 impl Session {
     async fn start(enabled: bool) -> Result<Self> {
+        Self::with_upstream_limit(enabled, None).await
+    }
+    async fn with_upstream_limit(enabled: bool, limit: Option<usize>) -> Result<Self> {
         let provider = Arc::new(Provider::default());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}/v1", listener.local_addr()?);
@@ -161,6 +164,11 @@ impl Session {
             model(),
         )
         .await?;
+        if let Some(limit) = limit {
+            let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
+            config.sessions.tenant_upstream_connections = Some(limit);
+            fixture.restart_with_capacity(config).await?;
+        }
         fixture.service.execution_settings.upstream_websocket = enabled;
         let revision = draft(&fixture, &route, "upstream-websocket-draft", 32).await?;
         let issued = fixture.issue("upstream-websocket-user").await?;
@@ -660,14 +668,14 @@ async fn a_refused_handshake_is_not_an_attempt() -> Result<()> {
 
 #[tokio::test]
 async fn turns_use_http_while_every_connection_is_busy() -> Result<()> {
-    let session = Session::start(true).await?;
+    let session = Session::with_upstream_limit(true, Some(32)).await?;
     let fixture = &session.ready.fixture;
     let slot = fixture
         .service
         .admission
         .session(&fixture.tenant)
         .map_err(|code| anyhow::anyhow!("{code:?}"))?;
-    let mut places: Vec<_> = std::iter::from_fn(|| slot.connect()).collect();
+    let mut places: Vec<_> = std::iter::from_fn(|| slot.connect()).take(33).collect();
     ensure!(places.len() == 32, "{} places", places.len());
     let mut client = session.connect().await?;
     client.ask(&create(MODEL, None, "one")).await?;

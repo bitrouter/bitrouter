@@ -113,6 +113,16 @@
             "max_output_tokens": 16384
           },
           "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.8
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.0
+            }
+          },
           "protocol": "chat_completions",
           "reasoning_effort": {
             "levels": [
@@ -135,6 +145,16 @@
             "max_output_tokens": 16384
           },
           "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.8
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.0
+            }
+          },
           "protocol": "responses",
           "reasoning_effort": {
             "levels": [
@@ -147,6 +167,78 @@
         }
       ],
       "provider_model_id": "qwen/qwen3.8-27b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "openai/gpt-oss-20b",
+      "interfaces": [
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 65536
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.09,
+              "no_cache": 0.17
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.36
+            }
+          },
+          "protocol": "chat_completions",
+          "reasoning_effort": {
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        },
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 65536
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.09,
+              "no_cache": 0.17
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.36
+            }
+          },
+          "protocol": "responses",
+          "reasoning_effort": {
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
+      "provider_model_id": "openai/gpt-oss-20b",
       "status": "active",
       "sync": {
         "field_owners": {}

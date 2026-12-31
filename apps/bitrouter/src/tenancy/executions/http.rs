@@ -274,7 +274,9 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
             {
                 return Err(missing());
             }
-            let _permit = service.read_permit()?;
+            let _permit = service
+                .execution_read_permit(tokio::time::Instant::now() + MANAGEMENT_TIMEOUT)
+                .await?;
             let saved = tokio::time::timeout(
                 MANAGEMENT_TIMEOUT,
                 super::retained::read(&service.db, &owner, &execution, with_body),
@@ -793,7 +795,9 @@ async fn cancel(service: &Service, owner: &Arc<Owner>, id: &str) -> Result<Respo
 }
 
 async fn lookup(service: &Service, owner: &Owner, id: &str) -> Result<Option<Claim>, Rejection> {
-    let _permit = service.read_permit()?;
+    let _permit = service
+        .execution_read_permit(tokio::time::Instant::now() + MANAGEMENT_TIMEOUT)
+        .await?;
     tokio::time::timeout(MANAGEMENT_TIMEOUT, store::get(&service.db, &owner.key(id)))
         .await
         .map_err(|_| unavailable())?
@@ -964,7 +968,9 @@ async fn read_terminal(
     owner: &Owner,
     execution: &bitrouter_ai::tenancy::identity::ExecutionId,
 ) -> Result<Option<crate::tenancy::receipts::store::format::Terminal>, Rejection> {
-    let _permit = service.read_permit()?;
+    let _permit = service
+        .execution_read_permit(tokio::time::Instant::now() + MANAGEMENT_TIMEOUT)
+        .await?;
     tokio::time::timeout(
         MANAGEMENT_TIMEOUT,
         lookup_terminal(&service.db, &owner.installation, &owner.tenant, execution),
@@ -1150,7 +1156,8 @@ async fn reasoning_origins(
     .await;
     let read = async {
         let _permit = service
-            .read_permit()
+            .execution_read_permit(tokio::time::Instant::now() + MANAGEMENT_TIMEOUT)
+            .await
             .map_err(|_| anyhow::anyhow!("no read permit"))?;
         tokio::time::timeout(
             MANAGEMENT_TIMEOUT,

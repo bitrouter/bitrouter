@@ -417,7 +417,7 @@ fn configured(
 ) -> Result<Arc<Runtime>, Box<dyn std::error::Error>> {
     Ok(Arc::new(Runtime::configured(
         &crate::config::tenancy::capacity::Routing { entries, bytes },
-        active,
+        Some(active),
     )?))
 }
 
