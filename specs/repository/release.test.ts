@@ -97,7 +97,16 @@ test("Homebrew formulae are published when the changelog exceeds the environment
   }
 }, 30_000);
 
-// Run the real step with real Bun against a local registry.
+test("the npm job authenticates as a trusted publisher without a stored token", () => {
+  const job = workflow("release").jobs["publish-npm"];
+  expect(job.permissions).toEqual({ contents: "read", "id-token": "write" });
+  expect(JSON.stringify(job)).not.toContain("secrets.");
+  const node = job.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/setup-node@"));
+  expect(Number(node.with["node-version"])).toBeGreaterThanOrEqual(24);
+});
+
+// Run the real step with real npm against a local registry. A local token stands
+// in for the trusted publishing exchange, which older npm versions do not support.
 test("the npm package is published from its tarball", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bitrouter-npm-"));
   const published: { name: string; tags: object; access: string; token: string | null }[] = [];
@@ -127,14 +136,13 @@ test("the npm package is published from its tarball", async () => {
     expect(Bun.spawnSync(["tar", "czf", tarball, "package"], { cwd: dir }).exitCode).toBe(0);
     rmSync(join(dir, "package"), { recursive: true });
     const step = releaseStep("publish-npm", "Publish npm package");
-    expect(Object.keys(step.env).sort()).toEqual(["NPM_CONFIG_REGISTRY", "NPM_CONFIG_TOKEN"]);
+    writeFileSync(join(dir, ".npmrc"), `//${registry.url.host}/:_authToken=test-token\n`);
     const publish = Bun.spawn(["bash", "-e", "-c", step.run], {
       cwd: dir,
       env: {
         PATH: process.env.PATH,
         HOME: dir,
         NPM_CONFIG_REGISTRY: registry.url.href,
-        NPM_CONFIG_TOKEN: "test-token",
       },
       stderr: "pipe",
     });

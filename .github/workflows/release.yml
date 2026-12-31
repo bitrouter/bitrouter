@@ -392,13 +392,17 @@ jobs:
           done < "$releases"
           git push
 
+  # npm trusts this repository and workflow filename to publish bitrouter-bro, so
+  # there is no npm token to store or renew. Renaming this file breaks that trust.
+  # https://docs.npmjs.com/trusted-publishers
   publish-npm:
     needs:
       - plan
       - host
     runs-on: "ubuntu-22.04"
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: read
+      id-token: write
     if: >-
       ${{ contains(fromJson(needs.plan.outputs.val).releases.*.app_name, 'bitrouter') &&
           contains(fromJson(needs.plan.outputs.val).releases.*.app_name, 'bitrouter-bro') &&
@@ -410,16 +414,13 @@ jobs:
           pattern: artifacts-*
           path: npm/
           merge-multiple: true
-      - uses: oven-sh/setup-bun@v2
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 includes.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - name: Publish npm package
-        run: |
-          # Bun requires a package.json in the working directory even when
-          # publishing a tarball, whose own manifest it then uses.
-          echo '{}' > package.json
-          bun publish --access public --tag latest ./npm/bitrouter-bro-npm-package.tar.gz
-        env:
-          NPM_CONFIG_REGISTRY: https://registry.npmjs.org
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # npm reports why a trusted publishing exchange failed only at this log level.
+        run: npm publish --loglevel verbose --access public --tag latest ./npm/bitrouter-bro-npm-package.tar.gz
 
   announce:
     needs:
