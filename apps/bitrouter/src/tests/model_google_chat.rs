@@ -8,6 +8,7 @@ use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
 use crate::gateway::model::stream::collect::collect_generate;
 use crate::gateway::model::target::ModelTarget;
+use bitrouter_ai::conversion::conversion_report::{ConversionLocation, ConversionReason};
 use bitrouter_ai::conversion::protocol::SseEvent;
 use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::{ApiProtocol, Content, Message, Prompt, Role, ToolResultOutput};
@@ -417,6 +418,48 @@ fn google_target_refuses_unproven_constraints_without_rewriting_source() -> Test
     }
     let source = ChatCompletionsAdapter.parse_request(json!({"model":"fixture","messages":[{"role":"assistant","content":"x","extra_content":{"google":{"thought_signature":"opaque"}}}]}));
     assert!(source.is_err());
+    Ok(())
+}
+
+#[test]
+fn google_target_refuses_strict_tools_from_messages() -> TestResult {
+    use crate::gateway::model::protocol::messages::MessagesAdapter;
+    let selected = target("https://google-fixture.test");
+    let mut unrelated = selected.clone();
+    unrelated.compatibility.chat_completions.google_extensions = false;
+    let source = |strict: Option<bool>| {
+        let mut tool = json!({"name":"f","input_schema":{"type":"object","properties":{"x":{"type":"string"}}}});
+        if let Some(strict) = strict {
+            tool["strict"] = strict.into();
+        }
+        MessagesAdapter.parse_request(json!({"model":"fixture","max_tokens":16,"messages":[{"role":"user","content":"keep"}],"tools":[tool]}))
+    };
+
+    let strict = source(Some(true))?;
+    let error = render_request(&selected, &strict, false)
+        .err()
+        .ok_or("strict Messages tool admitted")?;
+    let ModelError::Incompatible { report } = error else {
+        return Err("lost strict conversion report".into());
+    };
+    assert_eq!(report.issues.len(), 1);
+    assert_eq!(
+        report.issues[0].reason,
+        ConversionReason::ToolSchemaProjectionUnclassified
+    );
+    assert_eq!(
+        report.issues[0].location,
+        ConversionLocation::ToolDefinition { tool: 0 }
+    );
+    // Other Chat targets still receive the enforcement flag.
+    assert_eq!(
+        render_request(&unrelated, &strict, false)?["tools"][0]["function"]["strict"],
+        true
+    );
+    // Tools that do not require enforcement stay eligible.
+    for relaxed in [None, Some(false)] {
+        assert!(render_request(&selected, &source(relaxed)?, false).is_ok());
+    }
     Ok(())
 }
 

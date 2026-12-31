@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages requests with a `strict: true` tool no longer route to Gemini models
+  that use Google's Chat extensions, where strict enforcement is unproven.
+  Chat Completions and Responses requests already followed this rule. Routing
+  uses another compatible target, or refuses the request if none exists.
 - **Streaming router tool loops number Responses output once.** A streaming
   Responses client of a router tool loop (such as hosted sandbox tools) whose
   Responses upstream assigns item ids got `response.failed`
