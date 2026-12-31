@@ -32,6 +32,10 @@ const BLOCK_EXTRA: &str = "blockExtra";
 const BLOCK_TYPE: &str = "type";
 /// `provider_metadata["anthropic"]` key holding the response `container`.
 pub(super) const CONTAINER: &str = "container";
+/// `provider_metadata["anthropic"]` key holding the matched `stop_sequence`.
+pub(super) const STOP_SEQUENCE: &str = "stopSequence";
+/// `provider_metadata["anthropic"]` key holding the native `stop_details`.
+pub(super) const STOP_DETAILS: &str = "stopDetails";
 
 /// Canonical fields of a `tool_use` / `server_tool_use` block.
 pub(super) const TOOL_USE_FIELDS: [&str; 5] = ["type", "id", "name", "input", "cache_control"];

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Messages answers from a Messages upstream keep their native stop fields.
+  Streams no longer drop `stop_details` or turn a `stop_sequence` stop into
+  `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
+  every member instead of only `category` and `explanation`. Complete responses
+  now always include both fields, null when there is nothing to report.
+
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 
 

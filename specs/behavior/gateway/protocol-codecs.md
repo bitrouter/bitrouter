@@ -353,6 +353,18 @@ results and non-default block attributes; a `caller` of type `direct` remains
 portable. This adds no container affinity or code execution. Verification:
 [server result, attribute and container roundtrips and refusals](../../../crates/bitrouter-ai/tests/messages_native_blocks.rs).
 
+Messages stop fields survive the same wire. The native `stop_reason`, the
+matched `stop_sequence` and the whole `stop_details` object, including members
+this codec does not know, are kept in `provider_metadata["anthropic"]` and
+rendered back. A complete response always has `stop_sequence` and
+`stop_details`, null when there is nothing to report. In SSE both are read from
+and written to `message_delta.delta`, which always has `stop_sequence` and has
+`stop_details` only when the upstream reported one. `stop_sequence` is rendered
+only with a `stop_sequence` stop, and native `stop_details` only when its `type`
+names the rendered `stop_reason`, so an earlier turn of a router tool loop never
+describes a later stop. Other wires receive only the portable finish reason.
+Verification: [native stop fields](../../../crates/bitrouter-ai/tests/messages_stop_fields.rs).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
