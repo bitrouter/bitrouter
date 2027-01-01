@@ -14,6 +14,7 @@ use super::classify::{RouterCall, TurnDisposition, classify_turn, permits_tool_e
 use super::config::ServerToolLoopConfig;
 use super::toolset::{ToolContext, ToolsetRegistry};
 use crate::gateway::error::{BitrouterError, Result};
+use crate::gateway::pipeline::resumption::drop_used_token;
 use crate::gateway::pipeline::types::ExecutionResult;
 use bitrouter_ai::types::{
     Content, FinishReason, Message, Prompt, ProviderMetadata, Role, ServerToolCall, ServerToolKind,
@@ -306,6 +307,7 @@ fn append_turn(working: &mut Prompt, assistant_content: Vec<Content>, tool_resul
         role: Role::Tool,
         content: tool_results,
     });
+    drop_used_token(working);
 }
 
 /// Combine independent writes. Legacy counts use the default five-minute class.
@@ -843,6 +845,37 @@ mod tests {
         assert!(
             matches!(&working.tools[0], Tool::ProviderDefined { name, .. } if name == "search")
         );
+    }
+
+    #[tokio::test]
+    async fn a_resumption_token_reaches_only_the_first_turn() -> Result<()> {
+        let loop_ = loop_with(&["search"], false, ServerToolLoopConfig::default());
+        let upstream = ScriptedUpstream::new(vec![
+            exec(vec![tool_call("search")]),
+            exec(vec![text("the answer")]),
+        ]);
+        let mut base = base_prompt();
+        base.params.extra_protocol = Some(bitrouter_ai::types::ApiProtocol::Messages);
+        base.params.extra.insert(
+            "resumption".into(),
+            serde_json::json!({"type":"enabled","token":"opaque"}),
+        );
+        loop_
+            .run_with_provenance(&base, &tool_ctx(), &upstream)
+            .await?;
+        let sent: Vec<_> = upstream
+            .seen()
+            .iter()
+            .map(|prompt| prompt.params.extra["resumption"].clone())
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                serde_json::json!({"type":"enabled","token":"opaque"}),
+                serde_json::json!({"type":"enabled"}),
+            ]
+        );
+        Ok(())
     }
 
     #[tokio::test]

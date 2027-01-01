@@ -2024,6 +2024,13 @@ impl Pipeline {
         }
         let operation = ctx.operation();
         let resolution = binding.resolution;
+        if resolution.policy.is_some()
+            && ctx
+                .generation_prompt()
+                .is_some_and(super::resumption::carries_token)
+        {
+            return Err(super::resumption::unpinned());
+        }
         if let Some(policy) = resolution.policy.as_deref() {
             for selector in self
                 .model_selectors
@@ -2088,7 +2095,10 @@ impl Pipeline {
         let provider_file = ctx
             .generation_prompt()
             .is_some_and(super::file_reference::carries_provider_file);
-        prefs.provider_file_reference = provider_file;
+        let resumption = ctx
+            .generation_prompt()
+            .is_some_and(super::resumption::carries_token);
+        prefs.account_bound = provider_file || resumption;
         let mut chain = self
             .routing_table
             .route_resolved(ctx.model(), &prefs, ctx.caller())
@@ -2136,9 +2146,13 @@ impl Pipeline {
                 ctx.inbound_protocol().as_ref(),
             )?;
         }
+        if resumption {
+            super::resumption::pin_route(&mut chain)?;
+        }
         // Application video IDs do not pin a file account, but caller-driven
         // video still permits only one physical generation per submission.
         if provider_file
+            || resumption
             || ctx
                 .generation_prompt()
                 .is_some_and(bitrouter_ai::conversion::protocol::responses::has_client_video)
@@ -2670,7 +2684,8 @@ impl Pipeline {
         }) {
             return FallbackDecision::Fail(err.clone());
         }
-        // File authority and caller-driven video both forbid another generation.
+        // File and resumption authority and caller-driven video all forbid
+        // another generation.
         if ctx
             .extension::<super::file_reference::SingleDispatch>()
             .is_some()

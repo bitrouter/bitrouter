@@ -84,9 +84,11 @@ pub struct MessagesOutputConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
     pub effort: Option<ReasoningEffort>,
+    /// Unmodelled members in the order received. Anthropic compares that order
+    /// when a request resumes a paused turn.
     #[serde(flatten)]
     #[cfg_attr(feature = "schema", schemars(skip))]
-    pub extra: std::collections::HashMap<String, serde_json::Value>,
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Messages `output_config.format`
@@ -148,10 +150,11 @@ pub struct MessagesTool {
     /// Server-tool configuration keys (e.g. `max_uses`, `allowed_domains`,
     /// `display_width_px`) for a provider-defined tool. Preserved verbatim.
     /// Skipped from the published schema — the documented contract is the typed
-    /// client-tool shape.
+    /// client-tool shape. Members keep the order received: Anthropic compares
+    /// it when a request resumes a paused turn.
     #[serde(flatten)]
     #[cfg_attr(feature = "schema", schemars(skip))]
-    pub extra: HashMap<String, serde_json::Value>,
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 // https://platform.claude.com/docs/en/api/messages
