@@ -306,6 +306,9 @@ pub fn validate_content(content: &Content) -> Result<bool> {
         }
         | Content::ToolApprovalResponse {
             provider_metadata, ..
+        }
+        | Content::McpToolListing {
+            provider_metadata, ..
         } => provider_metadata,
         _ => return Ok(false),
     };

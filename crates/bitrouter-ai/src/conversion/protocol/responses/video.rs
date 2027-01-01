@@ -159,7 +159,9 @@ fn part_family(part: &StreamPart) -> Option<OutputFamily> {
         | StreamPart::ToolCallDelta { .. }
         | StreamPart::ToolCallEnd { .. }
         | StreamPart::ServerToolCall { .. }
-        | StreamPart::ServerToolResult { .. } => OutputFamily::Unsupported,
+        | StreamPart::ServerToolResult { .. }
+        | StreamPart::McpToolListing { .. }
+        | StreamPart::ToolApprovalRequest { .. } => OutputFamily::Unsupported,
         StreamPart::ResponsesOutputItemStart { .. }
         | StreamPart::Usage { .. }
         | StreamPart::UsageUnavailable

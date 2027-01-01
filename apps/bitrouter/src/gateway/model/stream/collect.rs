@@ -279,6 +279,24 @@ where
                 dynamic,
                 provider_metadata,
             }),
+            StreamPart::McpToolListing {
+                server_name,
+                tools,
+                provider_metadata,
+            } => content.push(Content::McpToolListing {
+                server_name,
+                tools,
+                provider_metadata,
+            }),
+            StreamPart::ToolApprovalRequest {
+                approval_id,
+                tool_call_id,
+                provider_metadata,
+            } => content.push(Content::ToolApprovalRequest {
+                approval_id,
+                tool_call_id,
+                provider_metadata,
+            }),
             StreamPart::File { media_type, data } => content.push(Content::File {
                 media_type,
                 data,

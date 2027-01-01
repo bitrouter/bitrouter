@@ -322,9 +322,52 @@ rejects every native tool type (`tools[].type` accepts only `function` and
 `custom`), so a native tool declaration still excludes every Chat Completions
 target. This adds
 no computer, patch or program execution, container affinity or safety-check
-policy. `mcp_list_tools`, streamed `mcp_call` and `compaction` items are not
-covered. Verification:
+policy. `compaction` items are not covered. Verification:
 [native item roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_native_items.rs).
+
+### Remote MCP history
+
+History of remote MCP use survives the wire it came from, in requests, JSON
+responses and streams. This covers what a provider already did; it does not make
+BitRouter run request-declared servers.
+
+| Canonical content | OpenAI Responses | Anthropic Messages |
+| --- | --- | --- |
+| `McpToolListing` | `mcp_list_tools` | `mcp_tool_listing` |
+| dynamic, provider-executed `ToolCall` with its dynamic `ToolResult` | one `mcp_call` | `mcp_tool_use`, then `mcp_tool_result` |
+| `ToolApprovalRequest` | `mcp_approval_request` | none |
+| `ToolApprovalResponse` | `mcp_approval_response`, with its `reason` and `id` | none |
+
+Names, arguments, results and the server name are canonical and stay
+authoritative, so a hook's edit reaches the wire. The item kind and every field
+without a canonical slot (`approval_request_id`, `status`, a null `output`, …)
+ride in `provider_metadata` as for the other native items. An item without an
+id, server, name, arguments or tool list that its kind requires is refused at
+ingress and on output.
+
+Streams emit each item whole. The Responses decoder reads the completed item and
+the encoder emits its documented `response.mcp_list_tools.*`,
+`response.mcp_call.*` and `response.mcp_call_arguments.*` events between
+`response.output_item.added` and `response.output_item.done`. The Messages
+decoder emits an `mcp_tool_use` when its block closes, and a result or listing
+from its start frame. A Responses `mcp_call` needs its result, so the encoder
+holds overlapping calls by id. A call the turn never answers ends with status
+`incomplete`; a result without a call fails.
+
+A stored Responses reply with these items continues by `previous_response_id`.
+The commitment to the delivered turn covers each item recorded from the wire, so
+an edited one is noticed. As with server tool search, this is no replay
+authority: visible history never detaches from the provider's stored response.
+
+Another wire refuses this history, because it cannot name the provider's
+servers. It also refuses a listing, an `mcp_call` or an approval request in a
+reply instead of leaving it out. One output conversion is complete: an
+`mcp_tool_use` with its result becomes an `mcp_call` for a Responses client,
+with text content joined by line. Chat Completions has no form for an
+`mcp_tool_use`: a JSON reply shows it as a plain tool call and a stream omits
+it. A Messages request with `mcp_servers` excludes every other target, also when
+it declares no `mcp_toolset`. Verification:
+[MCP history roundtrips and refusals](../../../crates/bitrouter-ai/tests/mcp_history.rs).
 
 ### Anthropic server tool results, block attributes and containers
 

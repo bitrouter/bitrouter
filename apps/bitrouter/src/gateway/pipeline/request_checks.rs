@@ -353,7 +353,24 @@ pub(crate) fn content_fragments(
                         }
                     }
                 },
-                Content::ToolApprovalRequest { .. } => {}
+                // The arguments the client was asked to approve.
+                Content::ToolApprovalRequest {
+                    provider_metadata, ..
+                } => {
+                    if let Some(arguments) =
+                        bitrouter_ai::conversion::protocol::responses::mcp::approval_arguments(
+                            provider_metadata,
+                        )
+                    {
+                        projection.push(role, ContentFragmentKind::ToolCall, arguments)?;
+                    }
+                }
+                // Tool names and descriptions a remote server wrote.
+                Content::McpToolListing { tools, .. } => projection.push_json(
+                    role,
+                    ContentFragmentKind::Text,
+                    &serde_json::Value::from(tools.as_slice()),
+                )?,
                 Content::ToolApprovalResponse {
                     approved, reason, ..
                 } => {
@@ -443,7 +460,8 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
                 | Content::ToolResult { .. }
                 | Content::Source { .. }
                 | Content::ToolApprovalRequest { .. }
-                | Content::ToolApprovalResponse { .. } => 0,
+                | Content::ToolApprovalResponse { .. }
+                | Content::McpToolListing { .. } => 0,
             };
             count.saturating_add(excluded)
         })
@@ -517,6 +535,30 @@ mod tests {
         );
         assert_eq!(coverage.excluded_media_fragments, 0);
         assert!(content_fragments(&prompt, 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn replayed_mcp_listings_and_approval_arguments_are_checked() -> anyhow::Result<()> {
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        let tools = serde_json::json!([{
+            "name":"roll","description":"listing text","input_schema":{"type":"object"}
+        }]);
+        let prompt = ResponsesAdapter.parse_request(serde_json::json!({
+            "model":"fixture","input":[
+                {"type":"mcp_list_tools","id":"mcpl_1","server_label":"dice","tools":tools},
+                {"type":"mcp_approval_request","id":"mcpr_1","server_label":"dice",
+                    "name":"roll","arguments":"{\"secret\":\"value\"}"}
+            ]
+        }))?;
+        let (fragments, _) = content_fragments(&prompt, 1024)
+            .map_err(|_| anyhow::anyhow!("MCP history projection failed"))?;
+        assert_eq!(fragments.len(), 2);
+        assert_eq!(
+            fragments[0].text.as_deref(),
+            Some(tools.to_string().as_str())
+        );
+        assert_eq!(fragments[1].text.as_deref(), Some("{\"secret\":\"value\"}"));
         Ok(())
     }
 

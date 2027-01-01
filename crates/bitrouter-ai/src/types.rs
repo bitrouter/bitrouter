@@ -559,10 +559,7 @@ pub enum Content {
         /// carries the Anthropic block-level `cacheControl` breakpoint
         /// (`provider_metadata["anthropic"]["cacheControl"]`) — prompt caching
         /// applies to `tool_result` blocks too, so a long tool output can mark a
-        /// cache boundary. For an OpenAI Responses `mcp_call` result it also
-        /// carries the originating item id under
-        /// `provider_metadata["openai"]["itemId"]`, restored when recombining the
-        /// inline `mcp_call`.
+        /// cache boundary.
         /// <https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching>
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         provider_metadata: ProviderMetadata,
@@ -595,16 +592,17 @@ pub enum Content {
     /// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/provider/src/language-model/v3/language-model-v3-tool-approval-request.ts>
     ///
     /// The only wire that carries this handshake is OpenAI Responses, where it is
-    /// the `mcp_approval_request` output item (`{id, type, server_label, name,
-    /// arguments, approval_request_id?}`). On parse, `approval_id` is the item's
+    /// the `mcp_approval_request` item (`{id, type, server_label, name,
+    /// arguments, approval_request_id?}`), emitted in a reply and replayed in the
+    /// next request. On parse, `approval_id` is the item's
     /// `approval_request_id` (the correlation key, falling back to its `id`), and
     /// the MCP `server_label` / `name` / `arguments` ride in
     /// `provider_metadata["openai"]` so the render reproduces the exact
     /// `mcp_approval_request` item byte-for-byte. When the item carried a raw `id`
     /// *distinct* from that correlation key, the `id` is also preserved under
     /// `provider_metadata["openai"]["itemId"]` and restored on render, so the
-    /// two-id form round-trips losslessly. The other two wires (Anthropic / Chat Completions) have no approval-request item and skip
-    /// this variant on render (documented at each site).
+    /// two-id form round-trips losslessly. The other wires have no
+    /// approval-request item and refuse this variant.
     /// <https://platform.openai.com/docs/api-reference/responses/object>
     ToolApprovalRequest {
         /// Approval id, referenced by the subsequent
@@ -635,14 +633,13 @@ pub enum Content {
     ///
     /// The only wire that carries it is OpenAI Responses, as the
     /// `mcp_approval_response` input item (`{type, approval_request_id,
-    /// approve}`). On parse, `approval_id` is `approval_request_id` and `approved`
+    /// approve, reason?, id?}`). On parse, `approval_id` is `approval_request_id` and `approved`
     /// is `approve`; on render this variant re-emits exactly that item. A denial
     /// (`approved == false`) additionally yields a paired
     /// [`ToolResultOutput::ExecutionDenied`] result carrying the approval id, so
     /// the structured denial survives in the canonical IR (see `parse_input` in
-    /// the Responses adapter). The other three wires drop this part on render —
-    /// the AI SDK's converters do the same (`continue`) — because they have no
-    /// approval-response item (documented at each site).
+    /// the Responses adapter). Request admission refuses this part on the other
+    /// wires, which have no approval-response item.
     /// <https://platform.openai.com/docs/api-reference/responses/object>
     ToolApprovalResponse {
         /// The approval id this response answers — the
@@ -651,15 +648,31 @@ pub enum Content {
         approval_id: String,
         /// Whether the tool call is approved (`mcp_approval_response.approve`).
         approved: bool,
-        /// Optional human-readable reason (V3 `reason`). No built-in wire carries
-        /// it on the approval item — the Responses `mcp_approval_response` has no
-        /// `reason` field — so it is `None` after any wire round-trip and rides
-        /// only when a caller sets it on the canonical value.
+        /// Optional human-readable reason (V3 `reason`), the Responses
+        /// `mcp_approval_response.reason`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
-        /// Per-part namespaced provider metadata (V3 `providerOptions`). Carries
-        /// no Responses-native field today; present for parity with the other
-        /// content parts and so a foreign provider's namespace survives a route.
+        /// Per-part namespaced provider metadata (V3 `providerOptions`). Keeps
+        /// the other fields of a Responses item, such as its `id`, under
+        /// `provider_metadata["openai"]["item"]`.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
+    },
+    /// The tools a remote MCP server offered, as seen by the model: an OpenAI
+    /// Responses `mcp_list_tools` item or an Anthropic `mcp_tool_listing` block.
+    /// A provider emits it before the first call and the client replays it, so
+    /// later turns keep the same tools without listing them again.
+    /// <https://developers.openai.com/api/docs/guides/tools-connectors-mcp>
+    /// <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
+    McpToolListing {
+        /// The request's name for the server (`server_label` on Responses,
+        /// `mcp_server_name` on Messages).
+        server_name: String,
+        /// The native tool entries, each with at least a `name` and an
+        /// `input_schema`.
+        tools: Vec<serde_json::Value>,
+        /// The source wire's item kind and its remaining fields. Only that wire
+        /// can render the listing.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         provider_metadata: ProviderMetadata,
     },
@@ -2202,6 +2215,29 @@ pub enum StreamPart {
         dynamic: bool,
         /// Validated native server-tool identity and lifecycle fields.
         /// The typed output remains authoritative, never a raw item overwrite.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
+    },
+    /// The tools a remote MCP server offered, emitted whole. Mirrors
+    /// [`Content::McpToolListing`].
+    McpToolListing {
+        /// The request's name for the server.
+        server_name: String,
+        /// The native tool entries.
+        tools: Vec<serde_json::Value>,
+        /// The source wire's item kind and its remaining fields.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
+    },
+    /// A provider-executed tool call that waits for approval, emitted whole.
+    /// Mirrors [`Content::ToolApprovalRequest`].
+    ToolApprovalRequest {
+        /// Approval id, referenced by the later
+        /// [`Content::ToolApprovalResponse`].
+        approval_id: String,
+        /// The tool call this approval is for.
+        tool_call_id: String,
+        /// The MCP server, tool name and arguments awaiting approval.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         provider_metadata: ProviderMetadata,
     },

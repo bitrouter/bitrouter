@@ -217,6 +217,10 @@ async fn lossy_raw_output_never_authorizes_visible_history_detachment() -> Resul
     for stream in [false, true] {
         for extra in [
             json!({"type":"mcp_list_tools","id":"mcp-private","server_label":"server","tools":[]}),
+            json!({"type":"mcp_call","id":"call-private","server_label":"server","name":"f",
+                "arguments":"{}","output":"result","status":"completed"}),
+            json!({"type":"mcp_approval_request","id":"approval-private","server_label":"server",
+                "name":"f","arguments":"{}"}),
             json!({"type":"future_state_item","id":"opaque-private","state":"provider-held"}),
         ] {
             let mut provider = Server::start().await?;

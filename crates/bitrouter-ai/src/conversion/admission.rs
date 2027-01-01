@@ -435,6 +435,25 @@ fn request_admission_inner(
             ConversionEffect::TaskSemantics,
         );
     }
+    // Request-scoped MCP servers that no other wire can name. Dropping them
+    // would leave the model without the tools the client asked for.
+    if *protocol != ApiProtocol::Messages
+        && crate::conversion::protocol::values::extra_value_for_protocol(
+            &prompt.params,
+            &ApiProtocol::Messages,
+            "mcp_servers",
+        )
+        .is_some_and(|servers| {
+            !servers.is_null() && servers.as_array().is_none_or(|servers| !servers.is_empty())
+        })
+    {
+        report.push_projection(
+            protocol,
+            ConversionLocation::Operation,
+            ConversionReason::ProviderToolDefinitionUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
     if *protocol != ApiProtocol::Responses
         && crate::conversion::protocol::responses::has_persistent_reasoning(prompt)
     {
@@ -1150,17 +1169,39 @@ fn history_refusal(
     if matches!(content, Content::Source { .. }) {
         return Some((Reason::HistorySourceOmissionUnclassified, Unknown));
     }
-    if matches!(content, Content::ToolApprovalRequest { .. }) {
-        return Some(if matches!(protocol, ApiProtocol::Custom(_)) {
-            (Reason::HistoryCompatibilityUnknown, Unknown)
+    // A tool listing and an approval request belong to the assistant turn of the
+    // wire that made them.
+    if let Content::McpToolListing {
+        provider_metadata, ..
+    } = content
+    {
+        return if matches!(protocol, ApiProtocol::Custom(_)) {
+            Some((Reason::HistoryCompatibilityUnknown, Unknown))
+        } else if role != Role::Assistant
+            || crate::conversion::protocol::foreign_listing(provider_metadata, protocol)
+        {
+            Some((Reason::ProviderToolHistoryUnrepresentable, TaskSemantics))
         } else {
-            (Reason::ApprovalUnrepresentable, TaskSemantics)
-        });
+            None
+        };
     }
-    if let Content::ToolApprovalResponse { reason, .. } = content {
+    if let Content::ToolApprovalRequest {
+        provider_metadata, ..
+    } = content
+    {
+        return if matches!(protocol, ApiProtocol::Custom(_)) {
+            Some((Reason::HistoryCompatibilityUnknown, Unknown))
+        } else if role != Role::Assistant
+            || crate::conversion::protocol::foreign_approval(provider_metadata, protocol)
+        {
+            Some((Reason::ApprovalUnrepresentable, TaskSemantics))
+        } else {
+            None
+        };
+    }
+    if matches!(content, Content::ToolApprovalResponse { .. }) {
         return match protocol {
-            ApiProtocol::Responses if reason.is_none() => None,
-            ApiProtocol::Responses => Some((Reason::ApprovalReasonUnrepresentable, TaskSemantics)),
+            ApiProtocol::Responses => None,
             ApiProtocol::Custom(_) => Some((Reason::HistoryCompatibilityUnknown, Unknown)),
             _ => Some((Reason::ApprovalUnrepresentable, TaskSemantics)),
         };
@@ -1202,7 +1243,7 @@ fn history_refusal(
             ApiProtocol::Messages
                 if !*dynamic
                     || (*provider_executed
-                        && crate::conversion::protocol::messages::mcp_server_name(
+                        && crate::conversion::protocol::messages::mcp_blocks::server_name(
                             provider_metadata,
                         )
                         .is_some()) =>

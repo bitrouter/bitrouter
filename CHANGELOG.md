@@ -15,9 +15,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a thinking block still delivers its token. A request with a resumption token
   goes to one model, provider and account without fallback, or is refused.
   `POST /v1/messages/count_tokens` accepts `resumption`.
+- Remote MCP history survives on its own protocol. Responses requests may replay
+  `mcp_list_tools`, `mcp_call` and `mcp_approval_request` items and give a
+  `reason` with an `mcp_approval_response`; Messages requests may replay
+  `mcp_tool_listing` blocks. Streams now deliver these items and Messages MCP
+  calls and results, which used to be dropped or turned into empty text blocks.
+  Responses streams include the documented `response.mcp_*` events. In a tenancy
+  deployment, a stored JSON reply with an `mcp_call` or `mcp_approval_request`
+  can now continue by `previous_response_id`, as streams could.
 
 ### Changed
 
+- A failed gateway MCP call in a Responses stream has status `failed`, a null
+  `output` and a structured `mcp_tool_execution_error`. It used to report
+  status `completed`, an empty `output` and a plain error string.
+- A Messages request with `mcp_servers` is refused for upstreams that do not
+  speak Messages. Without an `mcp_toolset`, the servers used to be dropped
+  silently.
 - MCP connections use version 3.17 of the official Rust SDK. Skill listings
   keep all frontmatter and `_meta`, but drop entry members that the Skills
   extension does not define. Stdio messages and plain JSON responses from an

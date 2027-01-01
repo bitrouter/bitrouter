@@ -172,6 +172,33 @@ async fn retains_signed_reasoning_and_server_tool_pair_without_executing_it() ->
 }
 
 #[tokio::test]
+async fn retains_mcp_tool_listings_and_approval_requests() -> Result<()> {
+    let result = collect_generate(parts(vec![
+        StreamPart::McpToolListing {
+            server_name: "docs".into(),
+            tools: vec![serde_json::json!({"name":"search","input_schema":{}})],
+            provider_metadata: Default::default(),
+        },
+        StreamPart::ToolApprovalRequest {
+            approval_id: "approval".into(),
+            tool_call_id: "call".into(),
+            provider_metadata: Default::default(),
+        },
+        StreamPart::Finish {
+            reason: FinishReason::Stop,
+        },
+    ]))
+    .await?;
+    assert!(
+        matches!(&result.content[0], Content::McpToolListing { server_name, tools, .. } if server_name == "docs" && tools.len() == 1)
+    );
+    assert!(
+        matches!(&result.content[1], Content::ToolApprovalRequest { approval_id, tool_call_id, .. } if approval_id == "approval" && tool_call_id == "call")
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn final_usage_is_a_snapshot_and_incomplete_is_not_stop() -> Result<()> {
     let final_usage = Usage {
         prompt_tokens: 12,

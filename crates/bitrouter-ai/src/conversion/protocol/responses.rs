@@ -17,6 +17,7 @@
 //!   argument deltas are not duplicated.
 
 mod extensions;
+pub mod mcp;
 mod native_items;
 mod shell;
 
@@ -342,7 +343,7 @@ fn observe_tool_call(
 }
 
 fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
-    if observe_server_search(turn, content) {
+    if observe_server_search(turn, content) || observe_mcp(turn, content) {
         return;
     }
     let mut fields = Vec::with_capacity(8);
@@ -390,7 +391,8 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
         | Content::ToolResult { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
-        | Content::ToolApprovalResponse { .. } => {
+        | Content::ToolApprovalResponse { .. }
+        | Content::McpToolListing { .. } => {
             turn.invalidate();
             return;
         }
@@ -508,7 +510,8 @@ fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
         | Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
-        | Content::ToolApprovalResponse { .. } => None,
+        | Content::ToolApprovalResponse { .. }
+        | Content::McpToolListing { .. } => None,
     }
 }
 
@@ -530,6 +533,11 @@ fn causal_message_role(message: &Message) -> Option<Role> {
 
 fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
     if observe_server_search(turn, content) {
+        return;
+    }
+    // Visible history never stands in for the MCP state the provider holds.
+    if mcp::is_recorded(content) {
+        turn.invalidate();
         return;
     }
     match content {
@@ -582,6 +590,7 @@ fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. }
+        | Content::McpToolListing { .. }
         | Content::ToolAddition { .. }
         | Content::ResponsesItem { .. } => turn.invalidate(),
     }
@@ -885,6 +894,11 @@ impl StreamingAssistantTurnCommitment {
     /// Observe one post-hook downstream part.
     pub fn observe(&mut self, part: &StreamPart) {
         self.video_turn.observe(part);
+        if let Some(content) = mcp::recorded_content(part) {
+            self.finish_active();
+            observe_content(&mut self.turn, &content);
+            return;
+        }
         match part {
             StreamPart::ResponsesOutputItemStart { .. } => {}
             StreamPart::ResponsesVideo { .. } => {
@@ -976,6 +990,8 @@ impl StreamingAssistantTurnCommitment {
                 }
             }
             StreamPart::ResponsesItem { .. }
+            | StreamPart::McpToolListing { .. }
+            | StreamPart::ToolApprovalRequest { .. }
             | StreamPart::File { .. }
             | StreamPart::Source { .. } => {
                 self.finish_active();
@@ -1441,22 +1457,6 @@ mod assistant_turn_commitment_tests {
     }
 }
 
-/// Synthesize a stable `tool_call_id` for a [`Content::ToolApprovalRequest`]
-/// parsed from a Responses `mcp_approval_request`. That item transmits an
-/// `approval_request_id` but no separate tool-call id, and V3's
-/// `ToolApprovalRequest` requires one (the AI SDK generates a fresh id here);
-/// deriving it deterministically from the approval id (`approval:<id>`) keeps a
-/// same-protocol round-trip stable without fabricating provider-side identity.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/provider/src/language-model/v3/language-model-v3-tool-approval-request.ts>
-fn synthesize_approval_tool_call_id(approval_id: &str) -> String {
-    format!("approval:{approval_id}")
-}
-
-/// The tool-name prefix the AI SDK gives a remote MCP tool surfaced from an
-/// `mcp_call` item (`mcp.<name>`). bitrouter keeps the same prefix so the tool
-/// name round-trips and the render can recover the bare MCP tool name.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-const RESPONSES_MCP_TOOL_PREFIX: &str = "mcp.";
 /// The synthetic tool name for an OpenAI Responses `local_shell_call` — a
 /// client-executed shell tool keyed by `call_id`. Matches the AI SDK's custom
 /// tool name so the input `action` payload round-trips.
@@ -1474,134 +1474,12 @@ const CALLER: &str = "caller";
 /// `provider_metadata["openai"]` key holding the exact Responses annotation a
 /// canonical [`Source`] was lifted from.
 const NATIVE_ANNOTATION: &str = "responsesAnnotation";
-/// The discriminator the AI SDK stamps on an `mcp_call`'s lowered tool-result
-/// body (`{ type: 'call', serverLabel, name, arguments, output?, error? }`). The
-/// Responses encoder recognises it to recombine a dynamic `ToolCall` + its
-/// same-id `ToolResult` back into a single `mcp_call` item.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/tool/mcp.ts>
-const RESPONSES_MCP_CALL_TAG: &str = "call";
-
-/// Lower an OpenAI Responses `mcp_call` item — a provider-executed remote MCP
-/// tool call whose result is carried **inline** — into the canonical pair the
-/// AI SDK reference produces: a `dynamic`, provider-executed [`Content::ToolCall`]
-/// plus a paired [`Content::ToolResult`] whose body is the MCP-specific
-/// `{ type: 'call', serverLabel, name, arguments, output?, error? }` JSON object.
-/// Keeping the result as that exact structure (rather than splitting `output`
-/// onto a bare string) lets [`render_output_items`] recombine the two parts into
-/// one `mcp_call` item, so the inline result round-trips same-protocol exactly.
-/// The item `id` correlates the pair and is preserved under
-/// `provider_metadata["openai"]["itemId"]`.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-fn parse_mcp_call(item: &serde_json::Value) -> Vec<Content> {
-    let id = item
-        .get("id")
-        .and_then(|i| i.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let name = item
-        .get("name")
-        .and_then(|n| n.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let arguments = item
-        .get("arguments")
-        .and_then(|a| a.as_str())
-        .unwrap_or_default()
-        .to_string();
-    // Build the MCP result body, mirroring the AI SDK `mcpOutputSchema`:
-    // `{type:'call', serverLabel, name, arguments, output?, error?}`. `output`
-    // and `error` are only present when the wire carried them.
-    let mut result = serde_json::Map::new();
-    result.insert("type".into(), RESPONSES_MCP_CALL_TAG.into());
-    if let Some(label) = item.get("server_label") {
-        result.insert("serverLabel".into(), label.clone());
-    }
-    result.insert("name".into(), name.clone().into());
-    result.insert("arguments".into(), arguments.clone().into());
-    if let Some(output) = item.get("output").filter(|v| !v.is_null()) {
-        result.insert("output".into(), output.clone());
-    }
-    if let Some(error) = item.get("error").filter(|v| !v.is_null()) {
-        result.insert("error".into(), error.clone());
-    }
-    let mut meta = ProviderMetadata::new();
-    set_provider_metadata(
-        &mut meta,
-        PROVIDER_ID_OPENAI,
-        RESPONSES_ITEM_ID,
-        serde_json::Value::String(id.clone()),
-    );
-    vec![
-        Content::ToolCall {
-            id: id.clone(),
-            name: format!("{RESPONSES_MCP_TOOL_PREFIX}{name}"),
-            arguments,
-            provider_executed: true,
-            dynamic: true,
-            provider_metadata: ProviderMetadata::new(),
-        },
-        Content::ToolResult {
-            call_id: id,
-            tool_name: Some(format!("{RESPONSES_MCP_TOOL_PREFIX}{name}")),
-            output: ToolResultOutput::Json {
-                value: serde_json::Value::Object(result),
-            },
-            dynamic: true,
-            provider_metadata: meta,
-        },
-    ]
-}
-
 /// The OpenAI `itemId` preserved in `provider_metadata`, if any.
 fn responses_item_id(meta: &ProviderMetadata) -> Option<String> {
     provider_namespace(meta, PROVIDER_ID_OPENAI)
         .and_then(|o| o.get(RESPONSES_ITEM_ID))
         .and_then(|v| v.as_str())
         .map(str::to_string)
-}
-
-/// Recombine a `dynamic` provider-executed MCP [`Content::ToolCall`] with its
-/// inline result — the [`Content::ToolResult`] whose `output` is the
-/// `{type:'call', …}` body lowered by [`parse_mcp_call`] — back into a single
-/// Responses `mcp_call` output item, inverting the parse split. Returns `None`
-/// when `result_output` is not such an MCP-call body (so a dynamic call routed in
-/// from a different wire, with no matching MCP result, is not mis-recombined).
-/// The emitted item restores `id`, `server_label`, `name`, `arguments`, and the
-/// inline `output`/`error`.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/tool/mcp.ts>
-fn render_mcp_call_item(
-    call_id: &str,
-    result_meta: &ProviderMetadata,
-    result_output: &ToolResultOutput,
-) -> Option<serde_json::Value> {
-    let body = match result_output {
-        ToolResultOutput::Json { value } => value.as_object()?,
-        _ => return None,
-    };
-    if body.get("type").and_then(|t| t.as_str()) != Some(RESPONSES_MCP_CALL_TAG) {
-        return None;
-    }
-    let mut item = serde_json::Map::new();
-    item.insert("type".into(), "mcp_call".into());
-    // Prefer the preserved item id; fall back to the correlating call id.
-    let item_id = responses_item_id(result_meta).unwrap_or_else(|| call_id.to_string());
-    item.insert("id".into(), item_id.into());
-    if let Some(label) = body.get("serverLabel") {
-        item.insert("server_label".into(), label.clone());
-    }
-    if let Some(name) = body.get("name") {
-        item.insert("name".into(), name.clone());
-    }
-    if let Some(arguments) = body.get("arguments") {
-        item.insert("arguments".into(), arguments.clone());
-    }
-    if let Some(output) = body.get("output") {
-        item.insert("output".into(), output.clone());
-    }
-    if let Some(error) = body.get("error") {
-        item.insert("error".into(), error.clone());
-    }
-    Some(serde_json::Value::Object(item))
 }
 
 /// Reconstruct a Responses `local_shell_call` output item from a client
@@ -2540,6 +2418,25 @@ fn observe_server_search(turn: &mut TurnAccumulator, content: &Content) -> bool 
     true
 }
 
+/// Bind a provider's MCP item to the delivered turn, so a stored response can
+/// continue and an edited item is noticed. This is delivery evidence, not replay
+/// authority: [`output_replayable`] refuses MCP items, so the visible history
+/// never detaches from the provider's stored response.
+fn observe_mcp(turn: &mut TurnAccumulator, content: &Content) -> bool {
+    if !mcp::is_recorded(content) {
+        return false;
+    }
+    match serde_json::to_string(content)
+        .ok()
+        .as_deref()
+        .and_then(field)
+    {
+        Some(value) => turn.add_part(8, std::slice::from_ref(&value), true),
+        None => turn.invalidate(),
+    }
+    true
+}
+
 /// Reuse the established validated server-discovery semantics as one indexed
 /// part of a video turn. This is delivery evidence, not replay authority.
 fn server_search_commitment(content: &Content) -> Option<[u8; 32]> {
@@ -2680,55 +2577,20 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             content: vec![search_content(item)?],
                         });
                     }
-                    // OpenAI Responses `mcp_approval_response {approval_request_id,
-                    // approve}` — the human-in-the-loop grant/deny for a
-                    // provider-executed MCP tool call. It becomes a
-                    // `Content::ToolApprovalResponse` (a `tool`-role part). A
-                    // **denial** (`approve == false`) additionally yields a paired
-                    // `ToolResult` whose output is `ExecutionDenied`, carrying the
-                    // approval id under `provider_metadata["openai"]["approvalId"]`
-                    // so render knows the denial was already conveyed by the
-                    // approval item and skips re-emitting it as a string — matching
-                    // the AI SDK's `execution-denied` skip rule.
-                    // <https://platform.openai.com/docs/api-reference/responses/object>
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
-                    Some("mcp_approval_response") => {
-                        let approval_id = item
-                            .get("approval_request_id")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or_default()
-                            .to_string();
-                        let approved = item
-                            .get("approve")
-                            .and_then(|a| a.as_bool())
-                            .unwrap_or(false);
-                        let mut content = vec![Content::ToolApprovalResponse {
-                            approval_id: approval_id.clone(),
-                            approved,
-                            reason: None,
-                            provider_metadata: ProviderMetadata::new(),
-                        }];
-                        if !approved {
-                            let mut denial_meta = ProviderMetadata::new();
-                            set_provider_metadata(
-                                &mut denial_meta,
-                                PROVIDER_ID_OPENAI,
-                                "approvalId",
-                                approval_id.clone().into(),
-                            );
-                            content.push(Content::ToolResult {
-                                call_id: approval_id,
-                                tool_name: None,
-                                output: ToolResultOutput::ExecutionDenied { reason: None },
-                                // An approval denial is not an MCP inline result.
-                                dynamic: false,
-                                provider_metadata: denial_meta,
-                            });
-                        }
+                    // MCP history keeps its native identity, so the same wire
+                    // replays each item. A tool listing in particular spares the
+                    // provider from listing the server's tools again.
+                    Some(kind) if mcp::is_item(kind) => {
                         messages.push(Message {
                             prefix: None,
-                            role: Role::Tool,
-                            content,
+                            role: if kind == "mcp_approval_response" {
+                                Role::Tool
+                            } else {
+                                Role::Assistant
+                            },
+                            content: mcp::parse(item).ok_or_else(|| {
+                                ModelError::invalid_request("invalid Responses MCP item")
+                            })?,
                         });
                     }
                     Some("reasoning") => {
@@ -2744,22 +2606,6 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                                 provider_metadata: ProviderMetadata::new(),
                                 native: Some(native),
                             }],
-                        });
-                    }
-                    // An `mcp_call` echoed back into the request `input[]` (a
-                    // stateless client replaying the assistant turn) is lowered to
-                    // the same `dynamic` `ToolCall` + inline `ToolResult` pair as
-                    // on the response side, carried as one assistant message. This
-                    // is symmetric in IR-lowering only: `render_request` then drops
-                    // the dynamic pair (a provider-executed call is not replayed on
-                    // the input wire, mirroring the AI SDK), so the pair survives a
-                    // request→response re-render, not a request→request one.
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
-                    Some("mcp_call") => {
-                        messages.push(Message {
-                            prefix: None,
-                            role: Role::Assistant,
-                            content: parse_mcp_call(item),
                         });
                     }
                     // A `local_shell_call` input item — a client shell call replayed
@@ -3117,6 +2963,16 @@ fn ingress_admission(
                     );
                 }
             }
+            Some(kind) if mcp::is_item(kind) => {
+                if mcp::parse(value).is_none() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::UnclassifiedInputItem,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
             Some(kind) if native_items::is_item(kind) => {
                 if native_items::parse(value).is_none() {
                     report.push_ingress(
@@ -3127,13 +2983,7 @@ fn ingress_admission(
                     );
                 }
             }
-            Some(
-                "mcp_approval_response"
-                | "reasoning"
-                | "mcp_call"
-                | "local_shell_call"
-                | "additional_tools",
-            ) => {}
+            Some("reasoning" | "local_shell_call" | "additional_tools") => {}
             _ => report.push_ingress(
                 &ApiProtocol::Responses,
                 ConversionLocation::InputItem { item },
@@ -3527,7 +3377,7 @@ impl ResponsesAdapter {
             output_items: BTreeMap::new(),
             output_ids: HashSet::new(),
             annotation_index: 0,
-            pending_mcp_call: None,
+            pending_mcp_calls: Vec::new(),
             pending_usage: None,
             usage_unavailable: false,
             video_items: video::VideoWireState::default(),
@@ -3686,91 +3536,12 @@ impl OutboundAdapter for ResponsesAdapter {
                             })?,
                         );
                     }
-                    // OpenAI Responses `mcp_approval_request {id, server_label, name,
-                    // arguments, approval_request_id?}` — a provider-executed MCP tool
-                    // call paused for human approval. It becomes a
-                    // `Content::ToolApprovalRequest`. The MCP server identity
-                    // (`server_label` / `name` / `arguments`) has no slot on the flat
-                    // content shape, so it rides in `provider_metadata["openai"]` to
-                    // reproduce the exact item on render.
-                    //
-                    // The wire carries TWO ids that can differ: the item `id` and the
-                    // optional `approval_request_id` (the correlation key the later
-                    // `mcp_approval_response.approval_request_id` and any `mcp_call`
-                    // reference). `approval_id` takes the correlation key —
-                    // `approval_request_id`, falling back to `id` — matching the AI SDK
-                    // reference (`approval_request_id ?? id`). When the item ALSO had a
-                    // distinct `id`, that raw item id would otherwise be lost on a
-                    // same-protocol round-trip (render keys the item by `approval_id`),
-                    // so it is preserved under `provider_metadata["openai"]["itemId"]`
-                    // — the same key the AI SDK uses for the OpenAI item id — and
-                    // restored on render. `tool_call_id` is synthesized from
-                    // `approval_id` (the wire carries no separate tool-call id),
-                    // mirroring the AI SDK reference which generates a fresh id here.
-                    // <https://platform.openai.com/docs/api-reference/responses/object>
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                    Some("mcp_approval_request") => {
-                        let item_id = item.get("id").and_then(|i| i.as_str());
-                        let approval_id = item
-                            .get("approval_request_id")
-                            .and_then(|i| i.as_str())
-                            .or(item_id)
-                            .unwrap_or_default()
-                            .to_string();
-                        let mut meta = ProviderMetadata::new();
-                        for key in ["server_label", "name", "arguments"] {
-                            if let Some(v) = item.get(key) {
-                                // Store under the camelCase form the AI SDK uses for
-                                // the OpenAI namespace (`serverLabel`).
-                                let meta_key = if key == "server_label" {
-                                    "serverLabel"
-                                } else {
-                                    key
-                                };
-                                set_provider_metadata(
-                                    &mut meta,
-                                    PROVIDER_ID_OPENAI,
-                                    meta_key,
-                                    v.clone(),
-                                );
-                            }
-                        }
-                        // Preserve the raw item `id` only when it differs from the
-                        // chosen `approval_id`, so it round-trips without bloating the
-                        // common case (where the two coincide and `id` is recoverable).
-                        if let Some(id) = item_id
-                            && id != approval_id
-                        {
-                            set_provider_metadata(
-                                &mut meta,
-                                PROVIDER_ID_OPENAI,
-                                "itemId",
-                                serde_json::Value::String(id.to_string()),
-                            );
-                        }
-                        content.push(Content::ToolApprovalRequest {
-                            tool_call_id: synthesize_approval_tool_call_id(&approval_id),
-                            approval_id,
-                            provider_metadata: meta,
-                        });
-                    }
-                    // `mcp_call` — a provider-executed remote MCP tool call whose
-                    // *result* is carried **inline** on the same item
-                    // (`{ server_label, name, arguments, output?, error? }`). It is
-                    // lowered (mirroring the AI SDK reference) to a `dynamic`,
-                    // provider-executed `ToolCall` PLUS a paired `ToolResult` whose
-                    // body is the MCP-specific `{ type: 'call', serverLabel, name,
-                    // arguments, output?, error? }` structure. `render_output_items`
-                    // recombines the two back into a single `mcp_call` item, so the
-                    // inline result round-trips same-protocol exactly.
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                    Some("mcp_call") => content.extend(parse_mcp_call(item)),
-                    // `mcp_list_tools` — the catalogue of tools a remote MCP server
-                    // advertised. The AI SDK reference skips it (it is neither a call
-                    // nor a result the model acts on), and so does bitrouter; there is
-                    // no canonical content part for a tool catalogue.
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                    Some("mcp_list_tools") => {}
+                    // The tools of a remote MCP server, a call the provider made with
+                    // its result inline, or a call paused for approval.
+                    Some(kind) if mcp::is_output_item(kind) => content.extend(
+                        mcp::parse(item)
+                            .ok_or_else(|| invalid_responses_tool("invalid MCP item"))?,
+                    ),
                     // `local_shell_call` — a *client*-executed shell tool call (the AI
                     // SDK leaves `providerExecuted` unset and keys it by `call_id`),
                     // carrying an `action` payload. It maps to an ordinary client
@@ -4096,6 +3867,16 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             items.push(item);
             continue;
         }
+        if let Some(rendered) = mcp::render(c, &m.content)? {
+            if let mcp::Rendered::Item(item) = rendered {
+                if !text_parts.is_empty() {
+                    items.push(serde_json::json!({"type":"message","role":role_str(m.role),
+                        "content":std::mem::take(&mut text_parts)}));
+                }
+                items.push(item);
+            }
+            continue;
+        }
         match c {
             Content::Document { .. } => {
                 return Err(crate::conversion::error::ModelError::InvalidRequest {
@@ -4269,22 +4050,14 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             Content::ToolResult {
                 call_id,
                 output,
-                dynamic,
                 provider_metadata,
                 ..
             } => {
-                // A `dynamic` MCP result is the inline result of a
-                // provider-executed `mcp_call`; the provider already ran it, so it
-                // is NOT re-sent as a client `function_call_output` (the AI SDK
-                // reference likewise does not replay provider-executed results on
-                // the input wire). It rides the response path instead, where the
-                // `mcp_call` item recombines its call and inline result.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
                 let denial_paired_with_approval =
                     matches!(output, ToolResultOutput::ExecutionDenied { .. })
                         && provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
                             .is_some_and(|o| o.contains_key("approvalId"));
-                if !*dynamic && !denial_paired_with_approval {
+                if !denial_paired_with_approval {
                     let output_value = render_responses_tool_output(output);
                     let mut item = serde_json::json!({
                         "type": if provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
@@ -4313,28 +4086,10 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                     items.push(item);
                 }
             }
-            // Responses `mcp_approval_response {approval_request_id, approve}` —
-            // the grant/deny for a provider-executed MCP tool call, re-emitted on
-            // the input wire. The optional canonical `reason` has no slot on this
-            // item and is dropped (the wire carries none).
-            // <https://platform.openai.com/docs/api-reference/responses/object>
-            // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
-            Content::ToolApprovalResponse {
-                approval_id,
-                approved,
-                ..
-            } => {
-                items.push(serde_json::json!({
-                    "type": "mcp_approval_response",
-                    "approval_request_id": approval_id,
-                    "approve": approved,
-                }));
-            }
-            // A `mcp_approval_request` is an *output* item (an assistant reply), so
-            // it never appears in a request `input` array — the request render
-            // skips it. It round-trips via the response path
-            // (`render_output_items`).
-            Content::ToolApprovalRequest { .. } => {}
+            // `mcp::render` above owns MCP listings and approvals.
+            Content::McpToolListing { .. }
+            | Content::ToolApprovalRequest { .. }
+            | Content::ToolApprovalResponse { .. } => {}
             // Citation sources are response-side metadata only; they are never
             // re-sent as a request input item, so the request path skips them.
             Content::Source { .. } => {}
@@ -4651,6 +4406,15 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
             items.push(item);
             continue;
         }
+        if !matches!(c, Content::ToolApprovalResponse { .. })
+            && let Some(rendered) = mcp::render(c, &result.content)?
+        {
+            if let mcp::Rendered::Item(item) = rendered {
+                flush_output_text(&mut items, &mut text, &mut annotations);
+                items.push(item);
+            }
+            continue;
+        }
         match c {
             Content::Document { .. } => {
                 return Err(crate::conversion::error::ModelError::InvalidRequest {
@@ -4725,37 +4489,10 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                     ..
                 } = c
                 {
-                    // A `dynamic` provider-executed MCP call recombines with its inline
-                    // result — the same-id `ToolResult` carrying the `{type:'call', …}`
-                    // body — back into ONE `mcp_call` item, so the inline output/error
-                    // round-trips. If no such paired result is present (e.g. an upstream
-                    // truncated the response after the call but before its inline result,
-                    // or the call was routed in from a non-Responses wire), the call is
-                    // degraded to a plain `function_call` below — it must NOT fall into
-                    // the `{name}_call` server-tool branch, which would emit an invalid
-                    // `mcp.<name>_call` item the Responses API does not define.
-                    if *dynamic
-                        && *provider_executed
-                        && let Some(item) = result
-                            .content
-                            .iter()
-                            .filter_map(|r| match r {
-                                Content::ToolResult {
-                                    call_id,
-                                    output,
-                                    dynamic: result_dynamic,
-                                    provider_metadata,
-                                    ..
-                                } if *result_dynamic && call_id == id => {
-                                    render_mcp_call_item(call_id, provider_metadata, output)
-                                }
-                                _ => None,
-                            })
-                            .next()
-                    {
-                        items.push(item);
-                        continue;
-                    }
+                    // A `dynamic` MCP call with neither a result nor a server has no
+                    // `mcp_call` form and degrades to a `function_call` below. It must
+                    // not reach the `{name}_call` branch, whose `mcp.<name>_call` is not
+                    // a Responses item.
                     // A client `local_shell` call reproduces its `local_shell_call` output
                     // item, keyed by `call_id`, restoring the `action` payload and the
                     // item `id` from `provider_metadata["openai"]["itemId"]`.
@@ -4773,10 +4510,6 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                         // (e.g. `web_search_call`) and keys them by item `id` rather than
                         // `call_id`. `code_interpreter_call` carries its `code` /
                         // `container_id` back out; the others have no echoed input.
-                        // A `dynamic` MCP call is deliberately excluded here: its native
-                        // shape is `mcp_call` (emitted only when its inline result is
-                        // paired, above), and `mcp.<name>_call` is not a valid Responses
-                        // item type — an unpaired one degrades to `function_call` instead.
                         // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
                         let mut item = serde_json::Map::new();
                         item.insert("type".into(), format!("{name}_call").into());
@@ -4794,10 +4527,9 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                         }
                         items.push(serde_json::Value::Object(item));
                     } else {
-                        // A client `function_call`, or a `dynamic` MCP call whose inline
-                        // result was not paired (handled above): both render as a valid
-                        // `function_call` item. The MCP tool name keeps its `mcp.` prefix
-                        // so a downstream consumer can still recover the bare tool name.
+                        // A client `function_call`, or a `dynamic` MCP call without an
+                        // `mcp_call` form. The MCP tool name keeps its `mcp.` prefix so a
+                        // downstream consumer can still recover the bare tool name.
                         items.push(validated_client_call_item(
                             id,
                             name,
@@ -4805,42 +4537,6 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                             provider_metadata,
                         )?);
                     }
-                }
-            }
-            Content::ToolApprovalRequest { .. } => {
-                flush_output_text(&mut items, &mut text, &mut annotations);
-
-                if let Content::ToolApprovalRequest {
-                    approval_id,
-                    provider_metadata,
-                    ..
-                } = c
-                {
-                    let mut item = serde_json::Map::new();
-                    item.insert("type".into(), "mcp_approval_request".into());
-                    let openai = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI);
-                    let item_id = openai
-                        .and_then(|o| o.get("itemId"))
-                        .and_then(|v| v.as_str());
-                    item.insert("id".into(), item_id.unwrap_or(approval_id).into());
-                    // The correlation key is carried separately only when it differs from
-                    // the item id (i.e. the source had both); otherwise `id` alone conveys
-                    // it, matching the single-id items the parse path also accepts.
-                    if item_id.is_some() {
-                        item.insert("approval_request_id".into(), approval_id.clone().into());
-                    }
-                    if let Some(openai) = openai {
-                        if let Some(label) = openai.get("serverLabel") {
-                            item.insert("server_label".into(), label.clone());
-                        }
-                        if let Some(name) = openai.get("name") {
-                            item.insert("name".into(), name.clone());
-                        }
-                        if let Some(arguments) = openai.get("arguments") {
-                            item.insert("arguments".into(), arguments.clone());
-                        }
-                    }
-                    items.push(serde_json::Value::Object(item));
                 }
             }
             Content::File { .. } => {
@@ -4864,6 +4560,8 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                 }
             }
             Content::ToolResult { .. }
+            | Content::McpToolListing { .. }
+            | Content::ToolApprovalRequest { .. }
             | Content::ToolApprovalResponse { .. }
             | Content::ToolAddition { .. } => {}
         }
@@ -5508,14 +5206,6 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 if let Some(marker) = self.video_items.start(&json)? {
                     parts.push(marker);
                 }
-                // Streaming approval gap: a streamed `mcp_approval_request` item
-                // would need a dedicated `StreamPart` variant to surface, but no
-                // outbound encoder has a target for it (the other three protocols
-                // carry no streaming approval frame), so adding one would be
-                // unconstructed dead code. The non-streaming handshake
-                // (`parse_response` / `render_output_items`) is the complete,
-                // faithful round trip; a streamed approval item is simply not
-                // emitted as a delta here. <https://platform.openai.com/docs/api-reference/responses-streaming>
                 if let Some(item) = json.get("item") {
                     let item_type = item
                         .get("type")
@@ -5654,19 +5344,8 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                 provider_metadata: metadata,
                             });
                         }
-                        // Streaming MCP gap: a streamed `mcp_call` item (a
-                        // provider-executed remote MCP call with its inline
-                        // result) is currently dropped on this delta path — like
-                        // the `mcp_approval_request` gap documented above, it has
-                        // no `StreamPart` variant to carry the call+inline-result
-                        // pair, and surfacing it would require new cross-protocol
-                        // `StreamPart` plumbing the other encoders cannot yet
-                        // target. The non-streaming handshake (`parse_response` /
-                        // `render_output_items`) is the complete, faithful round
-                        // trip; a streamed `mcp_call` is simply not emitted as a
-                        // delta here. Deferred, not lost.
-                        // <https://platform.openai.com/docs/api-reference/responses-streaming>
-                        "mcp_call" => {}
+                        // MCP items, like other hosted items, are decoded whole
+                        // when they are done.
                         _ => {}
                     }
                 }
@@ -5817,6 +5496,12 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             parts.extend(native_items::stream_parts(item).ok_or_else(|| {
                                 invalid_responses_tool("invalid native tool item")
                             })?);
+                        }
+                        kind if mcp::is_output_item(kind) => {
+                            parts.extend(
+                                mcp::stream_parts(item)
+                                    .ok_or_else(|| invalid_responses_tool("invalid MCP item"))?,
+                            );
                         }
                         "shell_call_output" => {
                             let output = shell::parse(item, false)
@@ -6220,49 +5905,11 @@ struct ResponsesStreamEncoder {
     /// supplying the monotonically increasing `annotation_index` each event
     /// carries.
     annotation_index: u64,
-    /// A buffered [`StreamPart::ServerToolCall`] awaiting its result, so the
-    /// pair emits as one `mcp_call` output item (OpenAI carries arguments +
-    /// output on a single item).
-    pending_mcp_call: Option<PendingMcpCall>,
+    /// Each [`StreamPart::ServerToolCall`] awaiting its result, because one
+    /// `mcp_call` item carries both the arguments and the output.
+    pending_mcp_calls: Vec<mcp::Call>,
     pending_usage: Option<Usage>,
     usage_unavailable: bool,
-}
-
-/// A buffered router tool call awaiting its [`StreamPart::ServerToolResult`].
-struct PendingMcpCall {
-    id: String,
-    name: String,
-    arguments: String,
-    server_name: Option<String>,
-}
-
-/// Map a router tool-result output to an OpenAI `mcp_call` `output` string and
-/// optional `error` string.
-fn mcp_call_output(output: &ToolResultOutput) -> (String, Option<String>) {
-    match output {
-        ToolResultOutput::Text { value } => (value.clone(), None),
-        ToolResultOutput::ErrorText { value } => (String::new(), Some(value.clone())),
-        ToolResultOutput::Json { value } => (value.to_string(), None),
-        ToolResultOutput::ErrorJson { value } => (String::new(), Some(value.to_string())),
-        ToolResultOutput::Content { value } => {
-            let text = value
-                .iter()
-                .filter_map(|p| match p {
-                    ToolResultContentPart::Text { text } => Some(text.as_str()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            (text, None)
-        }
-        ToolResultOutput::ExecutionDenied { reason } => (
-            String::new(),
-            Some(format!(
-                "execution denied: {}",
-                reason.as_deref().unwrap_or("")
-            )),
-        ),
-    }
 }
 
 /// Tracking state for one open message / reasoning item.
@@ -6327,16 +5974,24 @@ impl ResponsesStreamEncoder {
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
         let index = self.allocate_output_index()?;
-        let mut opening = item.clone();
-        opening["status"] = "in_progress".into();
-        frames.push(self.ev(
-            "response.output_item.added",
-            serde_json::json!({"output_index":index,"item":opening}),
-        ));
-        frames.push(self.ev(
-            "response.output_item.done",
-            serde_json::json!({"output_index":index,"item":item}),
-        ));
+        let events = mcp::stream_events(&item).unwrap_or_else(|| {
+            let mut opening = item.clone();
+            opening["status"] = "in_progress".into();
+            vec![
+                (
+                    "response.output_item.added",
+                    serde_json::json!({"item":opening}),
+                ),
+                (
+                    "response.output_item.done",
+                    serde_json::json!({"item":item}),
+                ),
+            ]
+        });
+        for (event, mut data) in events {
+            data["output_index"] = index.into();
+            frames.push(self.ev(event, data));
+        }
         self.output_items.insert(index, item);
         Ok(())
     }
@@ -6878,6 +6533,9 @@ impl ResponsesStreamEncoder {
         if matches!(status, "completed" | "incomplete") {
             self.video_items.require_supported_family()?;
         }
+        for call in std::mem::take(&mut self.pending_mcp_calls) {
+            self.emit_whole_item(frames, call.stream_item(None))?;
+        }
         self.finalize_output_items(frames, status == "completed");
         if matches!(status, "completed" | "incomplete")
             && self
@@ -6982,7 +6640,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
             }
             StreamPart::ResponsesItem { item } => {
                 extensions::validate(item, true)?;
-                if !self.tool_items.is_empty() || self.pending_mcp_call.is_some() {
+                if !self.tool_items.is_empty() || !self.pending_mcp_calls.is_empty() {
                     return Err(invalid_responses_tool(
                         "native extension overlaps an open tool",
                     ));
@@ -7174,8 +6832,23 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 }
             }
             StreamPart::ToolCallEnd { id, boundary } => self.end_tool(&mut frames, id, boundary)?,
-            // Buffer a router-executed call; the matching result completes it
-            // into one `mcp_call` output item.
+            StreamPart::McpToolListing {
+                server_name,
+                tools,
+                provider_metadata,
+            } => {
+                let item = mcp::render_listing(server_name, tools, provider_metadata)?;
+                self.emit_whole_item(&mut frames, item)?;
+            }
+            StreamPart::ToolApprovalRequest {
+                approval_id,
+                provider_metadata,
+                ..
+            } => {
+                let item = mcp::render_approval_request(approval_id, provider_metadata)?;
+                self.emit_whole_item(&mut frames, item)?;
+            }
+            // Hold an MCP call until its result completes the `mcp_call` item.
             StreamPart::ServerToolCall {
                 id,
                 name,
@@ -7220,15 +6893,14 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
-                self.pending_mcp_call = Some(PendingMcpCall {
+                self.pending_mcp_calls.push(mcp::Call {
                     id: id.clone(),
                     name: name.clone(),
                     arguments: arguments.clone(),
-                    server_name: server_name.clone(),
+                    server: server_name.clone(),
+                    metadata: provider_metadata.clone(),
                 });
             }
-            // Emit the complete `mcp_call` output item (arguments + output on one
-            // item), pairing it with the buffered call.
             StreamPart::ServerToolResult {
                 call_id,
                 output,
@@ -7270,43 +6942,13 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
-                let item_id = format!("mcp_{}", uuid::Uuid::new_v4());
-                extensions::record_id(&mut self.output_ids, &item_id)?;
-                self.close_reasoning_item(&mut frames);
-                self.close_text_item(&mut frames);
-                let pending = self.pending_mcp_call.take();
-                let pending = pending.filter(|p| &p.id == call_id);
-                let name = pending.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-                let arguments = pending
-                    .as_ref()
-                    .map(|p| p.arguments.clone())
-                    .unwrap_or_default();
-                let server_label = pending.as_ref().and_then(|p| p.server_name.clone());
-                let (out_str, err) = mcp_call_output(output);
-                let output_index = self.allocate_output_index()?;
-                let mut item = serde_json::json!({
-                    "type": "mcp_call",
-                    "id": item_id,
-                    "name": name,
-                    "arguments": arguments,
-                    "output": out_str,
-                    "status": "completed",
-                });
-                if let Some(server) = &server_label {
-                    item["server_label"] = serde_json::Value::String(server.clone());
-                }
-                if let Some(e) = &err {
-                    item["error"] = serde_json::Value::String(e.clone());
-                }
-                frames.push(self.ev(
-                    "response.output_item.added",
-                    serde_json::json!({ "output_index": output_index, "item": item.clone() }),
-                ));
-                frames.push(self.ev(
-                    "response.output_item.done",
-                    serde_json::json!({ "output_index": output_index, "item": item.clone() }),
-                ));
-                self.output_items.insert(output_index, item);
+                let position = self
+                    .pending_mcp_calls
+                    .iter()
+                    .position(|call| &call.id == call_id)
+                    .ok_or_else(|| invalid_responses_tool("MCP result has no call"))?;
+                let call = self.pending_mcp_calls.remove(position);
+                self.emit_whole_item(&mut frames, call.stream_item(Some(output)))?;
             }
             StreamPart::Source {
                 source,

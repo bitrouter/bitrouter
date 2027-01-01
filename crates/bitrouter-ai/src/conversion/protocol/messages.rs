@@ -11,6 +11,7 @@
 //! - #422: inbound `ping` events are ignored, not treated as errors.
 
 pub mod citations;
+pub(crate) mod mcp_blocks;
 pub(crate) mod native_blocks;
 
 use crate::conversion::admission::ReportAdmission;
@@ -77,22 +78,6 @@ const ANTHROPIC_REDACTED_DATA: &str = "redactedData";
 /// restore the exact pairing id instead of reusing one by position.
 /// <https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool>
 const ANTHROPIC_TOOL_USE_ID: &str = "toolUseId";
-/// The metadata key tagging a [`Content::ToolCall`] / [`Content::ToolResult`] as
-/// an Anthropic **MCP** block. Set to the marker [`ANTHROPIC_MCP_TOOL_USE`] so
-/// the render path re-emits `mcp_tool_use` / `mcp_tool_result` rather than a
-/// plain `tool_use` / `tool_result`, mirroring the AI SDK's
-/// `providerOptions.anthropic.type === 'mcp-tool-use'` gate.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
-const ANTHROPIC_MCP_TYPE: &str = "type";
-/// The [`ANTHROPIC_MCP_TYPE`] marker value identifying an MCP tool-use block.
-const ANTHROPIC_MCP_TOOL_USE: &str = "mcp-tool-use";
-/// The metadata key carrying an MCP tool call's remote **server identifier**
-/// (`mcp_tool_use.server_name`). Required by the wire — Anthropic rejects an
-/// `mcp_tool_use` block without it — so it is preserved under the `anthropic`
-/// namespace and restored on render.
-/// <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
-const ANTHROPIC_MCP_SERVER_NAME: &str = "serverName";
-
 /// Messages representation selected explicitly by the embedding owner.
 /// This controls unsigned thinking syntax, never credential replay authority.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -331,74 +316,6 @@ pub(crate) fn render_reasoning_block(
         Some(obj)
     } else {
         None
-    }
-}
-
-/// Build the `provider_metadata` for an Anthropic `mcp_tool_use` block: the MCP
-/// marker (`type: "mcp-tool-use"`) plus the remote `server_name`, alongside any
-/// block-level `cache_control`. The pair lets the render path reproduce the exact
-/// `mcp_tool_use` block — and any non-Anthropic wire ignores the namespace.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/anthropic-messages-language-model.ts>
-fn parse_mcp_tool_use_metadata(block: &serde_json::Value) -> ProviderMetadata {
-    let mut meta = parse_cache_control(block);
-    set_provider_metadata(
-        &mut meta,
-        PROVIDER_ID_ANTHROPIC,
-        ANTHROPIC_MCP_TYPE,
-        serde_json::Value::String(ANTHROPIC_MCP_TOOL_USE.to_string()),
-    );
-    if let Some(server) = block.get("server_name") {
-        set_provider_metadata(
-            &mut meta,
-            PROVIDER_ID_ANTHROPIC,
-            ANTHROPIC_MCP_SERVER_NAME,
-            server.clone(),
-        );
-    }
-    meta
-}
-
-/// The MCP `server_name` carried in `provider_metadata` (set by
-/// [`parse_mcp_tool_use_metadata`]), if this part was tagged as an Anthropic MCP
-/// tool-use. `None` means the part is not a renderable `mcp_tool_use` — either it
-/// is an ordinary call, or it is a `dynamic` MCP call that arrived on a *different*
-/// wire (e.g. an OpenAI `mcp_call`) and so has no Anthropic server name; such a
-/// call degrades to a plain `tool_use` block, dropping the foreign server id.
-pub(crate) fn mcp_server_name(meta: &ProviderMetadata) -> Option<String> {
-    let ns = provider_namespace(meta, PROVIDER_ID_ANTHROPIC)?;
-    let is_mcp = ns
-        .get(ANTHROPIC_MCP_TYPE)
-        .and_then(|v| v.as_str())
-        .is_some_and(|t| t == ANTHROPIC_MCP_TOOL_USE);
-    if !is_mcp {
-        return None;
-    }
-    ns.get(ANTHROPIC_MCP_SERVER_NAME)
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-}
-
-/// Parse an Anthropic `mcp_tool_result` block's body into a [`ToolResultOutput`].
-/// The wire `content` is the raw MCP result (a string or a `[{type:"text",
-/// text}]` array); it is kept as a structured JSON value — `Json`, or `ErrorJson`
-/// when `is_error` is set — so a same-protocol render re-emits the exact
-/// `content`. (The AI SDK reference carries `result: part.content` and its render
-/// only re-accepts a `json` / `error-json` body, which this mirrors.) A missing
-/// `content` defaults to JSON `null`, the faithful empty value.
-/// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
-fn parse_mcp_tool_result_output(block: &serde_json::Value) -> ToolResultOutput {
-    let value = block
-        .get("content")
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-    let is_error = block
-        .get("is_error")
-        .and_then(|e| e.as_bool())
-        .unwrap_or(false);
-    if is_error {
-        ToolResultOutput::ErrorJson { value }
-    } else {
-        ToolResultOutput::Json { value }
     }
 }
 
@@ -842,34 +759,9 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                             &native_blocks::TOOL_USE_FIELDS,
                         ),
                     }),
-                    // Anthropic `mcp_tool_use` block `{id, name, input, server_name}`
-                    // — a provider-executed remote MCP tool call (the beta MCP
-                    // connector). It maps to a `dynamic`, provider-executed
-                    // `ToolCall`; the load-bearing `server_name` has no core field
-                    // and rides in `provider_metadata["anthropic"]` (with the
-                    // `type: "mcp-tool-use"` marker) so the render reproduces the
-                    // exact block. Mirrors the AI SDK reference mapping.
-                    // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/anthropic-messages-language-model.ts>
-                    "mcp_tool_use" => out.push(Content::ToolCall {
-                        id: block
-                            .get("id")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        name: block
-                            .get("name")
-                            .and_then(|n| n.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        arguments: block
-                            .get("input")
-                            .map(|i| i.to_string())
-                            .unwrap_or_else(|| "{}".to_string()),
-                        provider_executed: true,
-                        dynamic: true,
-                        provider_metadata: parse_mcp_tool_use_metadata(block),
-                    }),
+                    // MCP connector blocks stay in the assistant turn. An invalid one
+                    // yields no part, which request ingress admission refuses.
+                    kind if mcp_blocks::is_block(kind) => out.extend(mcp_blocks::parse(block)),
                     // Anthropic `tool_result` block `{tool_use_id, content, is_error}`:
                     // `content` is a string or a block array (text / image); the
                     // optional `is_error` flag promotes the output to an error
@@ -896,26 +788,6 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                             block,
                             &native_blocks::TOOL_RESULT_FIELDS,
                         ),
-                    }),
-                    // Anthropic `mcp_tool_result` block `{tool_use_id, content,
-                    // is_error}` — the inline result of an `mcp_tool_use` call. It
-                    // maps to a `dynamic` `ToolResult` whose body is the raw MCP
-                    // `content` (a JSON value), kept as `Json` / `ErrorJson` so the
-                    // render re-emits it verbatim; the AI SDK reference likewise
-                    // carries `result: part.content` and only accepts a JSON body
-                    // back. The `cache_control` breakpoint is preserved.
-                    // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/anthropic-messages-language-model.ts>
-                    "mcp_tool_result" => out.push(Content::ToolResult {
-                        call_id: block
-                            .get("tool_use_id")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        tool_name: None,
-                        output: parse_mcp_tool_result_output(block),
-                        dynamic: true,
-                        provider_metadata: citations::parse(block, parse_cache_control(block))?,
                     }),
                     // image/* and documents (PDF, …) -> a canonical File part.
                     // <https://docs.anthropic.com/en/docs/build-with-claude/vision>
@@ -1886,46 +1758,16 @@ impl OutboundAdapter for MessagesDialect {
                     dynamic: false,
                     provider_metadata: tool_block_metadata(block, &native_blocks::TOOL_USE_FIELDS),
                 }),
-                // An `mcp_tool_use` block — a provider-executed remote MCP tool
-                // call on the response side; same mapping as the request parse
-                // above (`dynamic`, provider-executed, server identity in
-                // `provider_metadata["anthropic"]`).
-                // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
-                Some("mcp_tool_use") => content.push(Content::ToolCall {
-                    id: block
-                        .get("id")
-                        .and_then(|i| i.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    name: block
-                        .get("name")
-                        .and_then(|n| n.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    arguments: block
-                        .get("input")
-                        .map(|i| i.to_string())
-                        .unwrap_or_else(|| "{}".to_string()),
-                    provider_executed: true,
-                    dynamic: true,
-                    provider_metadata: parse_mcp_tool_use_metadata(block),
-                }),
-                // An `mcp_tool_result` block — the inline result of an
-                // `mcp_tool_use` call, emitted in the assistant turn right after
-                // the call. Mapped to a `dynamic` `ToolResult` carrying the raw MCP
-                // `content`, paired by `tool_use_id`.
-                // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
-                Some("mcp_tool_result") => content.push(Content::ToolResult {
-                    call_id: block
-                        .get("tool_use_id")
-                        .and_then(|i| i.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
-                    tool_name: None,
-                    output: parse_mcp_tool_result_output(block),
-                    dynamic: true,
-                    provider_metadata: citations::parse(block, parse_cache_control(block))?,
-                }),
+                // The tools of a remote MCP server, a call Anthropic made to it, or
+                // that call's result.
+                Some(kind) if mcp_blocks::is_block(kind) => {
+                    content.push(mcp_blocks::parse(block).ok_or_else(|| {
+                        ModelError::InvalidResponse {
+                            message: "invalid Messages MCP block".into(),
+                            usage: None,
+                        }
+                    })?);
+                }
                 // A `web_search_tool_result` block carries the raw search hits
                 // (`content[]` of `web_search_result`). Lift each into a
                 // `Content::Source`; the paired `server_tool_use` call block was
@@ -2418,28 +2260,19 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         } => {
             let input: serde_json::Value =
                 serde_json::from_str(arguments).unwrap_or(serde_json::json!({}));
-            // A `dynamic` provider-executed MCP call that carries an Anthropic
-            // `server_name` (the `mcp-tool-use` metadata marker) reproduces its
-            // native `mcp_tool_use` block, restoring the load-bearing server id.
-            // The AI SDK gates the same way on `providerOptions.anthropic.type ===
-            // 'mcp-tool-use'` and warns/drops when the server name is missing; here
-            // a dynamic call WITHOUT an Anthropic server name (e.g. one routed in
-            // from an OpenAI `mcp_call`) simply degrades to a plain `tool_use`,
-            // dropping the foreign server identity.
-            // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
+            // An MCP call with a Messages server name is an `mcp_tool_use` block.
+            // One without (from an OpenAI `mcp_call`) degrades below.
             if *dynamic
                 && *provider_executed
-                && let Some(server_name) = mcp_server_name(provider_metadata)
+                && let Some(server) = mcp_blocks::server_name(provider_metadata)
             {
-                let mut block = serde_json::json!({
-                    "type": "mcp_tool_use",
-                    "id": id,
-                    "name": name,
-                    "input": input,
-                    "server_name": server_name,
-                });
-                apply_cache_control(&mut block, provider_metadata);
-                return Some(block);
+                return Some(mcp_blocks::render_use(
+                    id,
+                    name,
+                    server,
+                    input,
+                    provider_metadata,
+                ));
             }
             // Reproduce the server-tool block shape on the same wire: a
             // provider-executed call (e.g. web search) renders as
@@ -2469,36 +2302,23 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         } if native_blocks::server_result_kind(provider_metadata).is_some() => {
             native_blocks::render_server_result(call_id, output, provider_metadata)
         }
-        // A `dynamic` MCP tool result is part of the assistant turn — it follows
-        // its `mcp_tool_use` call as an `mcp_tool_result` block (rather than a
-        // request-side `tool_result`). Re-emit that block, carrying the raw MCP
-        // `content` back from the structured output and the `is_error` flag. The
-        // AI SDK reference only round-trips a JSON-bodied MCP result, so a
-        // non-`Json`/`ErrorJson` output (only reachable from a hand-built value or
-        // a cross-protocol route) has no faithful `mcp_tool_result` form and is
-        // dropped here — exactly as the reference warns-and-skips it.
-        // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
+        // An MCP result follows its call in the assistant turn.
         Content::ToolResult {
             call_id,
             output,
-            dynamic,
+            dynamic: true,
             provider_metadata,
             ..
-        } if *dynamic => {
-            let (value, is_error) = match output {
-                ToolResultOutput::Json { value } => (value.clone(), false),
-                ToolResultOutput::ErrorJson { value } => (value.clone(), true),
-                _ => return None,
-            };
-            let mut block = serde_json::json!({
-                "type": "mcp_tool_result",
-                "tool_use_id": call_id,
-                "is_error": is_error,
-                "content": value,
-            });
-            apply_cache_control(&mut block, provider_metadata);
-            Some(block)
-        }
+        } => Some(mcp_blocks::render_result(
+            call_id,
+            output,
+            provider_metadata,
+        )),
+        Content::McpToolListing {
+            server_name,
+            tools,
+            provider_metadata,
+        } => mcp_blocks::render_listing(server_name, tools, provider_metadata),
         // Ordinary tool results are request-side only; not part of an assistant
         // reply (they ride a Tool-role message rendered by `render_message`).
         Content::ToolResult { .. } => None,
@@ -2563,13 +2383,8 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         // Native video is refused by request/output admission before this
         // private block renderer can run; it has no Messages approximation.
         Content::ResponsesVideo { .. } | Content::Source { .. } => None,
-        // The Anthropic Messages wire has no tool-approval handshake: it carries
-        // no `mcp_approval_request` / `mcp_approval_response` block. The AI SDK's
-        // Anthropic converter likewise drops a `tool-approval-response` part
-        // (`continue`), so both approval parts are skipped here. A denied
-        // execution still degrades to a plain `tool_result` string on the
-        // request side (`render_tool_result_content` via `render_tool_result_output`).
-        // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
+        // Messages has no tool-approval block; admission and the output boundary
+        // refuse both approval parts.
         Content::ResponsesItem { .. }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. } => None,
@@ -2922,12 +2737,15 @@ struct MessagesStreamDecoder {
     usage_snapshots: super::usage::Snapshots,
 }
 
-/// A streamed `server_tool_use` block: its input arrives as `input_json_delta`
-/// fragments and the whole call is emitted when the block closes.
+/// A streamed `server_tool_use` or `mcp_tool_use` block: its input arrives as
+/// `input_json_delta` fragments and the whole call is emitted when the block
+/// closes.
 struct ServerCall {
     id: String,
     name: String,
     input: String,
+    /// The MCP server of an `mcp_tool_use` block.
+    server_name: Option<String>,
     provider_metadata: ProviderMetadata,
 }
 
@@ -2955,8 +2773,9 @@ enum BlockKind {
     Thinking,
     ToolUse,
     ServerToolUse,
-    /// A whole server tool result, emitted on its start frame.
-    ServerToolResult,
+    /// A server tool result, MCP result or MCP tool listing, emitted whole on
+    /// its start frame.
+    Whole,
 }
 
 impl MessagesStreamDecoder {
@@ -3122,17 +2941,18 @@ impl StreamDecoder for MessagesStreamDecoder {
                     return Ok(parts);
                 }
                 // Provider-executed arguments never become client call deltas:
-                // a `server_tool_use` is emitted whole when its block closes and
-                // a server tool result whole on its start frame. Web search calls
-                // and results still surface as sources. Streamed native MCP calls
-                // and results have no complete canonical projection.
+                // a `server_tool_use` or `mcp_tool_use` is emitted whole when its
+                // block closes, and a result or MCP tool listing whole on its start
+                // frame. Web search calls and results still surface as sources.
                 // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
                 let kind = match block.and_then(|b| b.get("type")).and_then(|t| t.as_str()) {
                     Some("thinking") | Some("redacted_thinking") => BlockKind::Thinking,
                     Some("tool_use") => BlockKind::ToolUse,
                     Some("server_tool_use" | "mcp_tool_use") => BlockKind::ServerToolUse,
-                    Some(kind) if native_blocks::is_server_result(kind) => {
-                        BlockKind::ServerToolResult
+                    Some(kind)
+                        if native_blocks::is_server_result(kind) || mcp_blocks::is_block(kind) =>
+                    {
+                        BlockKind::Whole
                     }
                     _ => BlockKind::Text,
                 };
@@ -3171,32 +2991,75 @@ impl StreamDecoder for MessagesStreamDecoder {
                             }
                         }
                     }
-                    BlockKind::ServerToolResult => {
+                    BlockKind::Whole => {
                         let result = block
-                            .and_then(native_blocks::parse_server_result)
+                            .and_then(|block| {
+                                native_blocks::parse_server_result(block)
+                                    .or_else(|| mcp_blocks::parse(block))
+                            })
                             .and_then(|content| match content {
                                 Content::ToolResult {
                                     call_id,
                                     tool_name,
                                     output,
+                                    dynamic,
                                     provider_metadata,
-                                    ..
                                 } => Some(StreamPart::ServerToolResult {
                                     call_id,
                                     tool_name,
                                     output,
-                                    dynamic: false,
+                                    dynamic,
+                                    provider_metadata,
+                                }),
+                                Content::McpToolListing {
+                                    server_name,
+                                    tools,
+                                    provider_metadata,
+                                } => Some(StreamPart::McpToolListing {
+                                    server_name,
+                                    tools,
                                     provider_metadata,
                                 }),
                                 _ => None,
                             })
                             .ok_or_else(|| {
-                                invalid_tool_stream("invalid Messages server tool result block")
+                                invalid_tool_stream(
+                                    "invalid Messages server tool result or MCP block",
+                                )
                             })?;
                         parts.push(result);
                     }
                     BlockKind::ServerToolUse => {
-                        if let Some(block) = block.filter(|block| {
+                        if let Some(block) = block.filter(|block| block["type"] == "mcp_tool_use") {
+                            let Some(Content::ToolCall {
+                                id,
+                                name,
+                                arguments,
+                                provider_metadata,
+                                ..
+                            }) = mcp_blocks::parse(block)
+                            else {
+                                return Err(invalid_tool_stream("invalid Messages MCP call block"));
+                            };
+                            let server_name =
+                                mcp_blocks::server_name(&provider_metadata).map(str::to_owned);
+                            self.server_calls.insert(
+                                index,
+                                ServerCall {
+                                    id,
+                                    name,
+                                    // An empty opening input is a placeholder for the
+                                    // fragments that follow.
+                                    input: if arguments == "{}" {
+                                        String::new()
+                                    } else {
+                                        arguments
+                                    },
+                                    server_name,
+                                    provider_metadata,
+                                },
+                            );
+                        } else if let Some(block) = block.filter(|block| {
                             block["type"] == "server_tool_use" && block["name"] != "web_search"
                         }) {
                             let required = |key: &str| {
@@ -3222,6 +3085,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                                     id: required("id")?,
                                     name: required("name")?,
                                     input,
+                                    server_name: None,
                                     provider_metadata: tool_block_metadata(
                                         block,
                                         &native_blocks::TOOL_USE_FIELDS,
@@ -3442,8 +3306,8 @@ impl StreamDecoder for MessagesStreamDecoder {
                                 } else {
                                     call.input
                                 },
-                                server_name: None,
-                                dynamic: false,
+                                dynamic: call.server_name.is_some(),
+                                server_name: call.server_name,
                                 provider_metadata: call.provider_metadata,
                             });
                         }
@@ -3617,51 +3481,6 @@ fn messages_block_index(value: &serde_json::Value) -> Option<usize> {
 enum EncoderBlockKind {
     Text,
     ToolUse,
-}
-
-/// Map a router tool-result output to an Anthropic `mcp_tool_result`
-/// `content` value (an array of content blocks, or a raw JSON body) plus the
-/// `is_error` flag. Mirrors the non-streaming `mcp_tool_result` render.
-fn server_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, bool) {
-    match output {
-        ToolResultOutput::Text { value } => (
-            serde_json::json!([{ "type": "text", "text": value }]),
-            false,
-        ),
-        ToolResultOutput::ErrorText { value } => {
-            (serde_json::json!([{ "type": "text", "text": value }]), true)
-        }
-        // `mcp_tool_result.content` must be a string or an array of content
-        // blocks — a non-text MCP result (a raw JSON body) is wrapped in a text
-        // block rather than passed through as a bare object.
-        ToolResultOutput::Json { value } => (
-            serde_json::json!([{ "type": "text", "text": value.to_string() }]),
-            false,
-        ),
-        ToolResultOutput::ErrorJson { value } => (
-            serde_json::json!([{ "type": "text", "text": value.to_string() }]),
-            true,
-        ),
-        ToolResultOutput::Content { value } => {
-            let parts: Vec<serde_json::Value> = value
-                .iter()
-                .filter_map(|p| match p {
-                    ToolResultContentPart::Text { text } => {
-                        Some(serde_json::json!({ "type": "text", "text": text }))
-                    }
-                    _ => None,
-                })
-                .collect();
-            (serde_json::Value::Array(parts), false)
-        }
-        ToolResultOutput::ExecutionDenied { reason } => (
-            serde_json::json!([{
-                "type": "text",
-                "text": format!("execution denied: {}", reason.as_deref().unwrap_or("")),
-            }]),
-            true,
-        ),
-    }
 }
 
 struct MessagesStreamEncoder {
@@ -4165,6 +3984,24 @@ fn render_usage(u: &Usage) -> serde_json::Value {
 }
 
 impl MessagesStreamEncoder {
+    /// Emit a block that arrives complete on its start frame.
+    fn whole_block(&mut self, block: serde_json::Value, frames: &mut Vec<SseFrame>) {
+        self.close_block(frames);
+        frames.push(Self::ev(
+            "content_block_start",
+            serde_json::json!({
+                "type": "content_block_start",
+                "index": self.block_index,
+                "content_block": block,
+            }),
+        ));
+        frames.push(Self::ev(
+            "content_block_stop",
+            serde_json::json!({ "type": "content_block_stop", "index": self.block_index }),
+        ));
+        self.block_index += 1;
+    }
+
     fn encode_part(&mut self, part: &StreamPart, frames: &mut Vec<SseFrame>) -> Result<()> {
         self.ensure_started(frames);
         match part {
@@ -4290,10 +4127,13 @@ impl MessagesStreamEncoder {
                 // `input_json_delta`, matching how Anthropic frames a tool_use
                 // block (the client builds `input` from the deltas).
                 let content_block = match server_name {
-                    Some(server) if *dynamic => serde_json::json!({
-                        "type": "mcp_tool_use",
-                        "id": id, "name": name, "server_name": server, "input": {},
-                    }),
+                    Some(server) if *dynamic => mcp_blocks::render_use(
+                        id,
+                        name,
+                        server,
+                        serde_json::json!({}),
+                        provider_metadata,
+                    ),
                     _ => {
                         let mut block = serde_json::json!({
                             "type": "server_tool_use", "id": id, "name": name, "input": {},
@@ -4334,32 +4174,26 @@ impl MessagesStreamEncoder {
                 provider_metadata,
                 ..
             } => {
-                self.close_block(frames);
-                let content_block =
-                    native_blocks::render_server_result(call_id, output, provider_metadata)
-                        .unwrap_or_else(|| {
-                            let (content, is_error) = server_tool_result_content(output);
-                            serde_json::json!({
-                                "type": "mcp_tool_result",
-                                "tool_use_id": call_id,
-                                "is_error": is_error,
-                                "content": content,
-                            })
-                        });
-                frames.push(Self::ev(
-                    "content_block_start",
-                    serde_json::json!({
-                        "type": "content_block_start",
-                        "index": self.block_index,
-                        "content_block": content_block,
-                    }),
-                ));
-                frames.push(Self::ev(
-                    "content_block_stop",
-                    serde_json::json!({ "type": "content_block_stop", "index": self.block_index }),
-                ));
-                self.block_index += 1;
+                let block = native_blocks::render_server_result(call_id, output, provider_metadata)
+                    .unwrap_or_else(|| {
+                        mcp_blocks::render_result(call_id, output, provider_metadata)
+                    });
+                self.whole_block(block, frames);
             }
+            // encode() rejects a listing from another wire and every approval
+            // request before entering this path.
+            StreamPart::McpToolListing {
+                server_name,
+                tools,
+                provider_metadata,
+            } => {
+                if let Some(block) =
+                    mcp_blocks::render_listing(server_name, tools, provider_metadata)
+                {
+                    self.whole_block(block, frames);
+                }
+            }
+            StreamPart::ToolApprovalRequest { .. } => {}
             StreamPart::Source {
                 source,
                 provider_metadata,
