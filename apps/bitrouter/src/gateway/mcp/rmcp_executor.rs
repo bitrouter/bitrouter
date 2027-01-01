@@ -40,7 +40,7 @@ use rmcp::ServiceExt;
 use rmcp::handler::client::ClientHandler;
 use rmcp::handler::client::progress::ProgressDispatcher;
 use rmcp::model::{
-    CallToolRequest, CallToolRequestParams, ClientInfo, ClientRequest, CustomRequest,
+    CallToolRequest, CallToolRequestParams, ClientConfig, ClientRequest, CustomRequest,
     ElicitRequestParams, ElicitResult, ErrorCode, ErrorData as McpError, GetPromptRequestParams,
     Implementation, ProgressNotificationParam, ProtocolVersion, ReadResourceRequestParams,
     ServerResult,
@@ -97,8 +97,8 @@ struct BitrouterMcpClient {
 }
 
 impl ClientHandler for BitrouterMcpClient {
-    fn get_info(&self) -> ClientInfo {
-        let mut info = ClientInfo::default();
+    fn get_info(&self) -> ClientConfig {
+        let mut info = ClientConfig::default();
         info.client_info = Implementation::new("bitrouter", env!("CARGO_PKG_VERSION"));
         info.protocol_version = self.protocol_version.clone();
         info
@@ -274,22 +274,22 @@ impl Default for RmcpExecutor {
         Self {
             pool: Default::default(),
             invalidation_tx: Arc::new(tx),
-            protocol_version: ProtocolVersion::LATEST,
+            protocol_version: ProtocolVersion::LATEST_WITH_INITIALIZE,
         }
     }
 }
 
 impl RmcpExecutor {
     /// Fresh executor with an empty connection pool, dialing upstreams at
-    /// [`ProtocolVersion::LATEST`].
+    /// [`ProtocolVersion::LATEST_WITH_INITIALIZE`].
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Select `version` and its startup lifecycle instead of
-    /// [`ProtocolVersion::LATEST`].
+    /// [`ProtocolVersion::LATEST_WITH_INITIALIZE`].
     ///
-    /// `LATEST` uses the legacy `initialize` path. `2026-07-28` uses rmcp's
+    /// `LATEST_WITH_INITIALIZE` uses the `initialize` path. `2026-07-28` uses rmcp's
     /// `Auto` lifecycle: it probes with `server/discover`, falls back after the
     /// 10-second discovery timeout or a correlated JSON-RPC error classified
     /// as legacy, and does not fall back for transport failures, malformed or
@@ -382,7 +382,7 @@ fn lifecycle_for(version: &ProtocolVersion) -> Option<ClientLifecycleMode> {
     (version.as_str() >= ProtocolVersion::V_2026_07_28.as_str()).then(|| {
         ClientLifecycleMode::Auto {
             preferred_versions: vec![version.clone()],
-            legacy_version: Some(ProtocolVersion::LATEST),
+            legacy_version: Some(ProtocolVersion::LATEST_WITH_INITIALIZE),
         }
     })
 }
@@ -914,20 +914,37 @@ async fn send_custom_request(
         )))
         .await
         .map_err(|e| map_service_error(server, method, e))?;
+    extension_result_value(method, result).map_err(|message| upstream(server, message))
+}
+
+/// Recover the JSON of a relayed extension reply.
+///
+/// rmcp decodes every reply into its untagged result union, which tries the
+/// typed shapes before `CustomResult`. A reply that fits rmcp's Skills or
+/// Resources model therefore arrives typed, and members rmcp does not model
+/// are already gone. A reply that does not fit arrives verbatim as
+/// `CustomResult`, so our own validation still reports what is wrong with it.
+fn extension_result_value(
+    method: &str,
+    result: ServerResult,
+) -> std::result::Result<serde_json::Value, String> {
+    use crate::skills::wire::{
+        RESOURCES_DIRECTORY_READ_METHOD, SKILLS_GET_METHOD, SKILLS_LIST_METHOD,
+    };
     match result {
-        ServerResult::CustomResult(value) => Ok(value.0),
-        // rmcp's untagged result union recognizes the directory envelope as
-        // its ordinary Resources list shape before trying CustomResult.
-        ServerResult::ListResourcesResult(value)
-            if method == crate::skills::wire::RESOURCES_DIRECTORY_READ_METHOD =>
-        {
-            serde_json::to_value(value).map_err(|error| upstream(server, error.to_string()))
+        ServerResult::CustomResult(value) => return Ok(value.0),
+        ServerResult::ListSkillsResult(value) if method == SKILLS_LIST_METHOD => {
+            serde_json::to_value(value)
         }
-        other => Err(upstream(
-            server,
-            format!("{method}: unexpected server result {other:?}"),
-        )),
+        ServerResult::GetSkillResult(value) if method == SKILLS_GET_METHOD => {
+            serde_json::to_value(value)
+        }
+        ServerResult::ListResourcesResult(value) if method == RESOURCES_DIRECTORY_READ_METHOD => {
+            serde_json::to_value(value)
+        }
+        other => return Err(format!("{method}: unexpected server result {other:?}")),
     }
+    .map_err(|error| format!("{method}: serialise result: {error}"))
 }
 
 fn validate_skills_metadata(server: &str, result: &serde_json::Value, method: &str) -> Result<()> {
@@ -1067,12 +1084,10 @@ async fn dispatch(
                 BitrouterError::internal(format!("mcp '{server}' prompts/get serialise: {e}"))
             })
         }
-        // Extension methods on the relay allowlist have no typed rmcp peer
-        // method. `CustomRequest` is rmcp's catch-all: it carries `method` and
-        // `params` verbatim, and the reply comes back as `CustomResult`
-        // (`EmptyObject` denies unknown fields and `CallToolResult` requires a
-        // known one, so neither shadows it in the untagged `ServerResult`
-        // union — pinned by `skills_list_result_decodes_as_custom_result`).
+        // Extension methods on the relay allowlist go out as `CustomRequest`,
+        // rmcp's catch-all that carries `method` and `params` verbatim. rmcp
+        // picks the reply's type from its shape; `extension_result_value`
+        // turns whichever one it chose back into JSON.
         relayed if RELAYED_EXTENSION_METHODS.contains(&relayed) => {
             require_skills_capability(peer, server, relayed)?;
             let params = match &request.params {
@@ -1164,46 +1179,96 @@ mod tests {
         let _ = RmcpExecutor::new();
     }
 
-    /// The relay reads an extension reply back as
-    /// [`ServerResult::CustomResult`]. `ServerResult` is an *untagged* union,
-    /// so that only holds while no earlier variant greedily matches an
-    /// arbitrary object — today `EmptyObject` denies unknown fields and
-    /// `CallToolResult` requires a known one. If an rmcp upgrade reorders the
-    /// union or loosens a variant, the relay would silently decode a skills
-    /// payload as something else; this test fails loudly instead.
-    #[test]
-    fn skills_list_result_decodes_as_custom_result() {
-        let payload = serde_json::json!({
-            "skills": [{
+    fn relay_decoded(
+        method: &str,
+        payload: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, String> {
+        let decoded: ServerResult =
+            serde_json::from_value(payload.clone()).map_err(|error| error.to_string())?;
+        extension_result_value(method, decoded)
+    }
+
+    fn sdk_shaped_skill() -> serde_json::Value {
+        serde_json::json!({
+            "uri": "skill://git-workflow/SKILL.md",
+            "frontmatter": {
+                "name": "git-workflow",
+                "description": "d",
+                "metadata": { "custom": "kept" },
+                "allowed-tools": "shell",
+                "futureField": { "nested": [1, 2] }
+            },
+            "resources": [{
                 "uri": "skill://git-workflow/SKILL.md",
-                "frontmatter": { "name": "git-workflow", "description": "d" },
-                "resources": [
-                    { "uri": "skill://git-workflow/SKILL.md", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
-                ]
+                "digest": format!("sha256:{}", "a".repeat(64)),
+                "size": 12
+            }],
+            "_meta": { "vendor/flag": true }
+        })
+    }
+
+    /// `ServerResult` is an *untagged* union, so which variant a Skills reply
+    /// lands in depends on rmcp's variant order and types. Whatever it picks,
+    /// every member the Skills extension defines must survive, including
+    /// unmodelled frontmatter and `_meta`.
+    #[test]
+    fn skills_replies_keep_specified_members_through_the_sdk() -> std::result::Result<(), String> {
+        let list = serde_json::json!({
+            "resultType": "complete",
+            "skills": [sdk_shaped_skill()],
+            "nextCursor": "page-2",
+            "ttlMs": 600,
+            "cacheScope": "public",
+            "_meta": { "vendor/page": 1 }
+        });
+        assert_eq!(relay_decoded("skills/list", &list)?, list);
+
+        let get = serde_json::json!({
+            "resultType": "complete",
+            "skill": sdk_shaped_skill(),
+            "ttlMs": 600,
+            "cacheScope": "public"
+        });
+        assert_eq!(relay_decoded("skills/get", &get)?, get);
+        Ok(())
+    }
+
+    /// Entry members outside the extension are dropped by rmcp's typed decode.
+    /// This pins the documented loss: if an upgrade starts keeping them, the
+    /// gateway specification has to change with it.
+    #[test]
+    fn skills_replies_drop_unspecified_entry_members() -> std::result::Result<(), String> {
+        let mut skill = sdk_shaped_skill();
+        skill["unspecified"] = true.into();
+        let reply = relay_decoded(
+            "skills/get",
+            &serde_json::json!({ "skill": skill, "ttlMs": 0, "cacheScope": "private" }),
+        )?;
+        assert_eq!(reply["skill"], sdk_shaped_skill());
+        Ok(())
+    }
+
+    /// An entry rmcp cannot model must reach our validation unchanged instead
+    /// of being refused as an unexpected result.
+    #[test]
+    fn malformed_skills_replies_reach_gateway_validation() -> std::result::Result<(), String> {
+        let list = serde_json::json!({
+            "skills": [{
+                "uri": "skill://pdf/SKILL.md",
+                "frontmatter": { "name": "pdf", "description": "d" }
             }]
         });
-        let decoded: ServerResult =
-            serde_json::from_value(payload.clone()).expect("decodes as a ServerResult");
-        match decoded {
-            ServerResult::CustomResult(value) => assert_eq!(value.0, payload),
-            other => panic!("expected CustomResult, got {other:?}"),
-        }
+        assert_eq!(relay_decoded("skills/list", &list)?, list);
+        assert!(validate_skills_metadata("srv", &list, "skills/list").is_err());
+        Ok(())
     }
 
     #[test]
-    fn skills_get_result_decodes_as_custom_result() {
+    fn a_typed_reply_for_another_method_is_refused() {
         let payload = serde_json::json!({
-            "skill": {
-                "uri": "skill://pdf/SKILL.md",
-                "frontmatter": { "name": "pdf", "description": "d" }
-            }
+            "skill": sdk_shaped_skill(), "ttlMs": 0, "cacheScope": "private"
         });
-        let decoded: ServerResult =
-            serde_json::from_value(payload.clone()).expect("decodes as a ServerResult");
-        match decoded {
-            ServerResult::CustomResult(value) => assert_eq!(value.0, payload),
-            other => panic!("expected CustomResult, got {other:?}"),
-        }
+        assert!(relay_decoded("skills/list", &payload).is_err());
     }
 
     #[test]
@@ -1284,15 +1349,16 @@ mod tests {
         }
     }
 
-    /// The default must stay `LATEST`: opting an upstream into `2026-07-28`
-    /// lets it answer `tools/call` with shapes this gateway can only turn into
-    /// errors, so it has to be a choice someone makes.
+    /// The default must stay on the `initialize` handshake, which rmcp's own
+    /// `LATEST` no longer is: opting an upstream into `2026-07-28` lets it
+    /// answer `tools/call` with shapes this gateway can only turn into errors,
+    /// so it has to be a choice someone makes.
     #[test]
-    fn upstream_startup_uses_latest_by_default() {
+    fn upstream_startup_uses_initialize_by_default() {
         let exec = RmcpExecutor::new();
         assert_eq!(
             client_for(&exec).get_info().protocol_version,
-            ProtocolVersion::LATEST,
+            ProtocolVersion::LATEST_WITH_INITIALIZE,
         );
     }
 
@@ -1311,7 +1377,7 @@ mod tests {
             lifecycle_for(&ProtocolVersion::V_2026_07_28),
             Some(ClientLifecycleMode::Auto { .. })
         ));
-        assert!(lifecycle_for(&ProtocolVersion::LATEST).is_none());
+        assert!(lifecycle_for(&ProtocolVersion::LATEST_WITH_INITIALIZE).is_none());
     }
 
     /// Build a `ServerResult` from JSON. The rmcp result types are
@@ -1454,6 +1520,78 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.status(), 502, "unexpected error: {err}");
+    }
+
+    /// Configured headers can carry credentials, so a redirect may move a
+    /// request within its own origin but never to another one.
+    #[tokio::test]
+    async fn redirects_keep_configured_headers_within_the_origin()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use serde_json::{Value, json};
+        use wiremock::matchers::{header, path};
+        use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+        let upstream = MockServer::start().await;
+        let elsewhere = MockServer::start().await;
+        Mock::given(path("/mcp"))
+            .and(header("x-fixture", "configured"))
+            .respond_with(|request: &Request| {
+                let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+                    return ResponseTemplate::new(405);
+                };
+                let Some(id) = body.get("id") else {
+                    return ResponseTemplate::new(202);
+                };
+                let result = match body["method"].as_str() {
+                    Some("initialize") => json!({
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": { "tools": {} },
+                        "serverInfo": { "name": "fixture", "version": "1" }
+                    }),
+                    _ => json!({ "tools": [] }),
+                };
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            })
+            .mount(&upstream)
+            .await;
+        for (from, to) in [
+            ("/moved", format!("{}/mcp", upstream.uri())),
+            ("/away", format!("{}/mcp", elsewhere.uri())),
+        ] {
+            Mock::given(path(from))
+                .respond_with(ResponseTemplate::new(307).insert_header("location", to.as_str()))
+                .mount(&upstream)
+                .await;
+        }
+        let list = |from: &str| {
+            let target = McpTarget::Direct {
+                server_name: from.to_string(),
+                transport: McpTransport::Http {
+                    url: format!("{}{from}", upstream.uri()),
+                    headers: [("x-fixture".to_string(), "configured".to_string())].into(),
+                },
+            };
+            async move {
+                RmcpExecutor::new()
+                    .execute(
+                        &target,
+                        &McpRequest::direct(
+                            "moved",
+                            "tools/list",
+                            json!({}),
+                            CallerContext::new("k", "u"),
+                        ),
+                    )
+                    .await
+            }
+        };
+
+        assert_eq!(list("/moved").await?.result["tools"], json!([]));
+        assert!(list("/away").await.is_err());
+        let leaked = elsewhere.received_requests().await.ok_or("requests")?;
+        assert!(leaked.is_empty(), "redirect reached another origin");
+        Ok(())
     }
 
     #[tokio::test]

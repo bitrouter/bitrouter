@@ -553,11 +553,18 @@ The supported skills extension methods are `skills/list`, `skills/get` and,
 when advertised, `resources/directory/read`. On aggregate routes `skill://`
 URIs are namespaced by upstream and reversed on dispatch. Unsupported URI
 schemes are not silently converted into a different upstream's identity.
-Unrecognized extension metadata is preserved where represented by the skills
-wire types. Source permission and per-skill consent are independent of the
+Frontmatter is relayed in full, including fields the gateway does not know, and
+so is `_meta`. Other members that the skills extension does not define, on a
+result, a skill entry or a resource entry, may be dropped; clients must not
+depend on them. Source permission and per-skill consent are independent of the
 existence of cached content; listing a skill does not authorize execution.
 Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
+
+One upstream message, either a stdio line, an HTTP JSON body or an SSE event, is
+limited to 16 MiB; a larger one fails the request it answers. Upstream HTTP
+connections follow only `307` and `308` redirects within the configured origin.
+Any other redirect is an error, so configured headers never reach another origin.
 
 The gateway validates upstream skill names using the same
 [name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and

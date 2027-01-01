@@ -37,7 +37,7 @@ impl Owner {
             if matches!(&*state, State::Open(_)) {
                 // WorkerTransport::close takes its real JoinHandle into the
                 // returned future. Retain that SAME future across deadlines.
-                // https://docs.rs/rmcp/3.3.0/src/rmcp/transport/worker.rs.html
+                // https://docs.rs/rmcp/3.17.1/src/rmcp/transport/worker.rs.html
                 let prior = std::mem::replace(
                     &mut *state,
                     State::Closed(Err("MCP HTTP close was interrupted".into())),
@@ -78,7 +78,7 @@ impl Transport<RoleClient> for Owner {
         // opaque future inside the short lock so no receiver borrow escapes
         // this scope. The future owns the SDK's queue/cancellation handles;
         // Shared keeps the same real worker and close future throughout.
-        // https://docs.rs/rmcp/3.3.0/src/rmcp/transport/worker.rs.html
+        // https://docs.rs/rmcp/3.17.1/src/rmcp/transport/worker.rs.html
         let send =
             self.0.state.lock().map_err(|_| "owner poisoned").and_then(
                 |mut state| match &mut *state {
@@ -105,7 +105,7 @@ impl Transport<RoleClient> for Owner {
         // The pinned WorkerTransport receive is only mpsc::Receiver::recv,
         // whose cancellation is safe. Poll it briefly under the mutex; never
         // hold a guard while Pending or block concurrent owned send futures.
-        // https://docs.rs/rmcp/3.3.0/src/rmcp/transport/worker.rs.html
+        // https://docs.rs/rmcp/3.17.1/src/rmcp/transport/worker.rs.html
         // https://docs.rs/tokio/latest/tokio/sync/mpsc/struct.Receiver.html#cancel-safety
         std::future::poll_fn(|cx| {
             let Ok(mut state) = self.0.state.lock() else {

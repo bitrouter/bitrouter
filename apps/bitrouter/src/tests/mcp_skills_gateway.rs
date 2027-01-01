@@ -46,7 +46,7 @@ fn entry(name: &str) -> (Value, String) {
         json!({"uri":format!("skill://{name}/SKILL.md"),
         "frontmatter":{"name":name,"description":"bounded fixture skill","metadata":{"custom":"preserved"},"allowed-tools":"shell"},
         "resources":[{"uri":format!("skill://{name}/SKILL.md"),"digest":digest(body.as_bytes()),"size":body.len()}],
-        "customTopLevel":{"preserved":true}}),
+        "_meta":{"preserved":true}}),
         body,
     )
 }
@@ -299,7 +299,7 @@ async fn real_pages_and_colliding_origins_preserve_entries_and_route_reads() -> 
             .find(|s| s["uri"] == uri)
             .ok_or("missing origin")?;
         assert_eq!(entry["frontmatter"], self::entry("review").0["frontmatter"]);
-        assert_eq!(entry["customTopLevel"], json!({"preserved":true}));
+        assert_eq!(entry["_meta"], json!({"preserved":true}));
         let got = executor
             .execute(&target, &request("skills/get", json!({"uri":uri})))
             .await?

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- MCP connections use version 3.17 of the official Rust SDK. Skill listings
+  keep all frontmatter and `_meta`, but drop entry members that the Skills
+  extension does not define. Stdio messages and plain JSON responses from an
+  upstream are now limited to 16 MiB, as SSE events already were. Upstream HTTP
+  servers may answer with a `307` or `308` redirect within their own origin;
+  other redirects still fail. `mcp.upstream_protocol: latest` still starts with
+  `initialize`.
+
 ### Fixed
 
 - Messages answers from a Messages upstream keep their native stop fields.
