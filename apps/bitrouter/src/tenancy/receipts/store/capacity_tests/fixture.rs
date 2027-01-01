@@ -155,11 +155,13 @@ impl Fixture {
         crate::db::migration::reasoning_provenance::install(&tx).await?;
         crate::db::migration::execution_outputs::install(&tx).await?;
         crate::db::migration::managed_files::install(&tx).await?;
+        crate::db::migration::conversation_turns::install(&tx).await?;
         Ok(tx)
     }
 
     pub async fn finish_legacy_seed(&self, tx: sea_orm::DatabaseTransaction) -> Result<()> {
         for table in [
+            crate::db::migration::conversation_turns::TABLE,
             "managed_file_execution_inputs",
             "managed_file_chunks",
             "managed_file_operations",
@@ -183,7 +185,11 @@ impl Fixture {
         ensure!(!crate::db::migration::reasoning_provenance::available(&self.db).await?);
         ensure!(store_format::inspect(&self.db).await? == store_format::State::Legacy);
         if self.db.get_database_backend() == DatabaseBackend::Postgres {
-            crate::db::current_schema::validate_legacy(&self.db).await?;
+            crate::db::current_schema::validate_format(
+                &self.db,
+                crate::db::store_format::State::Legacy,
+            )
+            .await?;
         }
         Ok(())
     }

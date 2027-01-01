@@ -8,6 +8,7 @@ mod baseline;
 pub(crate) mod capacity;
 #[cfg(test)]
 mod catalog_tests;
+pub(crate) mod conversation_turns;
 pub(crate) mod execution_outputs;
 pub(crate) mod named_executions;
 pub(crate) mod provider_technical;

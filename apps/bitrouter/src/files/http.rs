@@ -110,17 +110,11 @@ impl Service {
         if let Some(tenant) = &self.tenant {
             return tenant.file_owner(headers, write).await;
         }
-        let caller = self
-            .auth
-            .resource_caller(headers, self.local)
+        self.auth
+            .resource_owner(headers, self.local)
             .await
             .map_err(|_| Error::unavailable())?
-            .ok_or_else(|| Error::new(StatusCode::UNAUTHORIZED, "authentication_required"))?;
-        Ok(if caller.is_local() {
-            "local".into()
-        } else {
-            format!("user:{}", caller.user_id())
-        })
+            .ok_or_else(|| Error::new(StatusCode::UNAUTHORIZED, "authentication_required"))
     }
 
     pub(crate) fn for_tenant(

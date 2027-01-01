@@ -91,17 +91,24 @@ client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 
 ## Message threads
 
-BitRouter does not support Anthropic's message threads. `POST /v1/messages` with
-`thread` returns HTTP 400 and calls no provider. `error.details.error_code` is
-`thread_unsupported_request`.
+Anthropic's message threads work on `POST /v1/messages` with every model and
+provider. BitRouter keeps the conversation and sends the provider all of it on
+each turn, so input tokens are charged as without a thread.
 
-- Tool runner (`beta.messages.toolRunner` / `tool_runner`): works unchanged. It
-  tries a thread once, then sends the full history. Pass `thread: false`
-  (Python: `thread=False`) to skip the first attempt.
-- Thread helper (`beta.messages.thread`): create it with
-  `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
-  `unsupported_request_behavior="continue_unthreaded"`).
-- Raw requests: omit `thread` and send the whole conversation every turn.
+- Thread helper (`beta.messages.thread`) and tool runner
+  (`beta.messages.toolRunner` / `tool_runner`): work unchanged. Pass
+  `thread: false` (Python: `thread=False`) to the tool runner to store nothing.
+- Raw requests: send `{"type": "create"}`, then `{"type": "continue",
+  "previous_message_id": "…"}` with only the new messages and without `system` and
+  `tools`.
+- HTTP 404 with `error.details.error_code: "thread_not_found"`: the conversation
+  expired (one hour after its last use) or was not stored. Send it in full in a
+  new `create` request. The SDK helpers do this.
+- HTTP 400 with `thread_unsupported_request`: tenant route, or `thread` together
+  with `resumption`. Send the whole conversation without `thread`.
+
+Conversations are encrypted in the gateway database. The key is the file
+`continuation.key` next to the configuration file.
 
 ## Cross-protocol bonus
 

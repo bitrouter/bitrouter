@@ -58,7 +58,11 @@ pub(super) async fn failed_upgrade(fixture: &mut Fixture) -> Result<()> {
     );
     ensure!(store_format::inspect(&fixture.db).await? == store_format::State::Legacy);
     if fixture.db.get_database_backend() == DatabaseBackend::Postgres {
-        crate::db::current_schema::validate_legacy(&fixture.db).await?;
+        crate::db::current_schema::validate_format(
+            &fixture.db,
+            crate::db::store_format::State::Legacy,
+        )
+        .await?;
     }
     update(&fixture.db, TABLE, "content_digest", value.digest.clone()).await?;
     fixture.reopen().await?;

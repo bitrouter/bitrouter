@@ -11,6 +11,7 @@
 //! pipeline, and renders the result back in the **same** inbound protocol —
 //! the outbound (provider) protocol is chosen per routing target.
 
+pub(crate) mod message_threads;
 mod responses_ws;
 mod tenant_receipts;
 
@@ -25,7 +26,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, serve};
+use axum::{Extension, Json, serve};
 use futures::StreamExt;
 
 use crate::gateway::assembly::{App, prepare_model_prompt};
@@ -1322,10 +1323,16 @@ fn is_codex_user_agent(headers: &HeaderMap) -> bool {
 
 async fn messages(
     State(state): State<AppState>,
+    threads: Option<Extension<Arc<message_threads::Service>>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
-    handle(state, headers, ApiProtocol::Messages, body).await
+    match threads {
+        Some(Extension(threads)) if message_threads::requested(&body) => {
+            threads.respond(state, headers, body).await
+        }
+        _ => handle(state, headers, ApiProtocol::Messages, body).await,
+    }
 }
 
 async fn chat_completions(
@@ -1355,7 +1362,7 @@ async fn decisions(
     let input = DecisionsCodec::parse_request_json(body.get())
         .map(PipelineInput::Decisions)
         .map_err(BitrouterError::from);
-    handle_input(state, headers, ApiProtocol::Decisions, input).await
+    handle_input(state, headers, ApiProtocol::Decisions, input, None).await
 }
 
 /// Shared handler: parse with the inbound adapter, run the pipeline, render the
@@ -1367,7 +1374,7 @@ async fn handle(
     body: serde_json::Value,
 ) -> Response {
     let input = parse_input(&inbound, body);
-    handle_input(state, headers, inbound, input).await
+    handle_input(state, headers, inbound, input, None).await
 }
 
 async fn handle_input(
@@ -1375,6 +1382,7 @@ async fn handle_input(
     mut headers: HeaderMap,
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
+    thread: Option<Arc<message_threads::Recorder>>,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1402,18 +1410,21 @@ async fn handle_input(
         input,
         request_id,
         client_request_id,
+        thread,
     )
     .await
 }
 
-/// Anthropic's public refusal of a message thread. Its SDKs recognize the code
-/// and send the full conversation instead. A continued thread carries only its
-/// new messages, so routing one would silently drop the earlier conversation.
+/// Anthropic's public refusal of a message thread, where no conversations are
+/// stored: for tenants, and in hosts without [`message_threads::Service`]. The
+/// official SDKs recognize the code and send the full conversation instead. A
+/// continued thread carries only its new messages, so routing one would silently
+/// drop the earlier conversation.
 fn message_threads_unsupported() -> BitrouterError {
     BitrouterError::UpstreamBadRequest {
         error: serde_json::json!({
             "type": "invalid_request_error",
-            "message": "Message threads are not supported by this gateway. Send the full conversation without `thread`.",
+            "message": "Message threads are not available here. Send the full conversation without `thread`.",
             "details": { "error_code": "thread_unsupported_request" },
         }),
     }
@@ -1432,9 +1443,7 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
     }
-    if *inbound == ApiProtocol::Messages
-        && body.get("thread").is_some_and(|thread| !thread.is_null())
-    {
+    if *inbound == ApiProtocol::Messages && message_threads::requested(&body) {
         return Err(message_threads_unsupported());
     }
     if *inbound == ApiProtocol::Decisions {
@@ -1468,8 +1477,9 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
+    thread: Option<Arc<message_threads::Recorder>>,
 ) -> Response {
-    let (req, input) = pipeline_request(
+    let (mut req, input) = pipeline_request(
         &state,
         headers,
         &inbound,
@@ -1477,6 +1487,9 @@ async fn execute_input(
         &request_id,
         client_request_id,
     );
+    if let Some(thread) = thread {
+        req.extensions.insert(thread);
+    }
     render_execution(state.language_model, req, inbound, input, request_id).await
 }
 
@@ -1966,6 +1979,10 @@ async fn prepare_http_response(
         .is_some();
     let remote = Arc::new(super::pipeline::executor::executions::RemoteExecutionId::default());
     req.extensions.insert(remote.clone());
+    let thread = req
+        .extensions
+        .get::<Arc<message_threads::Recorder>>()
+        .cloned();
     let mut delivery = None;
     let mut response = if input.stream() {
         stream_response(pipeline.clone(), req, inbound.clone()).await
@@ -2023,6 +2040,9 @@ async fn prepare_http_response(
                                 .map_err(BitrouterError::from)
                         }),
                 };
+                if let (Some(thread), Ok(reply)) = (&thread, &rendered) {
+                    thread.save(reply).await;
+                }
                 let rendered = rendered.and_then(|json| {
                     if tenant {
                         tenant_receipts::json(&json)
@@ -2127,6 +2147,10 @@ async fn stream_response(
         .extensions
         .get::<Arc<crate::tenancy::execution::lifecycle::Registration>>()
         .cloned();
+    let thread = req
+        .extensions
+        .get::<Arc<message_threads::Recorder>>()
+        .cloned();
     let keepalive = pipeline.keepalive_interval();
     let emit_usage = req
         .extensions
@@ -2177,9 +2201,11 @@ async fn stream_response(
         &prepared.model_id,
         emit_usage,
     );
-    let frame_stream = wire_frames(encoder, prepared.parts, |frame| {
-        frame.to_wire().map(String::into_bytes)
+    let frames = wire_frames(encoder, prepared.parts, |frame| {
+        let bytes = frame.to_wire()?.into_bytes();
+        Ok((frame, bytes))
     });
+    let frame_stream = Box::pin(message_threads::record(frames, thread));
     let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
         SseFrame::Comment("keepalive".into())
             .to_wire()
@@ -2858,7 +2884,7 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    fn test_state_with_executor(executor: Arc<dyn Executor>) -> AppState {
+    pub(super) fn test_state_with_executor(executor: Arc<dyn Executor>) -> AppState {
         test_state_with_executor_and_server_tools(
             executor,
             #[cfg(feature = "server-tools")]

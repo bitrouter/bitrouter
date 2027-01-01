@@ -23,9 +23,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Responses streams include the documented `response.mcp_*` events. In a tenancy
   deployment, a stored JSON reply with an `mcp_call` or `mcp_approval_request`
   can now continue by `previous_response_id`, as streams could.
+- Anthropic's message threads work on `POST /v1/messages` with every model and
+  provider. The gateway stores the conversation and sends the upstream all of it
+  on each turn. The thread helper and tool runner of the official SDKs work
+  unchanged. Conversations are encrypted in the gateway database with the
+  continuation key and deleted one hour after their last use. Tenant routes and
+  requests with `resumption` still fail with `thread_unsupported_request`, so
+  that SDKs send the full conversation.
 
 ### Changed
 
+- The SQLite and PostgreSQL store formats move to
+  `m20270101_000019_gateway_sqlite_conversations` and
+  `m20270101_000020_gateway_postgres_conversations`. Supported older formats
+  upgrade in place, and an older binary cannot open an upgraded store.
 - A failed gateway MCP call in a Responses stream has status `failed`, a null
   `output` and a structured `mcp_tool_execution_error`. It used to report
   status `completed`, an empty `output` and a plain error string.
@@ -50,12 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
   every member instead of only `category` and `explanation`. Complete responses
   now always include both fields, null when there is nothing to report.
-- Messages requests with Anthropic's `thread` field now fail with HTTP 400 and
-  `thread_unsupported_request` before any provider is called. Previously the
-  field was forwarded or dropped. A continued thread then failed with HTTP 502,
-  or was answered from its last message alone after a fallback or on another
-  protocol. Tool runners in the official SDKs, which use threads by default,
-  recover by sending the full conversation.
+- The `thread` field of a Messages request is no longer forwarded or dropped. A
+  continued thread used to fail with HTTP 502, or was answered from its last
+  message alone after a fallback or on another protocol.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 

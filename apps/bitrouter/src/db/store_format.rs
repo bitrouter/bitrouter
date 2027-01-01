@@ -7,8 +7,18 @@ pub(crate) const LEGACY_GATEWAY_SQLITE: &str = "m20261118_000006_gateway_sqlite"
 pub(crate) const PRE_EXECUTIONS_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
 pub(crate) const PRE_PROVENANCE_SQLITE: &str = "m20261201_000011_gateway_sqlite_executions";
 pub(crate) const PRE_FILES_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
-pub(crate) const GATEWAY_SQLITE: &str = "m20261222_000017_gateway_sqlite_files";
-pub(crate) const GATEWAY_POSTGRES: &str = "m20261222_000018_gateway_postgres_files";
+pub(crate) const PRE_CONVERSATIONS_SQLITE: &str = "m20261222_000017_gateway_sqlite_files";
+const PRE_CONVERSATIONS_POSTGRES: &str = "m20261222_000018_gateway_postgres_files";
+pub(crate) const GATEWAY_SQLITE: &str = "m20270101_000019_gateway_sqlite_conversations";
+pub(crate) const GATEWAY_POSTGRES: &str = "m20270101_000020_gateway_postgres_conversations";
+
+pub(crate) fn pre_conversations_marker(backend: DatabaseBackend) -> &'static str {
+    match backend {
+        DatabaseBackend::Postgres => PRE_CONVERSATIONS_POSTGRES,
+        _ => PRE_CONVERSATIONS_SQLITE,
+    }
+}
+
 pub(crate) fn pre_files_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
         DatabaseBackend::Sqlite => Some(PRE_FILES_SQLITE),
@@ -64,7 +74,8 @@ pub(crate) fn legacy_marker(backend: DatabaseBackend) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Published store formats, oldest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum State {
     Empty,
     Legacy,
@@ -73,7 +84,26 @@ pub(crate) enum State {
     PreProvenance,
     PreOutput,
     PreFiles,
+    /// Managed files without stored conversations.
+    PreConversations,
     Current,
+}
+
+impl State {
+    /// Whether stores of this format were published before `table` existed.
+    pub(crate) fn lacks(self, table: &str) -> bool {
+        use super::migration;
+        let last_without = match table {
+            migration::capacity::TABLE => State::Legacy,
+            migration::named_executions::TABLE => State::PreExecutions,
+            migration::reasoning_provenance::TABLE => State::PreProvenance,
+            migration::execution_outputs::TABLE => State::PreOutput,
+            migration::conversation_turns::TABLE => State::PreConversations,
+            _ if table.starts_with("managed_") => State::PreFiles,
+            _ => return false,
+        };
+        self <= last_without
+    }
 }
 
 /// Select the product schema before enabling WAL or acquiring write authority.
@@ -93,6 +123,7 @@ pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> 
             && matches!(
                 marker,
                 GATEWAY_SQLITE
+                    | PRE_CONVERSATIONS_SQLITE
                     | PRE_FILES_SQLITE
                     | PRE_OUTPUT_SQLITE
                     | PRE_PROVENANCE_SQLITE
@@ -108,13 +139,8 @@ pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> 
 
 async fn validate_sqlite(db: &impl ConnectionTrait, state: State, serving: bool) -> Result<()> {
     match state {
-        State::Current => super::sqlite_schema::validate(db, serving).await,
-        State::PreExecutions => super::sqlite_schema::validate_pre_executions(db, serving).await,
-        State::PreFiles => super::sqlite_schema::validate_pre_files(db, serving).await,
-        State::PreOutput => super::sqlite_schema::validate_pre_output(db, serving).await,
-        State::PreProvenance => super::sqlite_schema::validate_pre_provenance(db, serving).await,
-        State::Legacy => super::sqlite_schema::validate_legacy(db, serving).await,
         State::Empty => Ok(()),
+        format => super::sqlite_schema::validate_format(db, serving, format).await,
     }
 }
 
@@ -204,6 +230,7 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         && Some(version.as_str()) != pre_provenance
         && Some(version.as_str()) != pre_output_marker(backend)
         && Some(version.as_str()) != pre_files_marker(backend)
+        && version != pre_conversations_marker(backend)
     {
         if backend == DatabaseBackend::Sqlite {
             anyhow::bail!("unsupported database role or format; use a fresh gateway database");
@@ -254,6 +281,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         State::PreOutput
     } else if Some(version.as_str()) == pre_files_marker(backend) {
         State::PreFiles
+    } else if version == pre_conversations_marker(backend) {
+        State::PreConversations
     } else {
         State::Current
     })

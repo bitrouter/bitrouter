@@ -195,51 +195,12 @@ async fn connect_inner(
         let state = store_format::inspect(&db).await.map_err(|error| {
             BitrouterError::bad_request(format!("selecting gateway server database: {error}"))
         })?;
-        if state == store_format::State::Current {
-            current_schema::validate(&db).await.map_err(|error| {
-                BitrouterError::bad_request(format!("validating gateway server database: {error}"))
-            })?;
-        }
-        if state == store_format::State::PreFiles {
-            current_schema::validate_pre_files(&db)
-                .await
-                .map_err(|error| {
-                    BitrouterError::bad_request(format!("validating pre-files database: {error}"))
-                })?;
-        }
-        if state == store_format::State::PreExecutions {
-            current_schema::validate_pre_executions(&db)
+        if state != store_format::State::Empty {
+            current_schema::validate_format(&db, state)
                 .await
                 .map_err(|error| {
                     BitrouterError::bad_request(format!(
-                        "validating pre-executions gateway database: {error}"
-                    ))
-                })?;
-        }
-        if state == store_format::State::PreOutput {
-            current_schema::validate_pre_output(&db)
-                .await
-                .map_err(|error| {
-                    BitrouterError::bad_request(format!(
-                        "validating pre-output gateway database: {error}"
-                    ))
-                })?;
-        }
-        if state == store_format::State::PreProvenance {
-            current_schema::validate_pre_provenance(&db)
-                .await
-                .map_err(|error| {
-                    BitrouterError::bad_request(format!(
-                        "validating pre-provenance gateway database: {error}"
-                    ))
-                })?;
-        }
-        if state == store_format::State::Legacy {
-            current_schema::validate_legacy(&db)
-                .await
-                .map_err(|error| {
-                    BitrouterError::bad_request(format!(
-                        "validating legacy gateway server database: {error}"
+                        "validating gateway server database: {error}"
                     ))
                 })?;
         }

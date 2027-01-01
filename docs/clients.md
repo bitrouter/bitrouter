@@ -474,16 +474,34 @@ Messages upstream still lacking a limit receives the protocol fallback of
 
 ### Message threads
 
-The gateway does not support Anthropic's
-[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
-A request with `thread` fails with HTTP 400 and
-`error.details.error_code: "thread_unsupported_request"` before any provider is
-called. Send the full conversation without `thread`.
+The gateway supports Anthropic's
+[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
+for every model and provider. Start with `"thread": {"type": "create"}`. Then send
+only your new messages with the `id` of the last reply:
 
-The Anthropic SDK's tool runner uses threads by default. It handles this error
-itself: one extra request at the start of a run, then full history. Pass
-`thread: false` (Python: `thread=False`) to skip that request. The thread helper
-`beta.messages.thread` raises the error unless you create it with
+```json
+{
+  "model": "anthropic/claude-sonnet-4-5",
+  "max_tokens": 1024,
+  "thread": {"type": "continue", "previous_message_id": "<id of the last reply>"},
+  "messages": [{"role": "user", "content": "And in winter?"}]
+}
+```
+
+The thread helper and the tool runner of the Anthropic SDK work unchanged.
+
+The gateway sends the provider the full conversation on each turn, so you save
+upload size but not input tokens. Use `cache_control` for prompt caching as usual.
+
+The conversation is encrypted in the gateway's database and deleted one hour after
+its last use. Keep your own copy. If a request fails with HTTP 404 and
+`error.details.error_code: "thread_not_found"`, send the full conversation in a
+new `create` request. The SDK helpers do this for you. To store nothing, leave out
+`thread`, or pass `thread: false` (Python: `thread=False`) to the tool runner.
+
+Threads do not work on tenant routes or together with `resumption`. Those requests
+fail with HTTP 400 and `thread_unsupported_request`. The tool runner then
+continues without a thread. The thread helper does so if you create it with
 `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
 `unsupported_request_behavior="continue_unthreaded"`).
 

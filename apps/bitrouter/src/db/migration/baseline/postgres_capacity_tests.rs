@@ -25,7 +25,7 @@ async fn legacy(db: &DatabaseConnection, identity: bool) -> Result<()> {
             "INSERT INTO tenancy_installation(singleton,installation_id,schema_version,authority_revision,operation_ids,safety_operation_ids,saturated,created_at) VALUES(1,'legacy-owner',$1,7,0,0,false,'2026-11-18T00:00:00Z')",
             [crate::tenancy::AUTHORITY_SCHEMA_VERSION.into()])).await?;
     }
-    current_schema::validate_legacy(db).await?;
+    current_schema::validate_format(db, store_format::State::Legacy).await?;
     ensure!(store_format::inspect(db).await? == State::Legacy);
     ensure!(!SchemaManager::new(db).has_table(capacity::TABLE).await?);
     Ok(())
@@ -130,7 +130,7 @@ async fn native_postgres_failed_backfill_rolls_back_ddl_and_marker_and_can_retry
             ensure!(owned.migrate().await.is_err());
             original_marker(db).await?;
             ensure!(!SchemaManager::new(db).has_table(capacity::TABLE).await?);
-            current_schema::validate_legacy(db).await?;
+            current_schema::validate_format(db, store_format::State::Legacy).await?;
             ensure!(db.query_one(Statement::from_string(BACKEND,
                 "SELECT receipt_json FROM tenancy_execution_receipts WHERE execution_id='historical'"
             )).await?.context("source disappeared after failed upgrade")?.try_get::<String>("", "receipt_json")? == "{");
@@ -185,7 +185,7 @@ async fn native_postgres_legacy_catalog_is_exact_before_any_capacity_ddl() -> Re
         legacy(&fixture.database, false).await?;
         capacity::ensure_table(&SchemaManager::new(&fixture.database)).await?;
         ensure!(
-            current_schema::validate_legacy(&fixture.database)
+            current_schema::validate_format(&fixture.database, store_format::State::Legacy)
                 .await
                 .is_err()
         );

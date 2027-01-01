@@ -570,8 +570,8 @@ async fn assemble_app(
             .clone()
             .context("local credential manager is unavailable")?,
     )?;
-    let (continuation_registry, continuation_runtime) = if tenancy_enabled {
-        (None, None)
+    let (continuation_registry, continuation_runtime, message_threads) = if tenancy_enabled {
+        (None, None, None)
     } else {
         let continuation_keys = {
             let runtime_home = match config_path.and_then(std::path::Path::parent) {
@@ -580,6 +580,11 @@ async fn assemble_app(
             };
             ContinuationKeySource::lazy(runtime_home)
         };
+        let message_threads = crate::gateway::http::message_threads::Service::new(
+            db.clone(),
+            continuation_keys.clone(),
+            config.server.skip_auth,
+        );
         let continuation_registry = ContinuationRegistry::new(
             db.clone(),
             continuation_keys,
@@ -599,7 +604,11 @@ async fn assemble_app(
             continuation_registry.clone(),
             auth_appliers.clone(),
         );
-        (Some(continuation_registry), Some(continuation_runtime))
+        (
+            Some(continuation_registry),
+            Some(continuation_runtime),
+            Some(message_threads),
+        )
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
@@ -1242,6 +1251,10 @@ async fn assemble_app(
 
     let app = match files {
         Some(files) => app.with_files(files),
+        None => app,
+    };
+    let app = match message_threads {
+        Some(threads) => app.with_message_threads(threads),
         None => app,
     };
 
