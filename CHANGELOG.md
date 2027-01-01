@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version, so upgrade remote CLIs, SDK clients and the server together. The SDK
   loses `ControlClient::agents`, `Action::Agents` and the agents report types.
 
+### Security
+
+- **Breaking:** an API key bound to an access policy that is not loaded is now
+  refused with 403. Such keys previously ran with no restrictions, for example
+  when the policy file or its directory setting was missing or misspelled.
+  Before upgrading, check that every policy named by `bitrouter key sign
+  --policy` exists, or sign a new key without one.
+- **Breaking:** an access-policy file with an unknown field now fails to load.
+  A misspelled restriction such as `allowed_model` was previously ignored.
+
 ### Fixed
 
 - Messages answers from a Messages upstream keep their native stop fields.

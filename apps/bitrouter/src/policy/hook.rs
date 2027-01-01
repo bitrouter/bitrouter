@@ -69,7 +69,15 @@ impl PolicyHook {
         let policy_id = Self::policy_id(ctx);
         // No policy bound → no constraints (the combination is permissive).
         let ids: Vec<&str> = policy_id.as_deref().into_iter().collect();
-        let effective = self.store.effective_for(&ids);
+        let Some(effective) = self.store.effective_for(&ids) else {
+            tracing::warn!(
+                ?policy_id,
+                "denied a request: the access policy bound to its key is not loaded"
+            );
+            return Ok(HookDecision::Deny(DenyReason::Forbidden(
+                "the access policy bound to this API key is not loaded".to_string(),
+            )));
+        };
 
         // 1. model allow / deny
         let aliases = self

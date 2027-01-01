@@ -3060,7 +3060,10 @@ policies:
                 } else {
                     "beta:m"
                 };
-            let policy = fixture.policy_store.effective_for(&["operator"]);
+            let policy = fixture
+                .policy_store
+                .effective_for(&["operator"])
+                .ok_or_else(|| anyhow::anyhow!("operator policy is not loaded"))?;
             assert!(
                 policy
                     .check_model(expected_access_model, &Default::default())
@@ -3176,7 +3179,10 @@ policies:
                 .as_str(),
             "https://beta.example.com/v1"
         );
-        let policy = fixture.policy_store.effective_for(&["operator"]);
+        let policy = fixture
+            .policy_store
+            .effective_for(&["operator"])
+            .ok_or_else(|| anyhow::anyhow!("operator policy is not loaded"))?;
         assert!(policy.check_model("beta:m", &Default::default()).is_ok());
         assert!(policy.check_model("alpha:m", &Default::default()).is_err());
         assert_eq!(
