@@ -471,6 +471,21 @@ Messages upstream still lacking a limit receives the protocol fallback of
 4096 tokens. Native `bitrouter messages create` construction instead requires
 `--max-tokens`; a complete `--body` uses the gateway's request semantics.
 
+### Message threads
+
+The gateway does not support Anthropic's
+[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
+A request with `thread` fails with HTTP 400 and
+`error.details.error_code: "thread_unsupported_request"` before any provider is
+called. Send the full conversation without `thread`.
+
+The Anthropic SDK's tool runner uses threads by default. It handles this error
+itself: one extra request at the start of a run, then full history. Pass
+`thread: false` (Python: `thread=False`) to skip that request. The thread helper
+`beta.messages.thread` raises the error unless you create it with
+`unsupportedRequestBehavior: "continue_unthreaded"` (Python:
+`unsupported_request_behavior="continue_unthreaded"`).
+
 ## Existing client and harness configuration
 
 See the [OpenAI migration reference](../skills/bitrouter/references/migrate-from-openai-compatible.md)

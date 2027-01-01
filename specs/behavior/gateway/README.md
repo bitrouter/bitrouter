@@ -265,6 +265,27 @@ Other protocols retain their native usage behavior on their respective side.
 These policies do not change nonstreaming output or the separate
 [named Executions contract](../../protocol/executions/README.md).
 
+## Message threads
+
+Anthropic's [message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
+keep a conversation at the upstream, and a continued request carries only its new
+messages. The gateway does not support them. Another account, model or protocol
+would answer without the earlier conversation.
+
+`POST /v1/messages`, including for tenants, refuses any `thread` other than null
+before routing. Nothing is sent upstream or charged. The reply is HTTP 400, also
+for `stream: true`, with Anthropic's public error:
+
+```json
+{"error": {"type": "invalid_request_error", "message": "…", "details": {"error_code": "thread_unsupported_request"}}}
+```
+
+`details.unsupported` is absent, because changing another field would not help.
+The tool runners of the official SDKs recognize the code and send the full
+conversation without `thread`. Input counting and the
+[named Executions contract](../../protocol/executions/README.md) refuse `thread`
+with their own errors for unsupported members.
+
 ## Responses WebSocket mode
 
 The gateway implements the `response.create` part of OpenAI's
@@ -600,7 +621,7 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [official Anthropic SDK thread refusal and recovery](message-threads.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
 [Chat streaming usage and metering](../../../apps/bitrouter/src/tests/e2e/chat_stream_usage.rs),
 [Responses WebSocket sessions](../../../apps/bitrouter/src/tests/responses_websocket.rs),
 [upstream WebSocket continuation](../../../apps/bitrouter/src/gateway/pipeline/executor/responses_ws/tests.rs),
