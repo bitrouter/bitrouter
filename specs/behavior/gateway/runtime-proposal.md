@@ -31,6 +31,7 @@
 - **混合轮行为的变化不加开关。** 变更说明列出新旧结果。
 - **`agent_message` 在消息进入接收方的模型请求时输出。** 响应结束时仍在排队的消息排在最后输出。见[第 8.1 节](#81-从公开历史重建)。
 - **加密内容用现有的部署密钥，绑定响应的所有者。** `agent_message` 另外绑定作者和接收方。
+- **公开的调用 ID 由网关签发。** `Model` 的实现在调用进入 runtime 之前换掉模型给出的 ID。它同时是 execution ID，在重跑和重放之间不变。OpenAI 和 DeepSeek 的端点已验证接受；Anthropic 的端点还没有验证，见[第 11 节](#11-review-决策清单)。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
@@ -432,6 +433,8 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
   官方 Node SDK 7.83.0 和 Python SDK 3.77.0 的输入类型要求 `mcp_call` 带 `server_label`，所以网关总是输出它。
   响应只在剩下的调用都在等外部结果时结束，所以完成的响应里其它调用一定有结果。重放的历史里它们缺结果就是无效历史：请求被拒绝，工具不重跑。
 
+重建是确定的：同一段公开历史重建出的上游请求，它的指令、工具和此前的消息与首次发送时相同。有的 provider 把 reasoning 绑定到此前的整段对话，前缀变了，重放的 reasoning 就会被拒绝或丢弃。
+
 加密内容用现有的[部署密钥](../../../apps/bitrouter/src/runtime_crypto.rs)封装，绑定响应的所有者。另一个所有者重放它时校验失败。
 
 - `agent_message` 的密文另外绑定作者和接收方，并带有消息的种类：指派任务、普通消息或最终回复。公开的 `author` 和 `recipient` 与密文不一致时校验失败。
@@ -461,6 +464,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - 重建的向量：给定公开历史，期望的 agent 树、每个 agent 的对话和开放的 turn；[第 8.1 节](#81-从公开历史重建)列出的每种被拒绝的历史各有一例。
 - Chat Completions 的混合轮：没有路由自有的调用被执行，所有调用的结果都来自调用方。
 - Responses 和 Messages 的混合轮：已执行的自有调用随输出往返一次之后，模型看到的结果不变。
+- 同一段公开历史重建两次，发往上游的请求逐字节相同。
 - 用官方 Node 和 Python SDK 原样重放一次含 `mcp_call` 的输出，网关收到的 item 与发出时相同。
 - 加密携带的结果：重放后模型看到的结果与首次执行时相同；密文缺失、被改动或换到另一个调用上时请求被拒绝，工具不重跑。
 - `agent_message` 的密文：换一个所有者、调换作者和接收方，或把它当作工具结果重放，请求都被拒绝。
@@ -471,4 +475,4 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | # | 问题 | 建议 |
 | --- | --- | --- |
-| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。已验证（2027-01-01）：OpenAI 的 Responses（`gpt-5.4-mini` 带加密 reasoning，`gpt-6.2-sol`）和 Chat Completions 接受改写后的 ID，连 item ID 一起改写或去掉时也接受；DeepSeek 的 Chat Completions 和 Messages 格式端点接受，带 reasoning 或带签名的 thinking 时也接受。未验证：Anthropic 自己的端点。它的当前模型把 thinking 块绑定到此前的 `system`、`tools` 和全部消息（[prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)），所以改写必须从第一次重放起保持一致，网关从同一段历史重建出的上游请求也必须与首次发送时相同。 |
+| R14 | Anthropic 自己的端点是否接受改写后的 `tool_use` ID。它的当前模型把 thinking 块绑定到此前的 `system`、`tools` 和全部消息（[prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)），文档没有说明改写 ID 是否触发这项检查。 | 在 Anthropic 的模型上启用之前实测：改写 ID 后重放带 thinking 的历史，再继续一轮。被拒绝时，对这类 provider 改为只在面向调用方的一侧换 ID，发往上游时换回原来的。已在 OpenAI（Responses 带加密 reasoning、Chat Completions）和 DeepSeek（两种格式）上验证接受，2027-01-01。 |
