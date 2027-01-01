@@ -468,5 +468,5 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | # | 问题 | 建议 |
 | --- | --- | --- |
 | R8 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
-| R12 | 加密的结果放在哪种 item 里。类型化的官方 SDK 在重放时可能丢掉不认识的字段。 | 用官方 SDK 已经会原样重放的 item 类型，紧跟在调用之后，带同样的归属。候选是带 `encrypted_content` 的 `reasoning`。需要用官方 SDK 的端到端测试确认。 |
-| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。需要验证各 provider 接受改写后的 ID。 |
+| R12 | 加密的结果放在哪里。类型化的官方 SDK 在重放时可能丢掉不认识的字段或 item。 | 放在调用自己的结果字段里：Responses 的 `mcp_call.output`，Messages 的 `mcp_tool_result` 内容。不增加 item，也不增加字段。已核对：官方 Node SDK 7.83.0 和 Python SDK 3.77.0 的 Multi-agent 输入类型都包含带 `output` 和 `agent` 的 `mcp_call`，且要求 `server_label`，所以网关必须总是输出它。未验证：真实客户端的端到端往返。 |
+| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。已验证（2027-01-01）：DeepSeek 的 Chat Completions 和 Messages 格式端点接受改写后的 ID，带 reasoning 或带签名的 thinking 时也接受。未验证：OpenAI 和 Anthropic 自己的端点。 |
