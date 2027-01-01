@@ -59,7 +59,8 @@ receives its configured credential. The owned path refuses both schemes together
 is used upstream. Messages beta headers are retained.
 
 Preserve client tools, tool-result error status, thinking signatures and native
-cache-control/output-format fields. Do not supply generation controls such as
+cache-control/output-format fields, and `resumption` when resuming a paused
+turn. Do not supply generation controls such as
 `max_tokens`, sampling or `stream`. Use supported inline/base64 images and PDFs;
 URL/file sources, MCP/server-tool history and unsupported server tools are refused rather than
 dropped. The gateway neither fetches media nor runs tools. Native counts are

@@ -561,7 +561,9 @@ impl Encoder {
             StreamPart::ResponseStarted { .. } => Ok(Vec::new()),
             // Response-level provider data of another wire has no Generate
             // Content field.
-            StreamPart::ResponseMetadata { .. } => Ok(Vec::new()),
+            StreamPart::ResponseMetadata { .. } | StreamPart::MessagesResumption { .. } => {
+                Ok(Vec::new())
+            }
             StreamPart::TextStart { .. }
             | StreamPart::TextEnd { .. }
             | StreamPart::ReasoningStart { .. } => {

@@ -14,6 +14,7 @@ pub(super) fn parameter(name: &str) -> bool {
             | "output_config"
             | "cache_control"
             | "speed"
+            | "resumption"
     )
 }
 
@@ -153,6 +154,9 @@ mod tests {
         }
         // Tool input is ordinary user JSON, not a media block to rewrite or scan.
         let body = json!({"model":"m","messages":[{"role":"assistant","content":[{"type":"tool_use","id":"tool-1","name":"lookup","input":{"type":"image","source":{"type":"url","url":"user-data"}}}]}]});
+        parse(body, &HeaderMap::new())?;
+        // The paused turn a token names counts toward the input.
+        let body = json!({"model":"m","messages":[],"resumption":{"type":"enabled","token":"t"}});
         parse(body, &HeaderMap::new())?;
         Ok(())
     }

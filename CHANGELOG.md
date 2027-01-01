@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Anthropic's Resumable Messages beta works through the gateway when client and
+  upstream both speak Messages. Streams keep `incomplete` and `replayed`,
+  complete responses keep `incomplete_content`, and a stream that pauses inside
+  a thinking block still delivers its token. A request with a resumption token
+  goes to one model, provider and account without fallback, or is refused.
+  `POST /v1/messages/count_tokens` accepts `resumption`.
+
 ### Changed
 
 - MCP connections use version 3.17 of the official Rust SDK. Skill listings
@@ -19,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages requests keep the member order of each tool and of `output_config`.
+  The order used to change between identical requests, which could miss the
+  prompt cache.
 - Messages answers from a Messages upstream keep their native stop fields.
   Streams no longer drop `stop_details` or turn a `stop_sequence` stop into
   `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
