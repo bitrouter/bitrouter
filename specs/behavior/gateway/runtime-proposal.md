@@ -24,6 +24,10 @@
 - **对话记录和事件使用 `bitrouter-ai` 的类型。** provider 内容原样保留，不经过 fxEngine 那样的有损语义事件。thinking 签名、加密的 reasoning 和原生 item 因此可以重放。
 - **steer 不截断正在输出的回复。** 它在下一次模型请求时放入。被截断的 reasoning item 无法重放。
 - **工具可以读取它所在 step 之前的对话快照。** 快照只读。`fork_turns` 发生在父 agent 的 turn 中途，此时不能导出 checkpoint，所以用它作为子 agent 的起点。
+- **放下 turn 时写一条 `turn_handed_off` 记录。** 之后的 `resume` 不把它计为崩溃，也不告诉模型发生过中断。
+- **`max_model_turns` 按 turn 计数，缺省 10。** 只读调用的并行上限缺省 16。两者都可配置。
+- **journal 的每条记录带 `spec_version`。** beta 期间只读当前版本。
+- **混合轮行为的变化不加开关。** 变更说明列出新旧结果。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
@@ -140,6 +144,8 @@ runtime 只依赖 `bitrouter-ai` 的类型和异步基础库。它不依赖 HTTP
 - `turn_id` 由调用方给出。用同一个 ID 重试，会继续或回答原来的 turn，不会开始第二个。
 - 起始对话是一个 checkpoint，或调用方重放的一组消息。它的末尾可以是一个开放的 turn：最后一条 assistant 消息里的调用还缺结果。`resume` 继续它。
 - runtime 不替 provider 校验对话是否合法；它只保证自己写入的记录自洽。
+- 上限有两个，都可配置：`max_model_turns` 缺省 10，只读调用的并行上限缺省 16。
+- `max_model_turns` 按 turn 计数。一个 turn 跨多个响应时不重新计数。网关需要按响应限制时，自己在 `step_end` 上计数并让 turn yield。
 
 ### 5.3 Turn
 
@@ -197,7 +203,7 @@ provider 自己执行的工具（例如原生 web search）随流原样通过，
 - 调用的上下文包含取消信号、execution ID、对话 ID、宿主传入的上下文，以及这个 step 之前的对话快照（只读）。
 - 工具失败作为错误结果交给模型，不让 turn 失败。
 - runtime 只排序，不授权。校验输入和授权动作是工具自己的事；拒绝也是一个错误结果。
-- 一次模型响应里的调用按这个规则排序：`idempotent` 且不 `writes` 的调用并行执行，有上限；其余调用单独执行，等它前面的调用全部结束。
+- 一次模型响应里的调用按这个规则排序：`idempotent` 且不 `writes` 的调用并行执行，上限缺省 16；其余调用单独执行，等它前面的调用全部结束。
 - `idempotent` 且不 `writes` 的调用可以在记录写入的同时开始。其余调用只在它的意图记录持久化之后开始，所以它的 execution ID 不会改变。
 
 ### 5.8 调用方执行的工具
@@ -253,7 +259,7 @@ runtime 不区分工具归谁。调用方定义的函数由网关登记为一个
 4. 替换历史的记录，先于使用新历史的模型请求；
 5. 让 turn 停止的记录（提交、取消、yield、handoff），先于结果可读。
 
-记录集合对应 fxEngine 的 journal；名称和 JSON 形状在实现时由 schema 固定：
+记录集合对应 fxEngine 的 journal；名称和 JSON 形状在实现时由 schema 固定。每条记录带 `spec_version`。beta 期间 engine 只读当前版本，遇到其它版本时拒绝打开对话，不猜测：
 
 | 记录 | 写入时机 |
 | --- | --- |
@@ -264,7 +270,7 @@ runtime 不区分工具归谁。调用方定义的函数由网关登记为一个
 | `tool_result` | 批次里一个调用结束，带模型将看到的内容 |
 | `turn_committed` | turn 结束，作为一条历史 |
 | `turn_yielded` | turn 在安全点停止 |
-| `turn_handed_off` | 宿主放下了开放的 turn（[R1](#11-review-决策清单)） |
+| `turn_handed_off` | 宿主放下了开放的 turn。fxEngine 没有这条记录 |
 | `turn_resumed` | 崩溃的 turn 被继续，带累计的崩溃次数，先于任何重跑或请求 |
 | `turn_cancelling` | 宿主取消了开放的 turn，先于 turn 的结束 |
 | `history_replaced` | 替换之后的完整历史 |
@@ -451,12 +457,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | # | 问题 | 建议 |
 | --- | --- | --- |
-| R1 | fxEngine 的引擎层 handoff 不再写任何记录，文档没有说明之后的 `resume` 怎么把它和崩溃分开。 | 写一条 `turn_handed_off`，之后的 `resume` 不计为崩溃，也不告诉模型。 |
-| R5 | 同一个 turn 跨多个响应时，`max_model_turns` 怎么计。 | 按 turn 计。需要按响应限制时由网关在 `step_end` 上计数并 yield。 |
-| R7 | journal 记录的版本字段用什么形式。 | 每条记录带 `spec_version`；beta 期间只读当前版本。 |
 | R8 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
-| R9 | `max_model_turns` 和并行上限的缺省值。现有循环是 10 轮，fxEngine 并行上限是 16。 | 缺省 10 和 16，都可配置。 |
-| R10 | 混合轮行为的变化是否需要过渡期或开关。 | 不需要开关；在变更说明里列出新旧结果。 |
 | R11 | `agent_message` 在什么时候输出。官方没有规定。 | 在消息被放入接收方的模型请求时输出；仍在排队的在响应结束时输出。 |
 | R12 | 加密的结果放在哪种 item 里。类型化的官方 SDK 在重放时可能丢掉不认识的字段。 | 用官方 SDK 已经会原样重放的 item 类型，紧跟在调用之后，带同样的归属。候选是带 `encrypted_content` 的 `reasoning`。需要用官方 SDK 的端到端测试确认。 |
 | R13 | 加密内容的信封。官方只给出不透明的 `enc_…`。 | 用现有的[部署密钥](../../../apps/bitrouter/src/runtime_crypto.rs)，绑定所有者；`agent_message` 另外绑定作者和接收方。 |
