@@ -279,7 +279,8 @@ pub async fn create_policy(policy_dir: &std::path::Path, id: &str) -> Result<std
         anyhow::bail!("policy '{id}' already exists at {}", path.display());
     }
     let body = format!(
-        "# policy '{id}' — edit to taste, then bind it to a key:\n\
+        "# policy '{id}' — edit to taste, then set `access_policy.dir` in\n\
+         # bitrouter.yaml to this directory, restart, and bind it to a key:\n\
          #   bitrouter key sign --user <id> --policy {id}\n\
          id: {id}\n\
          # allowed_models: [gpt-5, claude-sonnet-4-6]\n\

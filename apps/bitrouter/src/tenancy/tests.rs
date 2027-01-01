@@ -328,7 +328,7 @@ async fn failed_assembly_does_not_leave_a_detached_authority() -> Result<()> {
         directory.path().join("authority.db").display()
     );
     let config = crate::config::parse_resolved(&format!(
-        "inherit_defaults: false\ntenancy: {{enabled: true}}\nserver: {{skip_auth: false}}\ndatabase: {{url: '{url}'}}\ncontrol:\n  enabled: true\n  credentials:\n    - id: test-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\nplugins:\n  bitrouter-policy:\n    policy_dir: /dev/null\n"
+        "inherit_defaults: false\ntenancy: {{enabled: true}}\nserver: {{skip_auth: false}}\ndatabase: {{url: '{url}'}}\ncontrol:\n  enabled: true\n  credentials:\n    - id: test-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\naccess_policy: {{dir: /dev/null}}\n"
     ))?;
     let failed = crate::assemble::build_app_with_path(
         &config,
@@ -340,7 +340,7 @@ async fn failed_assembly_does_not_leave_a_detached_authority() -> Result<()> {
     ensure!(
         failed
             .to_string()
-            .contains("loading policies from /dev/null"),
+            .contains("loading access policies from /dev/null"),
         "assembly failed before the intended policy-store check: {failed:#}"
     );
     // SQLx returns checked-out connections in spawned tasks, which retain the

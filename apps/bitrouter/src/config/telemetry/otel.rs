@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 /// OpenTelemetry exporter configuration.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct OtelConfig {
     /// OTLP/HTTP+protobuf endpoint. Defaults to `OTEL_EXPORTER_OTLP_ENDPOINT`
     /// env var, then to the OTel-spec default `http://localhost:4318`.
@@ -71,7 +71,7 @@ pub const DEFAULT_CONTENT_ATTR_MAX_BYTES: usize = 128 * 1024;
 /// Subset of OTel-spec sampler kinds the SDK actually supports. The default
 /// (`parentbased_always_on`) matches the OTel-spec default — every trace is
 /// sampled unless the inbound `traceparent` says otherwise.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SamplerKind {
     /// Sample every span, ignoring any inbound sampling decision. Useful for
@@ -107,7 +107,9 @@ pub enum SamplerKind {
 /// and the response content onto `gen_ai.output.messages`. Redaction is a
 /// caller policy, not done here; downstream pipelines decide whether to forward
 /// the content (e.g. a collector that strips it from a third-party export).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentCaptureMode {
     /// Never copy message content onto spans (privacy-preserving default).
@@ -121,8 +123,8 @@ pub enum ContentCaptureMode {
 /// `SdkTracerProvider`. Sampling lives on [`OtelConfig`] itself (it mirrors the
 /// spec's `OTEL_TRACES_SAMPLER`), so this groups only what shapes the span
 /// pipeline behind the sampler.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct TraceConfig {
     /// Batch processor configuration.
     pub batch: BatchConfig,
@@ -132,8 +134,8 @@ pub struct TraceConfig {
 /// them to the collector off the request path. The two knobs trade export
 /// latency against memory and drop risk under load; spec:
 /// <https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor>.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct BatchConfig {
     /// Maximum queue size before drop.
     pub max_queue_size: usize,
@@ -146,8 +148,8 @@ pub struct BatchConfig {
 /// `SdkMeterProvider`. Covers whether OTLP metric export runs at all, how often
 /// the periodic reader flushes, and the per-dimension cardinality caps applied
 /// before a label reaches an instrument.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct MetricsConfig {
     /// Enable metrics export.
     pub enabled: bool,

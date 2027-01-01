@@ -22,7 +22,7 @@ Not every release has the same CLI surface or standalone service assets.
   custom endpoints and local models.
 - [Routing](routing.md) — model selectors, provider fallback and named policies.
 - [Operations and troubleshooting](operations.md) — lifecycle, configuration
-  activation, updates and safe deployment.
+  activation, access policies, telemetry, updates and safe deployment.
 - [Reference](reference.md) — CLI, schema, protocol and integration sources.
 
 ## Related material

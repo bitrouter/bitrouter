@@ -5,7 +5,7 @@
 //! the inner reqwest client we resolve a live bearer via [`TelemetryBearer`] and
 //! stamp `Authorization: Bearer <token>` onto the outgoing request — picking up a
 //! refreshed account token without a daemon restart, which a static header
-//! ([`crate::telemetry::config::OtelConfig::bearer_token`]) cannot do.
+//! ([`crate::config::telemetry::otel::OtelConfig::bearer_token`]) cannot do.
 //!
 //! `opentelemetry-http` 0.32 trait:
 //! <https://docs.rs/opentelemetry-http/0.32/opentelemetry_http/trait.HttpClient.html>

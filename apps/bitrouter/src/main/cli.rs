@@ -1341,13 +1341,7 @@ async fn validate_config(source: &crate::paths::ConfigSource) -> Result<Validate
                         .map(|name| UnsetVar { unset_env: name })
                         .collect(),
                 )
-                .with_routers(cfg.routers.len())
-                // Reported, never fatal: an unread `plugins.<id>` block is a
-                // misconfiguration rather than a malformed config, and this
-                // command is CI-gating. The daemon warns about the same set on
-                // every start (`assemble::ignored_config_warnings`) — that is the path
-                // that reaches an operator who never runs `validate`.
-                .with_ignored_config(crate::assemble::ignored_config_file_warnings(&cfg));
+                .with_routers(cfg.routers.len());
                 Ok(report)
             }
             Err(error) => Ok(ValidateReport::invalid(

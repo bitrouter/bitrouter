@@ -1381,6 +1381,7 @@ fn undeclared_config_sections_use_unknown_field_errors() -> crate::gateway::erro
         "chat",
         "skills",
         "agents",
+        "plugins",
         "unknown_setting",
     ] {
         let error = parse(&format!("{field}: {{}}\n"))

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** replace the `plugins` section of `bitrouter.yaml` with typed
+  `telemetry` and `access_policy` sections. A configuration that still contains
+  `plugins` fails to load. Move `plugins.bitrouter-telemetry.telemetry` to
+  `telemetry.first_party`, its `otel` and `receipt_latency` blocks to
+  `telemetry.otel` and `telemetry.receipt_latency`, and
+  `plugins.bitrouter-policy.policy_dir` to `access_policy.dir`. Delete other
+  entries. Unknown telemetry fields are now errors, and so is enabling both
+  `telemetry.first_party` and `telemetry.otel`. A relative `access_policy.dir`
+  resolves from the configuration directory, not the working directory.
+  Environment variables do not change. `bitrouter config validate` no longer
+  returns `ignored_config`. Rust hosts use `Config::telemetry` and
+  `Config::access_policy` in place of `Config::plugins`.
+
 ### Removed
 
 - **Breaking:** remove the `skills`, `agents` and `decision_model.pricing`

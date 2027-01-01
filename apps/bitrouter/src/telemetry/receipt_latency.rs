@@ -1,9 +1,9 @@
 //! Private, bounded observation of existing receipt custody. Never authority.
+use crate::config::telemetry::ReceiptLatencyConfig;
 use bitrouter_ai::tenancy::{
     execution::{ExecutionReceipt, Outcome, ReceiptState},
     identity::CorrelationId,
 };
-use serde::Deserialize;
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -19,58 +19,29 @@ pub(crate) mod capacity;
 pub(super) const UPDATE_LIMIT: u64 = 100_000_000;
 pub(super) const MAX_NS: u64 = 120_000_000_000;
 
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Config {
-    #[serde(default)]
-    pub enabled: bool,
-    correlation_id: Option<CorrelationId>,
-}
-impl Config {
-    pub(crate) fn read(config: &crate::config::Config) -> anyhow::Result<Self> {
-        let value = config
-            .plugins
-            .get("bitrouter-telemetry")
-            .and_then(|plugin| plugin.get("receipt_latency"));
-        let parsed: Self = match value {
-            Some(value) => serde_json::from_value(value.clone())?,
-            None => Self::default(),
-        };
-        if let Some(id) = &parsed.correlation_id {
-            anyhow::ensure!(
-                id.as_str().len() <= 128,
-                "receipt latency correlation exceeds 128 bytes"
-            );
-        }
-        if parsed.enabled {
-            anyhow::ensure!(
-                super::OTEL_ENABLED,
-                "receipt latency requires an OTLP transport"
-            );
-            anyhow::ensure!(
-                config.tenancy.enabled,
-                "receipt latency requires local tenancy"
-            );
-            let plugin = config.plugins.get("bitrouter-telemetry");
-            anyhow::ensure!(
-                plugin.and_then(|p| p.get("otel")).is_some(),
-                "receipt latency requires explicit OTLP configuration"
-            );
-            let otel: super::config::OtelConfig =
-                serde_json::from_value(plugin.and_then(|p| p.get("otel")).cloned().ok_or_else(
-                    || anyhow::anyhow!("receipt latency OTLP configuration missing"),
-                )?)?;
-            anyhow::ensure!(
-                otel.metrics.enabled,
-                "receipt latency requires enabled OTLP metrics"
-            );
-            anyhow::ensure!(
-                plugin.and_then(|p| p.get("telemetry")).is_none(),
-                "receipt latency requires the explicit OTLP configuration path"
-            );
-        }
-        Ok(parsed)
+/// Return the measurement settings once the host can honor them.
+pub(crate) fn validated(config: &crate::config::Config) -> anyhow::Result<&ReceiptLatencyConfig> {
+    let settings = &config.telemetry.receipt_latency;
+    if settings.enabled {
+        anyhow::ensure!(
+            super::OTEL_ENABLED,
+            "receipt latency requires an OTLP transport"
+        );
+        anyhow::ensure!(
+            config.tenancy.enabled,
+            "receipt latency requires local tenancy"
+        );
+        let otel = config
+            .telemetry
+            .otel
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("receipt latency requires telemetry.otel"))?;
+        anyhow::ensure!(
+            otel.metrics.enabled,
+            "receipt latency requires enabled OTLP metrics"
+        );
     }
+    Ok(settings)
 }
 
 #[derive(Clone, Copy)]
@@ -207,7 +178,7 @@ pub(crate) struct Sink(Option<Arc<State>>);
 impl Sink {
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
     pub(super) fn new(
-        config: &Config,
+        config: &ReceiptLatencyConfig,
         recorder: Arc<dyn Recorder>,
         capacity: Arc<capacity::Observation>,
     ) -> Self {

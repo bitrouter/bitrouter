@@ -155,11 +155,11 @@ mod shutdown {
                     "api_base": upstream.uri(), "api_key": "fixture-key",
                     "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "fixture"}]
                 }},
-                "plugins": {"bitrouter-telemetry": {"otel": {
+                "telemetry": {"otel": {
                     "endpoint": endpoint,
                     "traces": {"batch": {"flush_ms": 300_000}},
                     "metrics": {"enabled": false}
-                }}}
+                }}
             }))?)?;
             let assembled = build_app_with_extensions(&config, None, |_| Ok(())).await?;
             anyhow::ensure!(

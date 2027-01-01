@@ -2,7 +2,7 @@
 //!
 //! The [`Config`] type is the parsed shape of a `bitrouter.yaml` file. Top
 //! level keys: `server`, `database`, `providers`, `models`, `routers`,
-//! `checkers`; per-plugin config lives under `plugins`. Load a file with
+//! `checkers`, `telemetry`, `access_policy`. Load a file with
 //! [`load`], then pass the configuration to [`crate::assemble::build_app_with_extensions`].
 //!
 //! The `providers` schema is **registry-style**: `api_protocol` and
@@ -46,6 +46,7 @@ pub mod router;
 pub(crate) mod routing_table;
 pub mod server_tools;
 pub(crate) mod shared_process;
+pub mod telemetry;
 pub mod tenancy;
 
 #[cfg(test)]
@@ -99,8 +100,10 @@ pub struct Config {
     pub routers: HashMap<String, router::RouterConfig>,
     /// Compiled request-check extensions, keyed by the ids referenced from named routers.
     pub checkers: HashMap<String, checker::CheckerConfig>,
-    /// Plugin config, keyed by plugin / bundle id.
-    pub plugins: HashMap<String, serde_json::Value>,
+    /// Telemetry export. Off by default.
+    pub telemetry: telemetry::TelemetryConfig,
+    /// Access policies that API keys bind by `policy_id`.
+    pub access_policy: AccessPolicyConfig,
     /// Top-level MCP gateway settings (aggregation, caching). All fields
     /// default — `mcp:` is optional in `bitrouter.yaml`.
     pub mcp: McpConfig,
@@ -146,7 +149,8 @@ impl Default for Config {
             models: HashMap::new(),
             routers: HashMap::new(),
             checkers: HashMap::new(),
-            plugins: HashMap::new(),
+            telemetry: telemetry::TelemetryConfig::default(),
+            access_policy: AccessPolicyConfig::default(),
             mcp: McpConfig::default(),
             mcp_servers: HashMap::new(),
             server_tools: Default::default(),
@@ -167,6 +171,7 @@ impl Config {
         if let Some(decision) = &self.decision_model {
             decision.validate()?;
         }
+        self.telemetry.validate()?;
         for (name, provider) in &self.providers {
             if !provider.active {
                 continue;
@@ -411,6 +416,17 @@ pub enum EvalAuthorityKind {
 pub struct PolicyConfig {
     /// Source path relative to the configuration directory. Defaults to policy.yaml.
     pub path: Option<PathBuf>,
+}
+
+/// Source of the access policies enforced for API keys. Distinct from
+/// [`PolicyConfig`], which selects models.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AccessPolicyConfig {
+    /// Directory of policy files, one per policy. A relative path is resolved
+    /// from the configuration directory. Without it no policy is loaded, and
+    /// keys bound to one are refused.
+    pub dir: Option<PathBuf>,
 }
 
 /// Rolling Registry v1 document on the dedicated publication branch.

@@ -3,10 +3,10 @@
 //! The escalation case passes an explicit age to real restored accounting; it
 //! never rewrites receipt timestamps or changes the production clock.
 use super::*;
+use crate::config::telemetry::otel::OtelConfig;
 use crate::telemetry::{
-    config::OtelConfig,
     exporter::OtelExporter,
-    receipt_latency::{Config, Sink},
+    receipt_latency::{Sink, validated},
 };
 use crate::tenancy::transaction::{Disposition, Phase};
 use bitrouter_ai::tenancy::execution::Outcome;
@@ -130,11 +130,13 @@ pub(in crate::tenancy::tests::execution) fn exporter(
 ) -> Result<(Arc<OtelExporter>, Sink)> {
     let mut app = crate::config::Config::default();
     app.tenancy.enabled = true;
-    app.plugins.insert("bitrouter-telemetry".into(),json!({"otel":{"endpoint":collector.endpoint},"receipt_latency":{"enabled":true,"correlation_id":selector}}));
-    let observer = Config::read(&app)?;
+    app.telemetry = serde_json::from_value(
+        json!({"otel":{"endpoint":collector.endpoint},"receipt_latency":{"enabled":true,"correlation_id":selector}}),
+    )?;
+    let observer = validated(&app)?;
     let mut config = OtelConfig {
         endpoint: collector.endpoint.clone(),
-        sampler: crate::telemetry::config::SamplerKind::AlwaysOff,
+        sampler: crate::config::telemetry::otel::SamplerKind::AlwaysOff,
         ..Default::default()
     };
     config.metrics.export_interval_ms = interval;
@@ -147,7 +149,7 @@ pub(in crate::tenancy::tests::execution) fn exporter(
         )
         .map_err(|_| anyhow::anyhow!("exporter initialization"))?,
     );
-    let sink = exporter.receipt_observer(&observer)?;
+    let sink = exporter.receipt_observer(observer)?;
     Ok((exporter, sink))
 }
 async fn harness(sink: Sink, gate: Option<Arc<Semaphore>>) -> Result<Harness> {

@@ -117,7 +117,7 @@ async fn unavailable_export_reload_preserves_live_configuration() -> Result<()> 
     tokio::fs::write(
         &fixture.source,
         format!(
-            "{}plugins:\n  bitrouter-telemetry:\n    telemetry: {{ enabled: true, attribution: account }}\n",
+            "{}telemetry:\n  first_party: {{ enabled: true, attribution: account }}\n",
             yaml("127.0.0.1:14356", "replacement-private-api-key")
         ),
     )
@@ -316,7 +316,7 @@ async fn unknown_field_diagnostics_do_not_disclose_dynamic_keys_or_values() -> R
     let fixture = RunningFixture::start().await?;
     for unknown in [
         "private-unrecognized-key: private-unrecognized-value\n",
-        "plugins:\n  bitrouter-guardrails: {private-unrecognized-key: private-unrecognized-value}\n",
+        "access_policy: {private-unrecognized-key: private-unrecognized-value}\n",
     ] {
         let candidate = yaml("127.0.0.1:14356", "old-private-api-key") + unknown;
         tokio::fs::write(&fixture.source, candidate).await?;
@@ -360,14 +360,8 @@ async fn unknown_configuration_is_rejected_before_cli_activation() -> Result<()>
     let path = home.join("bitrouter.yaml");
     for (unknown, field) in [
         ("unknown_startup_option: true\n", "unknown_startup_option"),
-        (
-            "plugins:\n  bitrouter-guardrails: {}\n",
-            "bitrouter-guardrails",
-        ),
-        (
-            "plugins:\n  bitrouter-guardrails: null\n",
-            "bitrouter-guardrails",
-        ),
+        ("plugins: {}\n", "plugins"),
+        ("access_policy: {policy_dir: ./policies}\n", "policy_dir"),
     ] {
         let raw = format!(
             "inherit_defaults: false\nserver:\n  listen: '127.0.0.1:0'\ndatabase:\n  url: 'sqlite://must-not-create.db?mode=rwc'\n{unknown}"

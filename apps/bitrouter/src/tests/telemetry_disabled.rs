@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 
 fn configuration(telemetry: &str) -> String {
     format!(
-        "inherit_defaults: false\nserver:\n  listen: '127.0.0.1:0'\n  skip_auth: true\ndatabase:\n  url: 'sqlite://must-not-create.db?mode=rwc'\nplugins:\n  bitrouter-telemetry:\n{telemetry}\n"
+        "inherit_defaults: false\nserver:\n  listen: '127.0.0.1:0'\n  skip_auth: true\ndatabase:\n  url: 'sqlite://must-not-create.db?mode=rwc'\ntelemetry:\n{telemetry}\n"
     )
 }
 
@@ -17,7 +17,7 @@ fn configuration(telemetry: &str) -> String {
 async fn startup_and_reload_refuse_unavailable_telemetry_before_storage() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("bitrouter.yaml");
-    let raw = configuration("    telemetry: { enabled: true, attribution: account }");
+    let raw = configuration("  first_party: { enabled: true, attribution: account }");
     std::fs::write(&path, &raw)?;
     let source = ConfigSource::File(path.clone());
 
@@ -37,7 +37,7 @@ async fn startup_and_reload_refuse_unavailable_telemetry_before_storage() -> Res
     for error in [assembly_error, load_error, reload_error] {
         let diagnostic = format!("{error:#}");
         ensure!(
-            diagnostic.contains("plugins.bitrouter-telemetry.telemetry.enabled"),
+            diagnostic.contains("telemetry.first_party.enabled"),
             "{diagnostic}"
         );
         ensure!(
@@ -54,17 +54,17 @@ async fn startup_and_reload_refuse_unavailable_telemetry_before_storage() -> Res
 async fn explicit_yaml_and_environment_opt_in_fail_before_serve_side_effects() -> Result<()> {
     for (telemetry, endpoint, diagnostic_path) in [
         (
-            "    telemetry: { enabled: true, attribution: account }",
+            "  first_party: { enabled: true, attribution: account }",
             None,
-            "plugins.bitrouter-telemetry.telemetry.enabled",
+            "telemetry.first_party.enabled",
         ),
         (
-            "    otel: { endpoint: 'http://127.0.0.1:1', bearer_token: private-token }",
+            "  otel: { endpoint: 'http://127.0.0.1:1', bearer_token: private-token }",
             None,
-            "plugins.bitrouter-telemetry.otel",
+            "telemetry.otel",
         ),
         (
-            "    telemetry: { enabled: false }",
+            "  first_party: { enabled: false }",
             Some("http://127.0.0.1:1"),
             "OTEL_EXPORTER_OTLP_ENDPOINT",
         ),
@@ -155,14 +155,14 @@ async fn dormant_export_configuration_remains_readable() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("bitrouter.yaml");
     let raw = configuration(
-        "    telemetry: { enabled: false, level: full, attribution: account, endpoint: 'http://collector:4318' }",
+        "  first_party: { enabled: false, level: full, attribution: account, endpoint: 'http://collector:4318' }",
     );
     std::fs::write(&path, &raw)?;
     let source = ConfigSource::File(path.clone());
     let config = crate::paths::load_config(&source).await?;
     let baseline = crate::reload::load_configuration_baseline(&source).await?;
-    ensure!(config.plugins == baseline.config().plugins);
-    ensure!(config.plugins["bitrouter-telemetry"]["telemetry"]["level"] == "full");
+    ensure!(config.telemetry == baseline.config().telemetry);
+    ensure!(config.telemetry.first_party.level == crate::config::telemetry::TelemetryLevel::Full);
     ensure!(std::fs::read_to_string(&path)? == raw);
     ensure!(std::fs::read_dir(directory.path())?.count() == 1);
     Ok(())

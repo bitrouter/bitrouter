@@ -793,13 +793,12 @@ fn maybe_announce_telemetry(home: &std::path::Path) {
     );
     eprintln!("    • full     — the above plus request + response message content");
     eprintln!();
-    eprintln!("  Enable it under plugins.bitrouter-telemetry.telemetry in your config:");
+    eprintln!("  Enable it under telemetry.first_party in your config:");
     eprintln!();
-    eprintln!("       plugins:");
-    eprintln!("         bitrouter-telemetry:");
-    eprintln!("           telemetry:");
-    eprintln!("             enabled: true");
-    eprintln!("             level: metadata   # or: full");
+    eprintln!("       telemetry:");
+    eprintln!("         first_party:");
+    eprintln!("           enabled: true");
+    eprintln!("           level: metadata   # or: full");
     eprintln!();
     eprintln!("  Remove the block (or set enabled: false) to turn it off again.");
     eprintln!();
