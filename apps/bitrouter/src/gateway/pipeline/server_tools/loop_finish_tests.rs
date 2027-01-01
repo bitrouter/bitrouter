@@ -125,6 +125,8 @@ async fn execute(
     ))
 }
 
+/// The router's partial call is dropped, as a stream drops it: the client
+/// never declared it. The rest of the provider's result stays.
 #[tokio::test]
 async fn incomplete_compatible_json_never_executes_owned_tool_and_retains_provider_result()
 -> anyhow::Result<()> {
@@ -135,7 +137,12 @@ async fn incomplete_compatible_json_never_executes_owned_tool_and_retains_provid
         json!("provider_other"),
     ] {
         let first = response(reason, Some("search"), 10, 3)?;
-        let expected = serde_json::to_value(first.result.generation().context("generation")?)?;
+        let mut expected = first.result.generation().context("generation")?.clone();
+        expected
+            .content
+            .retain(|part| !matches!(part, Content::ToolCall { .. }));
+        ensure!(!expected.content.is_empty(), "the provider text is kept");
+        let expected = serde_json::to_value(expected)?;
         let (result, calls, turns, provider) =
             execute(vec![first, response(json!("stop"), None, 40, 7)?]).await?;
         ensure!(
@@ -194,10 +201,14 @@ async fn later_incomplete_turn_keeps_prior_effect_and_total_without_another_effe
     let usage = generation.usage.as_ref().context("usage")?;
     ensure!(
         generation.finish_reason == Some(FinishReason::Length)
+            && !generation
+                .content
+                .iter()
+                .any(|part| matches!(part, Content::ToolCall { .. }))
             && generation
                 .content
                 .iter()
-                .any(|part| matches!(part,Content::ToolCall{id,..} if id=="call-40"))
+                .any(|part| matches!(part, Content::Text { .. }))
     );
     ensure!(
         usage.prompt_tokens == 50

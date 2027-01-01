@@ -23,6 +23,63 @@ The mock and live suites run each client with streaming Responses and Messages.
 In the live suite a client must read a fresh marker and write it back in a
 separate tool step. The prompt does not contain the marker.
 
+The [hosted sandbox suite](sandbox-executions.test.ts) gives only the
+file-configured outer Core a Docker `server_tools.sandbox`; the inner Core
+hosts the tenant deployment. A raw HTTP client declares the hosted tool:
+Responses `shell` with `container_auto`, or Messages
+`code_execution_20260120`. Each protocol runs streamed and as JSON, with the
+same protocol on the provider side. It runs once with the function dialect
+and once with the outer model flagged `client_shell` or `client_bash_editor`,
+whose target gets the vendor's native client tools. The scripted upstream
+calls the injected tools. On Responses it calls `shell` twice, as function
+calls or native `shell_call` items. On Messages it calls `bash`, then the
+`str_replace_based_edit_tool` `view` command. The first command writes a
+kernel-generated UUID to a file and prints the container's host name; the
+second reads the file back. The client must see the hosted rendering in one
+container. On Responses that is a completed `shell_call` with a
+`container_reference` and its `shell_call_output`, numbered densely across
+the turns of a stream. On Messages it is `server_tool_use` blocks with their
+results and the response `container` with its expiry. The host name must
+match the only container carrying the run's label. A second request replays
+the first response with a new message in the same container and reads the
+file again. Every upstream request carries only the injected client tools,
+never the hosted tool, the Messages `container` or the gateway container id.
+Each result reaches the upstream as an ordinary client tool result of its
+original call. The replay rebuilds exactly the calls, arguments and results
+the upstream produced and saw. All five turns are admitted executions with
+their own succeeded receipts, finishing with `tool_calls` after each call.
+A mixed case declares the client's own `lookup` function too, and its
+scripted upstream calls the sandbox and `lookup` in one turn. The client
+must see the hosted call and its result beside its own call, as the only
+call to answer. It replays the response with its result, and the upstream's
+second request must hold the turn the gateway would have built: both calls
+in their order in one assistant turn, then the sandbox's result, then the
+client's. The two turns' receipts finish with `tool_calls` and `stop`.
+Docker is an optional prerequisite: without a usable `docker` or the image
+(`BITROUTER_TEST_SANDBOX_IMAGE`, default `debian:bookworm-slim`) the cases
+report skipped, not passed. The suite never pulls images; the gateway CI job
+pulls the default image before the behavior tests. The suite removes the
+containers it labeled.
+
+The [SDK client suite](sandbox-clients.test.ts) runs the vendors' own
+clients on the same arrangement, streamed and as JSON. The JS Agents SDK
+runs an agent with a `container_auto` `shellTool` against a target flagged
+`client_shell`. Its upstream calls `shell`, then `apply_patch` to create a
+file. Each run must finish with one HTTP request and execute nothing locally.
+The SDK sees both calls as completed hosted `shell_call` items in one
+container; the patch is shown as an `apply_patch` heredoc. The agent then
+replays its run history with a `container_reference` `shellTool`, and the
+replayed command reads the marker and the patched file. The Anthropic SDK
+sends `code_execution_20260120` to a function-dialect target, whose upstream
+calls `bash`, then the editor's `create` command. It reads the hosted blocks
+and the container from `messages.create` or from the stream's final message.
+It sends them back with the container, and the replayed command reads both
+files. The client sends the SDK's default `anthropic-version`
+(`2026-10-21`), which the outer Core forwards through Executions. For both
+clients, the upstream sees only the injected client tools, and the replay
+reaches it as exactly the calls and results it produced and saw. Every turn
+leaves its own receipt. Docker is required as above.
+
 Run `bun run test:behavior` for deterministic coverage. Run
 `bun run test:behavior:live` only with the explicit live consent, dedicated
 credential and finite command-wide limits described below.
@@ -290,4 +347,4 @@ instead of silently clamping them or disabling their sandbox.
 
 Project ID: `streaming-tool-loop`
 
-Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).
+Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), [two-Core hosted sandbox cases](sandbox-executions.test.ts), [hosted sandbox SDK clients](sandbox-clients.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).

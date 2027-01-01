@@ -428,6 +428,7 @@ fn package_archive(
     let (bytes, sha256) = hash_file(&copied_binary)?;
     ensure!(bytes > 0, "Cargo executable is empty");
     fs::copy(root.join("LICENSE"), contents.join("LICENSE")).context("copying LICENSE")?;
+    fs::copy(root.join("NOTICE"), contents.join("NOTICE")).context("copying NOTICE")?;
     let invocation = if windows {
         ".\\bitrouter.exe"
     } else {
@@ -466,6 +467,7 @@ fn package_archive(
     let entries = [
         (binary_name, 0o755),
         ("LICENSE", 0o644),
+        ("NOTICE", 0o644),
         ("README.md", 0o644),
         ("manifest.json", 0o644),
     ];

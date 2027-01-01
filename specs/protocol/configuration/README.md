@@ -32,6 +32,10 @@ Beta.10 readers accept documents without `skills`, `agents` and
 `decision_model.pricing`. They reject `telemetry` and `access_policy`, so a
 rollback must restore the `plugins` form if the document used it.
 
+Beta.11 also adds the optional `server_tools.sandbox` mapping and native client
+tool opt-ins. Earlier readers ignore them; check
+[version compatibility](#version-compatibility) before rolling back.
+
 Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
 sessions. A beta.10 reader accepts beta.9 documents.
 
@@ -189,11 +193,12 @@ the caller sent is kept. The setting adds nothing to other turns and proves
 nothing about origin. Registry documents do not carry it, and writers omit it
 when false. Remove it before downgrading to a reader that does not know it.
 
-Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
-`stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
-to false. These opt-ins preserve existing configured providers' behavior when
-omitted. A stateless Responses target accepts full-history input only. HTTP
-requests with ID-based continuation are rejected. The gateway's
+Messages `unsigned_thinking`, `deferred_tool_loading` and `client_bash_editor`,
+and Responses `stateless`, `client_tool_search`, `hosted_video`, `client_video`
+and `client_shell`, all default to false. These opt-ins preserve existing
+configured providers' behavior when omitted. A stateless Responses target
+accepts full-history input only. HTTP requests with ID-based continuation are
+rejected. The gateway's
 [WebSocket sessions](../../behavior/gateway/README.md#responses-websocket-mode)
 can expand a same-connection public `previous_response_id` into full history
 before dispatch; this does not enable provider-side conversation storage.
@@ -211,6 +216,17 @@ preserving existing serialized compatibility and retained target encodings;
 true survives retained target materialization and is bound to that target's
 authority. Remove or disable routes that require an opt-in before downgrading
 to a reader that does not understand it.
+
+Messages `client_bash_editor` declares that the selected target accepts
+Anthropic's client tools `bash_20250124` and `text_editor_20250728`. Responses
+`client_shell` declares that it accepts native `shell` declarations with a
+local environment and native `apply_patch` declarations, and emits
+`shell_call` and `apply_patch_call` items for them. The
+[hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md#upstream-dialects)
+read these flags to choose an upstream tool dialect. They grant no tool
+capability, admit or refuse no request and leave passthrough unchanged. Writers
+omit each flag when false. Enable them only where the selected model implements
+those native tools, not on a service that merely accepts the same wire.
 
 Responses `websocket` controls whether a
 [WebSocket session](../../behavior/gateway/README.md#responses-websocket-mode) may
@@ -505,6 +521,15 @@ data/configuration/key copy, never a downgraded new store.
   listed origins. Core checks the current list before every send, so removing
   a name or an origin fails later sends without revoking revisions. Changing
   the list requires a restart.
+- `server_tools.sandbox` rejects unknown keys in the mapping and its driver,
+  a missing or unknown `network`, an unknown driver `kind`, zero durations,
+  output cap or limits (`max_containers`, `max_containers_per_user`,
+  `max_concurrent_commands`), a `command_timeout_max_secs` below
+  `command_timeout_secs`, an empty image or client, and `run_args` that set
+  `--entrypoint`, `--rm` or `--name`. It also rejects enabled tenancy: hosted
+  sandbox tools serve single-owner deployments. Omitted durations, cap and
+  limits take the documented defaults. Changing the mapping requires a
+  restart.
 - A valid restart preserves imported and managed resources when the import
   path is omitted. Retained encrypted resources fail
   closed with a missing or wrong wrapping key; restart does not generate one.
@@ -520,6 +545,17 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs) and [stream usage configuration and restart checks](../../../apps/bitrouter/src/reload.rs).
 
 ## Version compatibility
+
+Beta.11 adds the optional `server_tools.sandbox` mapping, which names the
+operator's own sandbox for [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md).
+Omission keeps those tools on same-vendor delegation. The mapping is closed
+and requires `driver` and `network`, which has no default. `server_tools`
+itself stays open, so a beta.10 binary ignores the mapping and delegates or
+refuses hosted sandbox tools instead of running them in the sandbox. Remove
+the mapping before starting a beta.10 binary where that difference matters.
+Beta.11 also adds the default-false compatibility opt-ins Messages
+`client_bash_editor` and Responses `client_shell`; a beta.10 binary ignores them
+in configuration but cannot open a retained execution target that sets either.
 
 Beta.10 adds `tenancy.capacity.sessions` and `tenancy.upstream_websocket`.
 Omission keeps the default session budgets and HTTP upstream for every tenant

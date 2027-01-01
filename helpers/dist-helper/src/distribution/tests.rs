@@ -34,6 +34,7 @@ impl Fixture {
         let executable = root.join(name);
         fs::write(&executable, BINARY)?;
         fs::write(root.join("LICENSE"), b"test license\n")?;
+        fs::write(root.join("NOTICE"), b"test notice\n")?;
         let identity = ArtifactIdentity {
             version: VERSION.to_owned(),
             source_revision: Some("0123456789abcdef".to_owned()),
@@ -347,7 +348,7 @@ fn archive_contents(
             );
         }
     }
-    ensure!(directories == 1 && files.len() == 4);
+    ensure!(directories == 1 && files.len() == 5);
     Ok(files)
 }
 
@@ -373,6 +374,7 @@ fn profiled_archives_round_trip_contents_modes_identity_and_hashes() -> Result<(
             let (binary, mode) = files.get(binary_name).context("missing binary")?;
             ensure!(binary == BINARY && *mode == 0o755);
             ensure!(files.get("LICENSE") == Some(&(b"test license\n".to_vec(), 0o644)));
+            ensure!(files.get("NOTICE") == Some(&(b"test notice\n".to_vec(), 0o644)));
             let (readme, mode) = files.get("README.md").context("missing README")?;
             let readme = std::str::from_utf8(readme)?;
             ensure!(

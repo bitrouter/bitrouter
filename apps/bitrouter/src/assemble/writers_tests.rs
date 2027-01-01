@@ -158,3 +158,46 @@ async fn local_assembly_keeps_durable_hooks_and_metering() -> Result<()> {
         drained.map(|_| ()).context("local settlement cleanup"),
     ])
 }
+
+/// A `container_auto` request reuses the sandbox container of the response
+/// it continues, so the continuation runtime resolves that response before
+/// the sandbox selection hook picks the container.
+#[cfg(feature = "server-tools")]
+#[tokio::test]
+async fn continuations_resolve_before_sandbox_selection() -> Result<()> {
+    use crate::gateway::pipeline::server_tools::sandbox::selection::SandboxSelectionHook;
+
+    let home = tempfile::tempdir()?;
+    let config = crate::config::parse_with(
+        "inherit_defaults: false\nregistry:\n  enabled: false\nserver:\n  listen: '127.0.0.1:0'\ndatabase:\n  url: 'sqlite::memory:'\nserver_tools:\n  sandbox:\n    driver: {kind: docker, image: unused}\n    network: none\n",
+        |_| None,
+    )?;
+    let config_path = home.path().join("bitrouter.yaml");
+    let assembled = super::build_app_with_path(&config, Some(&config_path)).await?;
+    let result = (|| {
+        let pipeline = assembled.app.language_model().context("pipeline missing")?;
+        let position = |type_id: TypeId| {
+            pipeline
+                .pre_resolution_hooks
+                .iter()
+                .position(|hook| hook.type_id == type_id)
+        };
+        let continuation = position(TypeId::of::<crate::continuation::ContinuationRuntime>())
+            .context("continuation runtime missing")?;
+        let selection =
+            position(TypeId::of::<SandboxSelectionHook>()).context("sandbox selection missing")?;
+        ensure!(
+            continuation < selection,
+            "sandbox selection runs before the continuation runtime"
+        );
+        Ok(())
+    })();
+    let stopped = assembled.shutdown_state().finish().await;
+    if let Some(sandbox) = &assembled.sandbox {
+        sandbox.stop().await;
+    }
+    combine([
+        result.context("hook order"),
+        stopped.context("assembly shutdown"),
+    ])
+}

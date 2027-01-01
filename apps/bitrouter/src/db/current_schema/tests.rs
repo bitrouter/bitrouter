@@ -294,3 +294,73 @@ fn postgres_obligation_checks_preserve_exact_bounds_and_membership() {
         ));
     }
 }
+
+#[test]
+fn sandbox_registry_upgrade_ddl_matches_fresh_install() -> Result<()> {
+    let name = crate::db::migration::sandbox_containers::TABLE;
+    for backend in [DatabaseBackend::Sqlite, DatabaseBackend::Postgres] {
+        let fresh = statements(backend)?;
+        let upgrade = table_statements(backend, name)?;
+        ensure!(upgrade.len() == 2);
+        ensure!(upgrade.iter().all(|statement| fresh.contains(statement)));
+    }
+    ensure!(table_statements(DatabaseBackend::Sqlite, "unknown_table").is_err());
+    Ok(())
+}
+
+#[test]
+fn sandbox_registry_checks_accept_backend_deparse_without_widening_domains() -> Result<()> {
+    let table = expected(DatabaseBackend::Postgres)?
+        .into_iter()
+        .find(|table| table.name == crate::db::migration::sandbox_containers::TABLE)
+        .context("sandbox container table")?;
+    let constraints = |checks: &[&str]| {
+        let mut actual = BTreeMap::from([(
+            "sandbox_containers_pkey".to_owned(),
+            Constraint {
+                kind: "p".into(),
+                columns: vec!["id".into()],
+                ..Default::default()
+            },
+        )]);
+        for (index, check) in checks.iter().enumerate() {
+            actual.insert(
+                format!("sandbox_containers_check_{index}"),
+                Constraint {
+                    kind: "c".into(),
+                    expression: (*check).to_owned(),
+                    ..Default::default()
+                },
+            );
+        }
+        actual
+    };
+    let postgres = [
+        "((protocol)::text = ANY ((ARRAY['responses'::character varying, 'messages'::character varying])::text[]))",
+        "((state)::text = ANY ((ARRAY['running'::character varying, 'suspended'::character varying, 'archived'::character varying, 'destroyed'::character varying])::text[]))",
+        "(running_secs >= 0)",
+        "(suspended_secs >= 0)",
+        "(archived_secs >= 0)",
+    ];
+    validate_constraints(DatabaseBackend::Postgres, &table, constraints(&postgres))?;
+    for (from, to) in [
+        ("'messages'", "'chat'"),
+        ("'destroyed'", "'Destroyed'"),
+        (", 'archived'::character varying", ""),
+        ("= ANY", "<> ALL"),
+        ("(state)", "(driver)"),
+        ("running_secs >= 0", "running_secs >= -1"),
+    ] {
+        let altered = postgres.map(|check| check.replacen(from, to, 1));
+        ensure!(
+            altered != postgres.map(str::to_owned),
+            "fixture {from} unused"
+        );
+        let altered = altered.iter().map(String::as_str).collect::<Vec<_>>();
+        ensure!(
+            validate_constraints(DatabaseBackend::Postgres, &table, constraints(&altered)).is_err(),
+            "accepted altered sandbox constraint: {from} -> {to}"
+        );
+    }
+    Ok(())
+}

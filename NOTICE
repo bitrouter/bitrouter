@@ -1,0 +1,11 @@
+BitRouter
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software derived from OpenAI Codex
+(https://github.com/openai/codex), licensed under the Apache License,
+Version 2.0. The files under
+apps/bitrouter/src/gateway/pipeline/server_tools/sandbox/patch/ are derived
+from it. Its NOTICE reads:
+
+    OpenAI Codex
+    Copyright 2025 OpenAI

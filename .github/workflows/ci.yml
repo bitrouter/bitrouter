@@ -380,11 +380,15 @@ jobs:
       if: "!cancelled()"
       with:
         node-version: '22.19.0'
+    - name: Pull the sandbox test image
+      if: "!cancelled() && steps.archives.outcome == 'success'"
+      run: docker pull debian:bookworm-slim
     - name: Run deterministic client behavior tests
       if: "!cancelled() && steps.archives.outcome == 'success'"
       env:
         BITROUTER_TEST_GATEWAY_BINARY: ${{ github.workspace }}/target/debug/bitrouter
         BITROUTER_TEST_BEHAVIOR_UPSTREAM: ${{ github.workspace }}/ci-artifacts/bitrouter-behavior-upstream
+        BITROUTER_TEST_SANDBOX_IMAGE: debian:bookworm-slim
       run: bun .github/scripts/ci/behavior.ts deterministic
     - name: Install the BRO process-test sandbox
       id: sandbox
@@ -393,6 +397,11 @@ jobs:
     - name: Run gateway routing through the BRO harness
       if: "!cancelled() && steps.sandbox.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts routing
+    - name: Verify sandbox execution against Docker
+      if: "!cancelled() && steps.archives.outcome == 'success'"
+      env:
+        BITROUTER_TEST_SANDBOX_IMAGE: debian:bookworm-slim
+      run: bun .github/scripts/ci/nextest.ts sandbox
     - name: Verify gateway behavior against PostgreSQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts postgres

@@ -488,7 +488,7 @@ mod tests {
         crate::db::run_migrations(&db).await?;
         let backend = DatabaseBackend::Sqlite;
         db.execute_unprepared(
-            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance; DROP TABLE sandbox_containers",
         )
         .await?;
         assert!(store_format::inspect(&db).await.is_err());
@@ -521,7 +521,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
     let result = async {
         crate::db::run_migrations(db).await?;
         db.execute_unprepared(
-            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance; DROP TABLE sandbox_containers",
         )
         .await?;
         let old_marker = store_format::pre_executions_marker(backend)

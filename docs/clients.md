@@ -510,6 +510,13 @@ with the same token. It does not resume turns for you. See the
 [full contract](../specs/behavior/gateway/resumable-messages.md), including
 turns that cannot be resumed.
 
+## Hosted sandbox tools
+
+Responses `shell` with a container environment and Messages
+`code_execution` pass through to targets of the same protocol unless the
+gateway has a sandbox. With one, any routed model serves them; see
+[hosted sandbox tools](hosted-sandbox-tools.md).
+
 ## Existing client and harness configuration
 
 See the [OpenAI migration reference](../skills/bitrouter/references/migrate-from-openai-compatible.md)

@@ -55,6 +55,9 @@ pub struct RequiredFinalizationContext {
     /// Redaction-safe stable authority returned with the exact authenticated
     /// transport request that produced this response.
     pub credential_authority: Option<ContinuationAuthority>,
+    /// The gateway sandbox container the request used, which a later
+    /// continuation of its response reuses.
+    pub sandbox_container: Option<String>,
 }
 
 /// Opaque identity for one required-finalizer invocation.

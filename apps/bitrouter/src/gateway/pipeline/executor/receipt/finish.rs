@@ -63,12 +63,7 @@ pub(super) fn responses(response: &Value) -> Option<Finish> {
                     .get("output")
                     .and_then(Value::as_array)
                     .is_some_and(|output| {
-                        output.iter().any(|item| {
-                            matches!(
-                                item.get("type").and_then(Value::as_str),
-                                Some("function_call" | "custom_tool_call")
-                            ) || bitrouter_ai::conversion::protocol::responses::is_client_video_call(item)
-                        })
+                        bitrouter_ai::conversion::protocol::responses::has_client_call(output)
                     });
                 if tool_calls {
                     Finish::ToolCalls
@@ -179,6 +174,43 @@ mod tests {
             (json!({}), None),
         ] {
             assert_eq!(responses(&response), expected, "{response}");
+        }
+    }
+
+    /// A native call the client runs ends the response with tool calls, as
+    /// the Responses codec decodes it; a hosted shell call does not.
+    #[test]
+    fn responses_native_client_calls_finish_with_tool_calls() {
+        let shell = |environment: Option<Value>| {
+            let mut call = json!({"type":"shell_call","call_id":"call_1",
+                "action":{"commands":["ls"],"timeout_ms":null,"max_output_length":null}});
+            if let Some(environment) = environment {
+                call["environment"] = environment;
+            }
+            call
+        };
+        let hosted = json!({"type":"container_reference","container_id":"cntr_1"});
+        for (output, expected) in [
+            (json!([shell(None)]), Finish::ToolCalls),
+            (json!([shell(Some(Value::Null))]), Finish::ToolCalls),
+            (json!([shell(Some(hosted))]), Finish::Stop),
+            (
+                json!([shell(None), {"type":"shell_call_output","call_id":"call_1",
+                    "output":[]}]),
+                Finish::Stop,
+            ),
+            (
+                json!([{"type":"apply_patch_call","call_id":"call_2",
+                    "operation":{"type":"delete_file","path":"a.txt"}}]),
+                Finish::ToolCalls,
+            ),
+            (
+                json!([{"type":"computer_call","call_id":"call_3","actions":[]}]),
+                Finish::ToolCalls,
+            ),
+        ] {
+            let response = json!({"status":"completed","output":output});
+            assert_eq!(responses(&response), Some(expected), "{response}");
         }
     }
 }

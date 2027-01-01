@@ -309,6 +309,15 @@ impl OtelExporter {
         self.tracer.clone()
     }
 
+    /// The longest content attribute in bytes when content capture is
+    /// [`ContentCaptureMode::Full`], or `None` when content stays out of
+    /// telemetry. The sandbox audit trail's span events follow it.
+    #[cfg(feature = "server-tools")]
+    pub(crate) fn content_capture_limit(&self) -> Option<usize> {
+        (self.config.content_capture == ContentCaptureMode::Full)
+            .then_some(self.config.content_attr_max_bytes)
+    }
+
     /// Snapshot of what's wired — fed to `bro observe status` via
     /// the daemon control socket. Cheap to call; no allocation beyond the
     /// owned strings.
@@ -1327,14 +1336,7 @@ impl ObserveHook for OtelExporter {
 /// Truncate a `String` to at most `max` bytes, backing off to the nearest
 /// UTF-8 char boundary so the result is always valid UTF-8.
 fn truncate_utf8(mut s: String, max: usize) -> String {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
+    s.truncate(s.floor_char_boundary(max));
     s
 }
 
@@ -2500,6 +2502,19 @@ pub(crate) mod hop_tests {
         assert!(input.contains("hi"), "prompt text serialized: {input}");
         let output = str_attr(root, "gen_ai.output.messages").expect("output messages captured");
         assert!(output.contains("ok"), "response text serialized: {output}");
+    }
+
+    #[cfg(feature = "server-tools")]
+    #[tokio::test]
+    async fn the_content_capture_limit_follows_the_capture_mode() {
+        let (off, _) = make_test_exporter_with(OtelConfig::default());
+        assert_eq!(off.content_capture_limit(), None);
+        let (full, _) = make_test_exporter_with(OtelConfig {
+            content_capture: ContentCaptureMode::Full,
+            content_attr_max_bytes: 64,
+            ..Default::default()
+        });
+        assert_eq!(full.content_capture_limit(), Some(64));
     }
 
     #[tokio::test]

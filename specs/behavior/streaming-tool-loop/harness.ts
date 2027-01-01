@@ -205,6 +205,14 @@ async function mintVirtualKey(directory: string, db: string): Promise<string> {
 
 type Chain = false | "file" | "control";
 
+/** Additions to the configuration of a file-configured outer Core. */
+export interface OuterCore {
+  /** Top-level sections, such as `server_tools`. */
+  sections?: Record<string, unknown>;
+  /** Fields of the remote provider's model, such as `compatibility`. */
+  model?: Record<string, unknown>;
+}
+
 type Observer = Awaited<ReturnType<typeof observeHttp>>;
 
 class Serving {
@@ -228,6 +236,7 @@ class Serving {
     providerUrl: string,
     secret: string,
     chained: Chain,
+    additions: OuterCore = {},
   ) {
     const children: BehaviorChild[] = [];
     const spawnCore = (
@@ -341,9 +350,10 @@ class Serving {
                 api_base: { executions: observation.url, deployment },
                 api_key: "${BEHAVIOR_REMOTE_KEY}",
                 api_protocol: [{ "*": protocol }],
-                models: [{ id: model }],
+                models: [{ id: model, ...additions.model }],
               },
             },
+        ...additions.sections,
       };
       const outerPath = join(directory, "core.json");
       await writeFile(outerPath, JSON.stringify(outerConfig));
@@ -410,10 +420,12 @@ export class BehaviorRun {
     readonly upstreamLines: LineCollector,
   ) {}
 
+  /** `script` replaces the stateful two-file fixture with scripted replies. */
   static async start(
     inbound: Protocol,
     outbound: Protocol,
     chained: Chain = false,
+    { script, outer }: { script?: NativeScriptStep[]; outer?: OuterCore } = {},
   ): Promise<BehaviorRun> {
     const root = await mkdtemp(join(tmpdir(), "br-beh-"));
     const workspace = join(root, "workspace");
@@ -426,9 +438,13 @@ export class BehaviorRun {
       await writeFile(join(workspace, "fixture.txt"), `${TOOL_MARKER}\n`);
 
       await writeFile(join(workspace, "second.txt"), SECOND_MARKER);
+      const scriptPath = join(root, "script.json");
+      if (script) await writeFile(scriptPath, JSON.stringify(script));
       upstream = spawn(
         upstreamBinary(),
-        ["--protocol", outbound, "--model", "test-model"],
+        script
+          ? ["--script", scriptPath]
+          : ["--protocol", outbound, "--model", "test-model"],
         {
           cwd: root,
           env: cleanEnvironment(root),
@@ -452,6 +468,7 @@ export class BehaviorRun {
         upstreamReady.uri,
         "fixture",
         chained,
+        outer,
       );
       const endpoint = serving.endpoint;
       await writeFile(

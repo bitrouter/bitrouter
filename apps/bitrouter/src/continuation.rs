@@ -86,6 +86,10 @@ struct ContinuationPayload {
     assistant_turn_commitment: Option<String>,
     #[serde(default)]
     causal_prefix_commitment: Option<String>,
+    /// The gateway sandbox container the request used, which a later
+    /// `container_auto` request that continues it reuses.
+    #[serde(default)]
+    sandbox_container: Option<String>,
 }
 
 impl ContinuationPayload {
@@ -94,6 +98,7 @@ impl ContinuationPayload {
         effective_model: &str,
         effective_effort: Option<bitrouter_ai::types::ReasoningEffort>,
         causal_prefix_commitment: Option<&CausalPrefixCommitment>,
+        sandbox_container: Option<&str>,
     ) -> Result<Self> {
         validate_effective_model(effective_model)?;
         Ok(Self {
@@ -105,6 +110,7 @@ impl ContinuationPayload {
             causal_prefix_commitment: causal_prefix_commitment
                 .map(CausalPrefixCommitment::as_str)
                 .map(ToOwned::to_owned),
+            sandbox_container: sandbox_container.map(ToOwned::to_owned),
         })
     }
 
@@ -116,6 +122,7 @@ impl ContinuationPayload {
             effective_effort: None,
             assistant_turn_commitment: None,
             causal_prefix_commitment: None,
+            sandbox_container: None,
         }
     }
 }
@@ -130,6 +137,10 @@ impl std::fmt::Debug for ContinuationPayload {
             .field("effective_effort", &self.effective_effort)
             .field("assistant_turn_commitment", &"<redacted>")
             .field("causal_prefix_commitment", &"<redacted>")
+            .field(
+                "sandbox_container",
+                &self.sandbox_container.as_ref().map(|_| "<redacted>"),
+            )
             .finish()
     }
 }
@@ -241,6 +252,18 @@ impl ContinuationKeySource {
         }))
     }
 
+    /// Hex HMAC-SHA256 of `fields` under `domain`, keyed by this home's
+    /// continuation key. Other gateway records derive owner identities from
+    /// the same key, each under a domain of its own.
+    #[cfg(feature = "server-tools")]
+    pub(crate) fn identity(&self, domain: &[u8], fields: &[&str]) -> Result<String> {
+        Ok(hex::encode(hmac_bytes(
+            &self.load()?.secret,
+            domain,
+            fields,
+        )?))
+    }
+
     fn load(&self) -> Result<ContinuationKey> {
         match self.0.as_ref() {
             ContinuationKeySourceInner::Unavailable => {
@@ -264,7 +287,7 @@ impl ContinuationKeySource {
 pub enum ContinuationResolution {
     Missing,
     Expired,
-    Active(ResolvedContinuation),
+    Active(Box<ResolvedContinuation>),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -278,6 +301,8 @@ pub struct ResolvedContinuation {
     /// provider-default treatment.
     pub effort_authoritative: bool,
     pub causal_prefix_commitment: Option<CausalPrefixCommitment>,
+    /// The gateway sandbox container the continued response's request used.
+    pub sandbox_container: Option<String>,
     target_fingerprint: Box<str>,
     key: ContinuationKey,
 }
@@ -291,6 +316,10 @@ impl std::fmt::Debug for ResolvedContinuation {
             .field("effective_effort", &self.effective_effort)
             .field("effort_authoritative", &self.effort_authoritative)
             .field("causal_prefix_commitment", &"<redacted>")
+            .field(
+                "sandbox_container",
+                &self.sandbox_container.as_ref().map(|_| "<redacted>"),
+            )
             .field("target_fingerprint", &"<redacted>")
             .field("key", &self.key)
             .finish()
@@ -490,6 +519,7 @@ struct ContinuationBinding<'a> {
     effective_model: &'a str,
     effective_effort: Option<bitrouter_ai::types::ReasoningEffort>,
     causal_prefix_commitment: Option<&'a CausalPrefixCommitment>,
+    sandbox_container: Option<&'a str>,
     target: &'a RoutingTarget,
     credential_authority: &'a ContinuationAuthority,
 }
@@ -1654,6 +1684,7 @@ impl ContinuationRegistry {
                     effective_model: &effective_model,
                     effective_effort: None,
                     causal_prefix_commitment: None,
+                    sandbox_container: None,
                     target,
                     credential_authority,
                 },
@@ -1800,6 +1831,7 @@ impl ContinuationRegistry {
             binding.effective_model,
             binding.effective_effort,
             binding.causal_prefix_commitment,
+            binding.sandbox_container,
         )
         .map_err(OwnershipFailure::lost_or_foreign)?;
         let serialized = serde_json::to_vec(&payload)
@@ -1996,18 +2028,21 @@ impl ContinuationRegistry {
                 continue;
             }
             let payload = decrypt_payload(&key, &row)?;
-            return Ok(ContinuationResolution::Active(ResolvedContinuation {
-                provider_response_id: payload.provider_response_id,
-                effective_model: payload.effective_model,
-                effective_effort: payload.effective_effort,
-                effort_authoritative: payload.version >= 4,
-                causal_prefix_commitment: payload
-                    .causal_prefix_commitment
-                    .as_deref()
-                    .and_then(CausalPrefixCommitment::parse),
-                target_fingerprint: row.target_fingerprint.into_boxed_str(),
-                key,
-            }));
+            return Ok(ContinuationResolution::Active(Box::new(
+                ResolvedContinuation {
+                    provider_response_id: payload.provider_response_id,
+                    effective_model: payload.effective_model,
+                    effective_effort: payload.effective_effort,
+                    effort_authoritative: payload.version >= 4,
+                    causal_prefix_commitment: payload
+                        .causal_prefix_commitment
+                        .as_deref()
+                        .and_then(CausalPrefixCommitment::parse),
+                    sandbox_container: payload.sandbox_container,
+                    target_fingerprint: row.target_fingerprint.into_boxed_str(),
+                    key,
+                },
+            )));
         }
     }
 
@@ -2207,6 +2242,35 @@ pub(crate) struct ContinuationRequestPlan {
     active: ResolvedContinuation,
 }
 
+#[cfg(feature = "server-tools")]
+impl ContinuationRequestPlan {
+    /// The gateway sandbox container the continued response's request used.
+    pub(crate) fn sandbox_container(&self) -> Option<&str> {
+        self.active.sandbox_container.as_deref()
+    }
+}
+
+#[cfg(all(test, feature = "server-tools"))]
+impl ContinuationRequestPlan {
+    /// The plan of a request continuing a response whose request used
+    /// `sandbox_container`.
+    pub(crate) fn continuing(sandbox_container: &str) -> Result<Self> {
+        Ok(Self {
+            adjustment: None,
+            active: ResolvedContinuation {
+                provider_response_id: "resp_fixture".into(),
+                effective_model: Some("openai:gpt-5".into()),
+                effective_effort: None,
+                effort_authoritative: true,
+                causal_prefix_commitment: None,
+                sandbox_container: Some(sandbox_container.into()),
+                target_fingerprint: "fingerprint".into(),
+                key: ContinuationKey::from_bytes(rand::random())?,
+            },
+        })
+    }
+}
+
 #[derive(Debug)]
 struct RejectContinuationPreflight(&'static str);
 
@@ -2351,7 +2415,10 @@ impl PreRequestHook for ContinuationRuntime {
                 }
             }
         };
-        ctx.insert_extension(Arc::new(ContinuationRequestPlan { adjustment, active }));
+        ctx.insert_extension(Arc::new(ContinuationRequestPlan {
+            adjustment,
+            active: *active,
+        }));
         Ok(HookDecision::Allow)
     }
 }
@@ -2430,7 +2497,7 @@ impl RouteHook for ContinuationRuntime {
         }
         let prepared = ctx.extension::<ContinuationRequestPlan>();
         let resolution = if let Some(prepared) = prepared {
-            ContinuationResolution::Active(prepared.active.clone())
+            ContinuationResolution::Active(Box::new(prepared.active.clone()))
         } else {
             self.registry
                 .resolve(ctx.caller().user_id(), &previous_response_id, Utc::now())
@@ -2578,6 +2645,7 @@ impl ContinuationRuntime {
                     effective_model: &ctx.effective_model,
                     effective_effort: ctx.effective_effort,
                     causal_prefix_commitment: ctx.causal_prefix_commitment.as_ref(),
+                    sandbox_container: ctx.sandbox_container.as_deref(),
                     target,
                     credential_authority: &credential_authority,
                 },
@@ -3055,6 +3123,7 @@ mod tests {
             effective_effort: None,
             effort_authoritative: true,
             causal_prefix_commitment: None,
+            sandbox_container: None,
             target_fingerprint: "fingerprint-debug-private-sentinel".into(),
             key: ContinuationKey::from_bytes([74; 32]).expect("continuation key"),
         };
@@ -3122,6 +3191,7 @@ mod tests {
             "openai:gpt-5",
             None,
             Some(&commitment),
+            None,
         )?;
         let debug = format!("{payload:?}");
 
@@ -4383,6 +4453,26 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "server-tools")]
+    #[tokio::test]
+    async fn a_continuation_carries_the_sandbox_container_its_request_used() -> anyhow::Result<()> {
+        let registry = registry_with_key(ContinuationKey::from_bytes(rand::random())?).await?;
+        let runtime =
+            ContinuationRuntime::with_auth_appliers(registry.clone(), AuthAppliers::new());
+        let mut finalization = finalization_context("sandboxed", 1, "resp-sandboxed");
+        finalization.sandbox_container = Some("cntr_br00ff".into());
+        runtime.finalize(&finalization).await?;
+        commit_delivered(&runtime, &finalization).await?;
+        let mut ctx = continuation_context(&encode_gateway_continuation_id("sandboxed")?);
+        PreRequestHook::check(&runtime, &mut ctx).await?;
+        assert_eq!(
+            ctx.extension::<ContinuationRequestPlan>()
+                .and_then(|plan| plan.sandbox_container().map(str::to_owned)),
+            Some("cntr_br00ff".to_owned())
+        );
+        Ok(())
+    }
+
     pub(super) fn finalization_context(
         request_id: &str,
         delivery_attempt_id: u64,
@@ -4403,6 +4493,7 @@ mod tests {
             successful_terminal: true,
             native_response_completed: true,
             credential_authority: Some(static_authority("credential")),
+            sandbox_container: None,
         }
     }
 
