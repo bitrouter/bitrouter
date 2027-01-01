@@ -130,12 +130,16 @@ impl PolicyStore {
         }
     }
 
-    /// The combined effect of the named policies. Unknown ids are skipped (a
-    /// missing policy contributes no constraints — the combination is
-    /// permissive by default; see [`EffectivePolicy::combine`]).
-    pub fn effective_for(&self, ids: &[&str]) -> EffectivePolicy {
+    /// The combined effect of the named policies, or `None` when any of them is
+    /// not loaded. Its limits are then unknown, so callers must deny. No ids
+    /// means no constraints; see [`EffectivePolicy::combine`].
+    pub fn effective_for(&self, ids: &[&str]) -> Option<EffectivePolicy> {
         let map = self.policies.read().expect("policy lock poisoned");
-        EffectivePolicy::combine(ids.iter().filter_map(|id| map.get(*id)))
+        let policies = ids
+            .iter()
+            .map(|id| map.get(*id))
+            .collect::<Option<Vec<_>>>()?;
+        Some(EffectivePolicy::combine(policies))
     }
 }
 
@@ -207,6 +211,13 @@ mod source_state_tests {
         assert!(matches!(
             store.source_state().await,
             PolicySourceState::Changed
+        ));
+        // A misspelled restriction must not load as an unrestricted policy.
+        tokio::fs::write(&file, "id: operator\nallowed_model: [second]\n").await?;
+        assert!(PolicyStore::load_dir(&policies).await.is_err());
+        assert!(matches!(
+            store.source_state().await,
+            PolicySourceState::Invalid
         ));
         tokio::fs::write(&file, "allowed_models: [broken\n").await?;
         assert!(matches!(

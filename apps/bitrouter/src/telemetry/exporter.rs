@@ -67,11 +67,11 @@ use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
 use bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id;
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, StreamPart};
 
+use crate::config::telemetry::otel::{ContentCaptureMode, OtelConfig, SamplerKind};
 use crate::gateway::observability::span_attributes::SpanAttributes;
 #[cfg(feature = "otel-http")]
 use crate::telemetry::bearer::TelemetryBearer;
 use crate::telemetry::cardinality::CardinalityLimiter;
-use crate::telemetry::config::{ContentCaptureMode, OtelConfig, SamplerKind};
 use crate::telemetry::processor_runtime::ProcessorRuntime;
 
 /// HTTP header extractor for W3C trace context propagation
@@ -382,7 +382,7 @@ impl OtelExporter {
 
     pub(crate) fn receipt_observer(
         &self,
-        config: &super::receipt_latency::Config,
+        config: &crate::config::telemetry::ReceiptLatencyConfig,
     ) -> anyhow::Result<super::receipt_latency::Sink> {
         if !config.enabled {
             return Ok(super::receipt_latency::Sink::default());

@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use bitrouter::config::{
     PricingConfig, PricingEndpointProfile, ProviderModel,
-    decision::{DecisionModelConfig, DecisionPolicy, DecisionPricing},
+    decision::{DecisionModelConfig, DecisionPolicy},
     model::{InputTokenCounting, ModelTokenLimits, ReasoningEffortConfig},
 };
 use bitrouter_ai::types::ReasoningEffort;
@@ -66,10 +66,6 @@ fn configuration_fields_can_be_constructed_without_runtime_modules() -> Result<(
         timeout_ms: 1000,
         max_response_bytes: 4096,
         policy: DecisionPolicy::default(),
-        pricing: Some(DecisionPricing {
-            input_usd_per_million: 1.0,
-            output_usd_per_million: 2.0,
-        }),
     };
     decision.validate()?;
     let effort = model
@@ -159,11 +155,11 @@ mod shutdown {
                     "api_base": upstream.uri(), "api_key": "fixture-key",
                     "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "fixture"}]
                 }},
-                "plugins": {"bitrouter-telemetry": {"otel": {
+                "telemetry": {"otel": {
                     "endpoint": endpoint,
                     "traces": {"batch": {"flush_ms": 300_000}},
                     "metrics": {"enabled": false}
-                }}}
+                }}
             }))?)?;
             let assembled = build_app_with_extensions(&config, None, |_| Ok(())).await?;
             anyhow::ensure!(

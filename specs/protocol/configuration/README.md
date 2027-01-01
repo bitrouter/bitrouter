@@ -1,10 +1,43 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.10`**.
+Status: **accepted, `configuration/1.0.0-beta.11`**.
+
+Beta.11 removes the root `skills` and `agents` mappings and
+`decision_model.pricing`. The gateway validated these keys, and listed the
+names of configured agents, but had no other use for them. It also replaces the
+untyped root `plugins` mapping with `telemetry` and `access_policy`. A beta.11
+reader rejects a document that still contains a removed key, including an empty
+mapping, with an unknown-field error. Delete or move the keys before upgrading.
+Routing, MCP relay and classifier behavior do not change. Custom ACP adapters
+belong in a separate file passed to `bro acp serve --config`.
+
+Move the contents of `plugins` as follows:
+
+| Beta.10 key under `plugins` | Beta.11 key |
+|---|---|
+| `bitrouter-telemetry.telemetry` | `telemetry.first_party` |
+| `bitrouter-telemetry.otel` | `telemetry.otel` |
+| `bitrouter-telemetry.receipt_latency` | `telemetry.receipt_latency` |
+| `bitrouter-policy.policy_dir` | `access_policy.dir` |
+| Any other key | None; earlier gateways did not read it |
+
+The fields inside each telemetry block keep their names and defaults. Unknown
+fields at any level are now errors. So is enabling `telemetry.first_party`
+together with `telemetry.otel`; earlier readers used the first-party settings
+and ignored `otel`. A relative `access_policy.dir` resolves from the
+configuration directory instead of the process working directory. Changes to
+either section require a restart. Policy files inside the directory reload.
+
+Beta.10 readers accept documents without `skills`, `agents` and
+`decision_model.pricing`. They reject `telemetry` and `access_policy`, so a
+rollback must restore the `plugins` form if the document used it.
+
+Beta.11 also adds the optional `server_tools.sandbox` mapping and native client
+tool opt-ins. Earlier readers ignore them; check
+[version compatibility](#version-compatibility) before rolling back.
 
 Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
-sessions, the `server_tools.sandbox` mapping and native client tool opt-ins. A
-beta.10 reader accepts beta.9 documents.
+sessions. A beta.10 reader accepts beta.9 documents.
 
 Beta.9 adds optional Chat streaming usage policies and one-hour cache-write
 rates. A beta.9 reader accepts beta.8 documents. Earlier readers may ignore
@@ -513,6 +546,17 @@ Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs) a
 
 ## Version compatibility
 
+Beta.11 adds the optional `server_tools.sandbox` mapping, which names the
+operator's own sandbox for [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md).
+Omission keeps those tools on same-vendor delegation. The mapping is closed
+and requires `driver` and `network`, which has no default. `server_tools`
+itself stays open, so a beta.10 binary ignores the mapping and delegates or
+refuses hosted sandbox tools instead of running them in the sandbox. Remove
+the mapping before starting a beta.10 binary where that difference matters.
+Beta.11 also adds the default-false compatibility opt-ins Messages
+`client_bash_editor` and Responses `client_shell`; a beta.10 binary ignores them
+in configuration but cannot open a retained execution target that sets either.
+
 Beta.10 adds `tenancy.capacity.sessions` and `tenancy.upstream_websocket`.
 Omission keeps the default session budgets and HTTP upstream for every tenant
 turn. Remove both keys before starting a beta.9 binary, whose closed `tenancy`
@@ -523,17 +567,6 @@ provider capture and delivery of available usage. Beta.8 can silently ignore
 the new key in `server`. Before rolling back, remove the key and confirm
 that clients accept the original behavior, especially if they require usage
 suppression.
-
-Beta.9 adds the optional `server_tools.sandbox` mapping, which names the
-operator's own sandbox for [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md).
-Omission keeps those tools on same-vendor delegation. The mapping is closed
-and requires `driver` and `network`, which has no default. `server_tools`
-itself stays open, so a beta.8 binary ignores the mapping and delegates or
-refuses hosted sandbox tools instead of running them in the sandbox. Remove
-the mapping before starting a beta.8 binary where that difference matters.
-Beta.9 also adds the default-false compatibility opt-ins Messages
-`client_bash_editor` and Responses `client_shell`; a beta.8 binary ignores them
-in configuration but cannot open a retained execution target that sets either.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no

@@ -26,7 +26,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::telemetry::config::OtelConfig;
+use crate::config::telemetry::otel::OtelConfig;
 use crate::telemetry::exporter::OtelExporter;
 use tower::ServiceExt as _;
 

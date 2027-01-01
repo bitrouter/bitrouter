@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 use {
-    bitrouter_ai::control::administration::AgentEntry,
-    bitrouter_ai::control::administration::AgentsReport,
     bitrouter_ai::control::administration::ObserveReport,
     bitrouter_ai::control::administration::PolicyInput,
     bitrouter_ai::control::administration::PolicyReport,
@@ -102,10 +100,6 @@ impl Administration {
         providers(&self.routing.snapshot_config(), "live")
     }
 
-    pub fn agents(&self) -> AgentsReport {
-        agents(&self.routing.snapshot_config(), "live")
-    }
-
     pub fn observe(&self) -> ObserveReport {
         ObserveReport::from_snapshot(self.observe.status(), true)
     }
@@ -152,44 +146,9 @@ pub fn providers(config: &Config, source: &str) -> ProvidersReport {
     }
 }
 
-pub fn agents(config: &Config, source: &str) -> AgentsReport {
-    // Reduced builds retain configuration inspection without loading an agent
-    // execution catalog or claiming that a configured agent can run locally.
-    let agents = {
-        let mut ids: Vec<_> = config.agents.keys().collect();
-        ids.sort();
-        ids.into_iter()
-            .map(|id| AgentEntry {
-                id: id.clone(),
-                configured: true,
-                in_catalog: false,
-                description: "Custom configured agent".into(),
-            })
-            .collect()
-    };
-    AgentsReport {
-        skill_delivery: skill_delivery_paths(),
-        resolved_via: source.into(),
-        readiness_checked: false,
-        agents,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn custom_agent_commands_are_never_reported() -> Result<()> {
-        let config = crate::config::parse(
-            "agents:\n  custom:\n    name: custom\n    transport:\n      type: stdio\n      command: secret-command\n      args: [secret-token]\n",
-        )?;
-        let report = serde_json::to_string(&agents(&config, "live"))?;
-        assert!(!report.contains("secret-command"));
-        assert!(!report.contains("secret-token"));
-        assert!(report.contains("Custom configured agent"));
-        Ok(())
-    }
 
     #[test]
     fn telemetry_omits_endpoint_and_service_strings() -> Result<()> {
@@ -288,21 +247,4 @@ mod snapshot_tests {
         assert_eq!(active_after.source_digest, disk.source_digest);
         Ok(())
     }
-}
-
-pub fn skill_delivery_paths() -> std::collections::BTreeMap<String, String> {
-    [
-        ("native", "native_activation"),
-        (
-            "supervised_acp",
-            "local_prompt_instructions_when_negotiated",
-        ),
-        ("supervised_acp_mcp_origin", "unsupported"),
-        ("native_launcher", "unsupported"),
-        ("inference_only", "unsupported"),
-        ("transparent_or_standalone_acp", "unsupported"),
-    ]
-    .into_iter()
-    .map(|(path, mode)| (path.into(), mode.into()))
-    .collect()
 }

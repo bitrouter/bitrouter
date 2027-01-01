@@ -17,8 +17,8 @@ A name that you configure yourself wins over an alias. If you declare an old ID
 under `providers.<name>.models`, requests for it reach only that provider. Use
 the canonical ID there to share the model with your other providers. Under
 `models`, an old ID still overrides requests for that ID only.
-In a key policy, `allowed_models` and `denied_models` treat both names as the
-same model.
+In an [access policy](operations.md#limit-what-a-key-can-use), `allowed_models`
+and `denied_models` treat both names as the same model.
 
 For a canonical model in file-configured provider cascades, BitRouter orders
 eligible providers by configured priority and may fall back on retryable failures.

@@ -24,7 +24,7 @@ Not every release has the same CLI surface or standalone service assets.
 - [Hosted sandbox tools](hosted-sandbox-tools.md) — serve Responses `shell`
   and Messages `code_execution` from a sandbox you bring, with any model.
 - [Operations and troubleshooting](operations.md) — lifecycle, configuration
-  activation, updates and safe deployment.
+  activation, access policies, telemetry, updates and safe deployment.
 - [Reference](reference.md) — CLI, schema, protocol and integration sources.
 
 ## Related material

@@ -238,11 +238,6 @@ impl ControlClient {
         self.get(Action::Providers.path(), None).await
     }
 
-    pub async fn agents(&self) -> Result<bitrouter_ai::control::administration::AgentsReport> {
-        self.require_action(Action::Agents).await?;
-        self.get(Action::Agents.path(), None).await
-    }
-
     pub async fn observe(&self) -> Result<bitrouter_ai::control::administration::ObserveReport> {
         self.require_action(Action::Observe).await?;
         self.get(Action::Observe.path(), None).await

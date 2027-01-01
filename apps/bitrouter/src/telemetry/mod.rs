@@ -1,6 +1,6 @@
 //! Application-owned telemetry egress for the public AI observation contract.
 //!
-//! Operators retain `plugins.bitrouter-telemetry` and `BITROUTER_TELEMETRY_*`.
+//! Operators configure `telemetry` and `BITROUTER_TELEMETRY_*`.
 //! Wire scopes, meter names and log targets remain stable across this move.
 //! HTTP takes precedence when both transports are enabled; gRPC uses static
 //! metadata, while HTTP can resolve a fresh bearer for each export.
@@ -16,7 +16,6 @@ mod auth_client;
 pub mod bearer;
 #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
 pub mod cardinality;
-pub mod config;
 #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
 pub mod exporter;
 #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]

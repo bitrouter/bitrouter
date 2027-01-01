@@ -70,13 +70,21 @@ pub fn resolve_path(config: &Config, config_path: Option<&Path>) -> Option<PathB
     match config.policy.path.as_deref() {
         Some(path) if path.is_absolute() => Some(path.to_path_buf()),
         configured => config_path.map(|config_path| {
-            let parent = config_path
-                .parent()
-                .filter(|path| !path.as_os_str().is_empty())
-                .map_or(Path::new("."), |path| path);
-            parent.join(configured.map_or_else(|| Path::new(DEFAULT_POLICY_FILENAME), |path| path))
+            beside_config(
+                config_path,
+                configured.map_or_else(|| Path::new(DEFAULT_POLICY_FILENAME), |path| path),
+            )
         }),
     }
+}
+
+/// Resolve `path` from the configuration directory. Absolute paths are unchanged.
+pub(crate) fn beside_config(config_path: &Path, path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map_or(Path::new("."), |parent| parent)
+        .join(path)
 }
 
 pub fn bound_policy_names(config: &Config) -> BTreeSet<String> {

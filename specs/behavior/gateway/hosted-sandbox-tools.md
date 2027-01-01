@@ -1242,7 +1242,7 @@ time.
 ## Configuration
 
 The [configuration specification](../../protocol/configuration/README.md) and
-its generated schema are normative (`configuration/1.0.0-beta.9`). An example:
+its generated schema are normative (`configuration/1.0.0-beta.11`). An example:
 
 ```yaml
 server_tools:

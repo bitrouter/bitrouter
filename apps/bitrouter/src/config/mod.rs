@@ -2,7 +2,7 @@
 //!
 //! The [`Config`] type is the parsed shape of a `bitrouter.yaml` file. Top
 //! level keys: `server`, `database`, `providers`, `models`, `routers`,
-//! `checkers`; per-plugin config lives under `plugins`. Load a file with
+//! `checkers`, `telemetry`, `access_policy`. Load a file with
 //! [`load`], then pass the configuration to [`crate::assemble::build_app_with_extensions`].
 //!
 //! The `providers` schema is **registry-style**: `api_protocol` and
@@ -33,7 +33,6 @@ use crate::gateway::model::client::HttpTimeouts;
 use crate::gateway::pipeline::types::OutboundHeaderRule;
 use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ProtocolList};
 
-pub mod agent;
 pub(crate) mod aliases;
 pub mod checker;
 pub mod decision;
@@ -47,7 +46,7 @@ pub mod router;
 pub(crate) mod routing_table;
 pub mod server_tools;
 pub(crate) mod shared_process;
-pub mod skills;
+pub mod telemetry;
 pub mod tenancy;
 
 #[cfg(test)]
@@ -101,8 +100,10 @@ pub struct Config {
     pub routers: HashMap<String, router::RouterConfig>,
     /// Compiled request-check extensions, keyed by the ids referenced from named routers.
     pub checkers: HashMap<String, checker::CheckerConfig>,
-    /// Plugin config, keyed by plugin / bundle id.
-    pub plugins: HashMap<String, serde_json::Value>,
+    /// Telemetry export. Off by default.
+    pub telemetry: telemetry::TelemetryConfig,
+    /// Access policies that API keys bind by `policy_id`.
+    pub access_policy: AccessPolicyConfig,
     /// Top-level MCP gateway settings (aggregation, caching). All fields
     /// default — `mcp:` is optional in `bitrouter.yaml`.
     pub mcp: McpConfig,
@@ -110,15 +111,10 @@ pub struct Config {
     /// `POST /mcp/{id}` and what the `mcp` pipeline's routing table looks up.
     /// Empty by default — when empty, the binary does not mount the MCP route.
     pub mcp_servers: HashMap<String, crate::config::mcp::McpServerConfig>,
-    /// Explicit native MCP skill source grants. Empty grants no sources.
-    pub skills: skills::SkillsConfig,
     /// Server-side tool loop: MCP server ids whose tools BitRouter injects into
     /// LLM requests and executes itself. Empty by default — the pipeline stays
     /// single-shot.
     pub server_tools: crate::config::server_tools::ServerToolsConfig,
-    /// Upstream ACP agents, keyed by agent id. Surfaced by the
-    /// `bro agents` CLI (list / check / install). Empty by default.
-    pub agents: HashMap<String, agent::AcpAgentConfig>,
     /// Whether providers inherit workspace defaults.
     pub inherit_defaults: bool,
     /// Public registry integration: whether to fetch + merge the registry's
@@ -153,12 +149,11 @@ impl Default for Config {
             models: HashMap::new(),
             routers: HashMap::new(),
             checkers: HashMap::new(),
-            plugins: HashMap::new(),
+            telemetry: telemetry::TelemetryConfig::default(),
+            access_policy: AccessPolicyConfig::default(),
             mcp: McpConfig::default(),
             mcp_servers: HashMap::new(),
-            skills: crate::config::skills::SkillsConfig::default(),
             server_tools: Default::default(),
-            agents: HashMap::new(),
             inherit_defaults: true,
             registry: RegistryConfig::default(),
             policy: PolicyConfig::default(),
@@ -173,12 +168,10 @@ impl Config {
     /// before activation. Config-backed routing also runs it at first
     /// resolution so infallible table constructors cannot bypass validation.
     pub fn validate_router_config(&self) -> Result<()> {
-        for grant in self.skills.mcp_sources.values() {
-            grant.validate().map_err(BitrouterError::bad_request)?;
-        }
         if let Some(decision) = &self.decision_model {
             decision.validate()?;
         }
+        self.telemetry.validate()?;
         for (name, provider) in &self.providers {
             if !provider.active {
                 continue;
@@ -423,6 +416,17 @@ pub enum EvalAuthorityKind {
 pub struct PolicyConfig {
     /// Source path relative to the configuration directory. Defaults to policy.yaml.
     pub path: Option<PathBuf>,
+}
+
+/// Source of the access policies enforced for API keys. Distinct from
+/// [`PolicyConfig`], which selects models.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AccessPolicyConfig {
+    /// Directory of policy files, one per policy. A relative path is resolved
+    /// from the configuration directory. Without it no policy is loaded, and
+    /// keys bound to one are refused.
+    pub dir: Option<PathBuf>,
 }
 
 /// Rolling Registry v1 document on the dedicated publication branch.

@@ -15,7 +15,6 @@ pub enum Action {
     Observe,
     PolicyStatus,
     PolicyShow,
-    Agents,
     Reload,
 }
 
@@ -31,7 +30,6 @@ impl Action {
             Self::Observe => "/v1beta/control/diagnostics/telemetry",
             Self::PolicyStatus => "/v1beta/control/diagnostics/policies/status",
             Self::PolicyShow => "/v1beta/control/diagnostics/policies/show",
-            Self::Agents => "/v1beta/control/diagnostics/agents",
             Self::Reload => "/v1beta/control/reload",
         }
     }
@@ -55,7 +53,6 @@ impl Action {
             Self::Observe => "observe_status",
             Self::PolicyStatus => "policy_status",
             Self::PolicyShow => "policy_show",
-            Self::Agents => "agents_list",
             Self::Reload => "reload",
         }
     }
@@ -71,7 +68,6 @@ impl Action {
             "observe_status" => Self::Observe,
             "policy_status" => Self::PolicyStatus,
             "policy_show" => Self::PolicyShow,
-            "agents_list" => Self::Agents,
             "reload" => Self::Reload,
             _ => return None,
         })
