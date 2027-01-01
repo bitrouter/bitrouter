@@ -7,22 +7,25 @@
 
 ## 1. 已确定的目标与待决定的范围
 
-用户已经确定：
+已经确定：
 
 - **BRO 整体退役。** 不只是替换它的循环，应用本身废除。
 - **服务端循环抽成独立的 `bitrouter-runtime` crate。** 它取代网关内部的 server tool loop。
 - **功能集以 fxEngine 为准。** 支持 fxEngine 的全部对话控制功能，移除现有循环里 fxEngine 不支持的功能。
-- **目标消费者是 OpenAI Multi-agent。** 在网关服务端实现它。Anthropic Message threads 暂不在本文范围内。
+- **目标消费者是 OpenAI Multi-agent。** Anthropic Message threads 暂不在本文范围内。
+- **调用方执行的工具只用 fxEngine 已有的功能表达。** runtime 不区分工具归谁，也不为此增加停止原因。见[第 5.8 节](#58-调用方执行的工具)。
+- **支持 `save_checkpoint`、`yield_at`、`withdraw` 和 `turn_id`。**
+- **steer 和压缩的机制归 runtime，策略归网关。**
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
 
 以下是本文的**建议**，还不是已采纳的决定：
 
-- 增加一项 fxEngine 没有的能力：模型调用了 runtime 不拥有的工具时，turn 以 `tool_calls` 结束（见 [R1](#11-review-决策清单)）。
+- `yield` 和 handoff 不要求 journal，对话可以从停在 turn 中途的历史打开。无状态请求靠这两条放宽工作。
 - 对话记录和事件使用 `bitrouter-ai` 的类型，原样保留 provider 内容，而不是 fxEngine 的有损语义事件。
-- 对话可以从调用方重放的历史构造，而不只能从 runtime 自己的存档恢复。
-- fxEngine 功能集是上限；每项功能随它的第一个消费者落地，仓库不保留没有调用方的代码。
+- steer 不打断正在输出的回复。
+- 工具可以读取它所在 step 之前的对话快照。
 
 具体 review 项见 [第 11 节](#11-review-决策清单)。
 
@@ -32,10 +35,10 @@
 | --- | --- |
 | [非流式控制器](../../../apps/bitrouter/src/gateway/pipeline/server_tools/loop_controller.rs)和[流式拼接器](../../../apps/bitrouter/src/gateway/pipeline/server_tools/stream.rs)各自实现一遍循环 | 只有一个 engine；非流式结果由收集同一条事件流得到 |
 | 循环随请求结束，没有日志，不能恢复 | 可选的 journal；另一个进程可以继续同一个 turn |
-| 一轮里只要出现调用方工具，[整轮交还](../../../apps/bitrouter/src/gateway/pipeline/server_tools/classify.rs)，路由自有的调用也不执行 | 自有调用照常执行；调用方的调用保持未决，turn 以 `tool_calls` 结束 |
+| 一轮里只要出现调用方工具，[整轮交还](../../../apps/bitrouter/src/gateway/pipeline/server_tools/classify.rs)，路由自有的调用也不执行 | 自有调用照常执行；调用方的调用由代理工具等待结果，网关放下 turn 并结束响应 |
 | 工具顺序执行，状态按轮聚合 | 按 `idempotent` 和 `writes` 排序和并行；每个调用有自己的结果 |
 | [审批接缝](../../../apps/bitrouter/src/gateway/pipeline/server_tools/approval.rs)只有全部放行一种实现 | 删除接缝；授权在工具内部完成 |
-| [上限](../../../apps/bitrouter/src/gateway/pipeline/server_tools/config.rs)：10 轮、每个工具 30 秒、总预算 120 秒、连续 3 轮错误 | 只保留模型步数上限；其余由取消、yield 或工具自身负责 |
+| [上限](../../../apps/bitrouter/src/gateway/pipeline/server_tools/config.rs)：10 轮、每个工具 30 秒、总预算 120 秒、连续 3 轮错误 | 保留模型步数上限；总预算改为 `yield_at`；其余由工具自身负责 |
 | advisor、subagent、fusion 通过[嵌套补全](../../../apps/bitrouter/src/gateway/pipeline/server_tools/nested.rs)各做一次模型调用 | 仍是宿主工具；需要多步时在工具内部开一个子 engine |
 | [入口](../../../apps/bitrouter/src/gateway/http.rs)拒绝 `multi_agent.enabled` | 由 runtime 之上的网关层实现，见[第 8 节](#8-multi-agent-的映射) |
 | BRO 用[检查点状态机](../../../apps/bro/src/checkpoint.rs)和 [runner](../../../apps/bro/src/runner.rs)自己实现持久循环 | 随 BRO 退役；“意图先于副作用”的语义由 journal 承担 |
@@ -54,6 +57,8 @@
 - `persistence` 是一个很窄的存储接口：`load()`、`append()` 和可选的 `saveCheckpoint()`。存储不解析内容。
 - 每个状态变化先写日志再产生副作用。`resume()` 从日志折叠出状态并继续。
 - `checkpoint()` 在没有 turn 运行时导出整段对话。
+- steer 会截断正在流式输出的回复；工具运行期间到达的 steer 等工具结束。
+- engine 自己压缩历史：按上下文窗口的比例自动触发，用对话的模型写摘要。
 - 用 `createFxEngine()` 创建的对话不提供 subagent 工具。多 agent 由宿主在工具里组合多个 engine。
 
 ### 3.2 OpenAI Multi-agent
@@ -79,6 +84,13 @@
 - 输出新增 `multi_agent_call`、`multi_agent_call_output` 和 `agent_message`（内容加密）。每个 item 带 `agent.agent_name`。
 - 开启后自动压缩隐式生效，根 agent 和每个 subagent 各自独立压缩。`reasoning.summary`、`max_tool_calls` 和 `/responses/compact` 不支持。
 
+### 3.3 Steer 与压缩的官方语义
+
+- OpenAI 的 [mid-turn steering](https://developers.openai.com/api/docs/guides/steering) 只在 WebSocket 上提供。服务端先完成当前的 output item 和已在运行的托管工具，再用新输入开一个后续响应。
+- 同一份指南规定：响应在等调用方工具结果时，steer 保持排队，并排在下一次输入的最前面。
+- OpenAI 的[压缩](https://developers.openai.com/api/docs/guides/compaction)在响应中途触发：输入超过 `compact_threshold` 时，服务端在同一条流里发出一个不透明的 compaction item，然后继续推理。
+- Anthropic 的[压缩](https://platform.claude.com/docs/en/build-with-claude/compaction)有两种：阈值式在请求中途由 API 触发；按需式由调用方单独发一个请求，得到一个带签名的 `compaction` block。
+
 ## 4. 分层与所有权
 
 runtime 拥有：
@@ -86,15 +98,18 @@ runtime 拥有：
 - 对话状态机，turn 和 step 的顺序；
 - 工具批次的排序和并行；
 - journal 记录的格式、折叠规则和恢复规则；
-- 已接受输入（steer、follow-up）的队列。
+- 已接受输入（steer、follow-up）的队列，以及它们进入模型请求的时机；
+- 历史被替换的时机和不变量。
 
 网关拥有：
 
 - `Model` 的实现：pipeline、fallback、计量和结算；
 - 工具的实现和授权：MCP、web search、web fetch、advisor、subagent、fusion；
+- 调用方工具的代理，以及何时放下一个 turn；
+- 压缩的策略：阈值、token 计数、摘要请求和 compaction item 的格式；
 - journal 的存储后端、过期时间和并发租约；
 - agent 树：命名、邮箱、并发上限和六个托管动作；
-- 线协议渲染、固定字段的指纹校验、鉴权和租户边界。
+- 线协议渲染、继续请求的配置校验、鉴权和租户边界。
 
 runtime 只依赖 `bitrouter-ai` 的类型和异步基础库。它不依赖 HTTP、数据库、配置或任何网关模块。
 
@@ -107,55 +122,60 @@ runtime 只依赖 `bitrouter-ai` 的类型和异步基础库。它不依赖 HTTP
 - **step**：turn 里的一次模型请求，加上它产生的工具批次。
 - **execution ID**：一次工具调用的标识，取模型给出的调用 ID。调用重跑时保持不变。
 - **head**：journal 最后一条记录的游标。
+- **开放的 turn**：已经开始、还没有结束记录的 turn。它可以没有任何进程在运行。
 
 ### 5.2 Engine
 
 | 操作 | 语义 |
 | --- | --- |
-| `open` | 用模型、工具、指令和上限创建 engine。存储二选一：一个 journal，或一个起始 checkpoint；也可以都不给。有 journal 时先 `load` 再折叠出状态。 |
-| `prompt(input, options)` | 开始一个 turn。同一时刻只有一个 turn 运行。`turn_id` 由调用方给出时，用同一个 ID 重试会继续或回答原来的 turn，不会开始第二个。 |
-| `resume(options)` | 继续上一个进程留下的开放 turn，或开始下一个排队的 follow-up。没有可做的事时返回空。 |
+| `open` | 用模型、工具、指令和上限创建 engine。存储二选一：一个 journal，或一段起始对话；也可以都不给。有 journal 时先 `load` 再折叠出状态。 |
+| `prompt(input, options)` | 开始一个 turn。同一时刻只有一个 turn 运行。选项是 `turn_id` 和 `yield_at`。 |
+| `resume(options)` | 继续开放的 turn，或开始下一个排队的 follow-up。没有可做的事时返回空。选项是 `on_ambiguous` 和 `yield_at`。 |
 | `follow_up(input)` | 排队一个输入，在当前 turn 结束后作为独立的 turn 运行；没有 turn 运行时立即开始。 |
-| `checkpoint()` | 没有 turn 运行时，导出整段对话。 |
+| `checkpoint()` | 没有开放的 turn 时，导出整段对话。 |
 | `close()` | 停止接受操作并释放资源。 |
 
-输入是一条或多条消息。它可以是用户内容，也可以是回答上一个 turn 未决调用的工具结果。
-runtime 不替 provider 校验对话是否合法，例如工具结果是否与调用一一对应；它只保证自己写入的记录自洽。
+- 输入是一条或多条消息。工具结果不是输入，它们只通过工具进入对话。
+- `turn_id` 由调用方给出。用同一个 ID 重试，会继续或回答原来的 turn，不会开始第二个。
+- 起始对话是一个 checkpoint，或调用方重放的一组消息。它的末尾可以是一个开放的 turn：最后一条 assistant 消息里的调用还缺结果。`resume` 继续它。
+- runtime 不替 provider 校验对话是否合法；它只保证自己写入的记录自洽。
 
 ### 5.3 Turn
 
-- turn 是单消费者的事件流，加一个在 turn 结束后可读的结果：停止原因、累计用量和最后一次 provider 终止原因。
+- turn 是单消费者的事件流，加一个在 turn 停止后可读的结果：停止原因、累计用量和最后一次 provider 终止原因。
 - 丢弃事件流等于取消这个 turn。
-- `cancel()` 停止 turn。有 journal 时，取消先于 turn 的结束写入日志；之后任何进程加载到这个开放的 turn 都把它结束为 `cancelled`，不再继续。
-- `cancel(handoff)` 不再写入任何记录，让下一个进程继续这个 turn。需要 journal。
-- `steer(input, id)` 把引导内容放到这个 turn 的下一次模型请求里。工具运行期间到达的 steer 等工具结束。同一个 turn 里每个 `id` 只能用一次。turn 先结束时，steer 失败，模型没有看到它。
-- `withdraw(id)` 在模型看到之前撤回一个 steer。
-- `yield()` 在下一个安全点停止 turn：第一次之后的某次模型请求之前。turn 以 `yielded` 结束并保持开放，`resume` 继续它时不告诉模型发生过中断。需要 journal。
+- `cancel()` 结束 turn。有 journal 时，取消先于 turn 的结束写入日志；之后任何进程加载到这个 turn 都把它结束为 `cancelled`，不再继续。
+- `cancel(handoff)` 停止这个进程对 turn 的工作，turn 保持开放。运行中的工具收到取消信号。结果是 `cancelled`，带 handoff 标记。
+- `steer(input, id)` 把引导内容放到这个 turn 的下一次模型请求里，不打断正在输出的回复。工具运行期间到达的 steer 等工具结束。输入是消息。同一个 turn 里每个 `id` 只能用一次。turn 先结束时，steer 失败，模型没有看到它。
+- `withdraw(id)` 在模型看到之前撤回一个 steer。它回答 `withdrawn` 或 `already_placed`。
+- `yield()` 在下一个安全点停止 turn：第一次之后的某次模型请求之前。turn 以 `yielded` 停止并保持开放，`resume` 继续它时不告诉模型发生过中断。
+- `yield_at` 是一个时刻。过了它，turn 在下一个安全点停止，效果与 `yield()` 相同。
+- `yield` 和 handoff 不要求 journal。没有 journal 时，只有用历史重新打开的对话能继续这个 turn。
 
 ### 5.4 事件
 
 | 事件 | 内容 |
 | --- | --- |
 | `model` | 当前 step 的一个 provider 流片段，按到达顺序原样转发 |
-| `tool_start` | runtime 拥有的一次调用开始：execution ID、工具名、输入 |
+| `step_end` | 一次模型请求结束：provider 的终止原因和至今的累计用量 |
+| `tool_start` | 一次调用开始：execution ID、工具名、输入，以及它是不是重跑 |
 | `tool_end` | 这次调用结束：输出，以及它是否是错误 |
 | `input` | 一个 steer 进入 turn，随它所在的模型请求出现 |
-| `usage` | 每个 step 结束后的累计用量 |
+| `history_replaced` | 历史被替换，随它之后的第一次模型请求出现 |
 
-runtime 拥有的调用，其参数片段和边界不转发，由 `tool_start` 和 `tool_end` 代替。
-调用方工具的调用片段原样转发。每个 step 自己的终止片段不转发；turn 的结果给出唯一的终止。
-runtime 从不重排转发的片段。
+runtime 转发全部片段，包括工具调用的片段，从不重排。
+某个调用的片段要不要展示给调用方、以什么 item 展示，由适配层按工具决定。
+已保存的结果在恢复时不重新发出 `tool_start` 和 `tool_end`。
 
 ### 5.5 停止原因
 
 | 停止原因 | 含义 |
 | --- | --- |
 | `end_turn` | 模型的 step 以终止结束，runtime 没有剩余的工作 |
-| `tool_calls` | 模型调用了 runtime 不拥有的工具；这些调用未决，等调用方回答（[R1](#11-review-决策清单)） |
 | `max_output_tokens` | provider 报告输出达到上限 |
 | `max_model_turns` | turn 达到模型步数上限 |
 | `refused` | provider 报告拒绝或内容过滤 |
-| `cancelled` | turn 被取消 |
+| `cancelled` | turn 被取消；带 handoff 标记时，turn 保持开放 |
 | `yielded` | turn 在安全点停止并保持开放 |
 
 结果同时原样保留最后一个 step 的 provider 终止原因，包括 runtime 不解释的原生值。
@@ -167,18 +187,38 @@ runtime 从不重排转发的片段。
 `Model` 接受完整的提示（指令、工具声明、消息）和取消信号，返回一条 provider 流。
 一次调用对应一个 step。路由、fallback、重试、计量和结算都在实现内部，runtime 只累加它报告的用量。
 provider 自己执行的工具（例如原生 web search）随流原样通过，runtime 不拦截。
+一个 step 可以报告 provider 已经替换了历史的前缀，见[第 5.11 节](#511-历史替换)。
 
 ### 5.7 工具
 
 - 每个工具声明名称、描述、输入 schema、`idempotent` 和 `writes`。`idempotent` 必须显式给出；`writes` 缺省为 `idempotent` 的反面。
 - 工具集在 `open` 时固定。它的 schema 哈希记入 checkpoint 的元数据。
-- 调用的上下文包含取消信号、execution ID、对话 ID 和宿主传入的上下文。
+- 调用的上下文包含取消信号、execution ID、对话 ID、宿主传入的上下文，以及这个 step 之前的对话快照（只读）。
 - 工具失败作为错误结果交给模型，不让 turn 失败。
 - runtime 只排序，不授权。校验输入和授权动作是工具自己的事；拒绝也是一个错误结果。
 - 一次模型响应里的调用按这个规则排序：`idempotent` 且不 `writes` 的调用并行执行，有上限；其余调用单独执行，等它前面的调用全部结束。
 - `idempotent` 且不 `writes` 的调用可以在记录写入的同时开始。其余调用只在它的意图记录持久化之后开始，所以它的 execution ID 不会改变。
 
-### 5.8 Journal
+### 5.8 调用方执行的工具
+
+runtime 不区分工具归谁。调用方定义的函数由网关登记为一个**代理工具**：`idempotent`，不 `writes`。
+它的执行只做一件事：结果已经在网关手里就返回，否则等待，直到结果到达或收到取消信号。
+
+1. 模型发出调用。runtime 照常写意图并启动代理。网关把这个调用渲染给调用方。
+2. 一个 turn 里仍在运行的工具都是在等外部结果的代理时，网关用 `cancel(handoff)` 放下它，并结束响应。
+3. 下一个请求带来结果。网关用 journal 或重放的历史打开对话，然后 `resume`。
+4. runtime 按[恢复规则](#510-恢复)用同一个 execution ID 重跑有意图、没有结果的幂等调用。代理返回调用方给的结果。
+5. 结果还没到的代理继续等。全部结果到齐后，runtime 发下一次模型请求。
+
+由此得到的行为：
+
+- 同一个 turn 可以跨多个响应。每个响应的终止和用量由网关从 `step_end` 得到。
+- 排在等待中调用之后的非幂等或 `writes` 调用不会开始，直到前面的结果到达。
+- 等待期间到达的 steer 排队，随结果之后的模型请求进入对话。
+- 连接保持打开时（WebSocket），代理一直等到结果被注入，turn 不需要放下。
+- 等待外部事件的托管动作（`wait_agent`）是同一种工具。
+
+### 5.9 Journal
 
 存储接口有三个操作，存储不解析记录内容：
 
@@ -186,19 +226,21 @@ provider 自己执行的工具（例如原生 web search）随流原样通过，
 | --- | --- |
 | `load()` | 返回最新的 checkpoint（如果有）、它之后的记录（从旧到新）和 head。空对话返回空。 |
 | `append(expected, idempotency_key, record, barrier, marks)` | 存一条记录并返回它的游标。`expected` 不是当前 head 时必须以 fenced 错误拒绝。相同的 `idempotency_key` 重试返回原来的游标。 |
-| `save_checkpoint(through, data)` | 可选。存一个覆盖到 `through` 为止的 checkpoint。 |
+| `save_checkpoint(through, data)` | 存一个覆盖到 `through` 为止的 checkpoint。之后的 `load` 从它开始。 |
 
 - engine 同一时刻只发出一个 `append`。在途期间发生的变化合并进下一条记录。
 - 存储可以在 `barrier` 为假的记录持久化之前确认它，前提是保持顺序；确认一条 `barrier` 为真的记录，意味着它和它之前的全部记录都已持久化。
 - `marks` 告诉存储 turn 的开始、结束、yield 和被接受的输入，让存储不读记录就能跟踪 turn。
 - 被 fenced 的 engine 立即停止：不再发模型请求，不再启动工具。
+- turn 结束时，上一个 checkpoint 之后的记录超过阈值（缺省 1 MiB），engine 就保存一个 checkpoint。
 
 以下记录必须是 barrier：
 
 1. 一个进程为某个 turn 写的第一条记录（开始或继续），先于它的任何模型请求和工具；
 2. 包含非 `idempotent` 或 `writes` 调用的意图记录，先于这些调用开始；
 3. 确认一个输入被接受的记录，先于向调用方确认；
-4. 结束 turn 的记录（提交、取消、yield），先于结果可读。
+4. 替换历史的记录，先于使用新历史的模型请求；
+5. 让 turn 停止的记录（提交、取消、yield、handoff），先于结果可读。
 
 记录集合对应 fxEngine 的 journal；名称和 JSON 形状在实现时由 schema 固定：
 
@@ -211,23 +253,25 @@ provider 自己执行的工具（例如原生 web search）随流原样通过，
 | `tool_result` | 批次里一个调用结束，带模型将看到的内容 |
 | `turn_committed` | turn 结束，作为一条历史 |
 | `turn_yielded` | turn 在安全点停止 |
+| `turn_handed_off` | 宿主放下了开放的 turn（[R1](#11-review-决策清单)） |
 | `turn_resumed` | 崩溃的 turn 被继续，带累计的崩溃次数，先于任何重跑或请求 |
 | `turn_cancelling` | 宿主取消了开放的 turn，先于 turn 的结束 |
-| `history_replaced` | 压缩之后的完整历史 |
+| `history_replaced` | 替换之后的完整历史 |
 
 每条记录带序号和所属 turn 的序号。序号从 1 开始，没有空洞。
-记录是持久化格式，跨版本读取。读取方遇到不支持的版本时拒绝整个 journal，不跳过单条记录（[R8](#11-review-决策清单)）。
+记录是持久化格式，跨版本读取。读取方遇到不支持的版本时拒绝整个 journal，不跳过单条记录。
 
-### 5.9 恢复
+### 5.10 恢复
 
 `resume` 按折叠出的状态决定下一步。它从不猜测一个副作用是否发生过。
+从重放的历史打开的对话按同一张表处理：缺结果的调用视为有意图、没有结果。
 
 | 折叠出的状态 | `resume` 的行为 |
 | --- | --- |
 | 没有开放的 turn，有排队的 follow-up | 开始它 |
 | 没有开放的 turn，没有排队的输入 | 返回空 |
 | 开放的 turn 记录了取消 | 把 turn 结束为 `cancelled`；不发模型请求，不运行工具 |
-| 开放的 turn 已 yield 或被 handoff | 继续，不告诉模型发生过中断 |
+| 开放的 turn 已 yield 或被放下 | 继续，不告诉模型发生过中断，不计为崩溃 |
 | 最终回复已存储，turn 的结束未存储 | 用这个回复结束 turn，不再请求模型 |
 | 模型请求在途时进程停止 | 先写 `turn_resumed`，再重新请求，并告诉模型 turn 被中断过 |
 | 调用有意图没有结果，工具 `idempotent` | 用同一个 execution ID 重跑 |
@@ -235,59 +279,79 @@ provider 自己执行的工具（例如原生 web search）随流原样通过，
 | 调用已有结果 | 保留结果，不重跑 |
 | 同一个 turn 已崩溃三次 | 不继续：不发请求，不运行工具，turn 以 `crash_loop` 错误结束 |
 
-yield 和 handoff 不计为崩溃。
+### 5.11 历史替换
 
-### 5.10 Checkpoint
+压缩是一次历史替换。runtime 提供机制，不决定何时压缩，也不写摘要。
 
-- checkpoint 是带版本、有大小上限的整段对话，只在没有 turn 运行时导出。
+- 每次模型请求之前，runtime 把当前历史和最近的用量交给宿主的钩子。钩子回答“保持”或给出替换后的历史。
+- `Model` 的一个 step 也可以报告 provider 已经替换了历史的前缀。runtime 按同样的方式应用它。
+- 替换只发生在模型请求之前，或没有 turn 运行时。
+- 还没有结果的调用必须留在替换后的历史里；否则 runtime 拒绝这次替换并保持原历史。
+- 排队的 steer 在替换之后才放入，所以不会被摘要覆盖。
+- 替换写成一条 `history_replaced` 记录，并发出同名事件，供适配层在流里发出 compaction item。
+
+阈值、token 计数、摘要用哪个模型、item 的格式和加密，都在钩子和 `Model` 的实现里。
+单独的压缩入口（`compaction_trigger`、`/responses/compact`）不运行 turn，不经过 runtime。
+
+### 5.12 Checkpoint
+
+- checkpoint 是带版本、有大小上限的整段对话，只在没有开放的 turn 时导出。
 - 它记录 runtime 版本、工具 schema 哈希和模型。加载时发现不一致，runtime 报告差异并照常加载；是否拒绝由宿主决定。
-- checkpoint 可以从一组消息构造（[R2](#11-review-决策清单)）。无状态请求每次用调用方重放的历史开一个 engine，运行一个 turn，然后丢弃。
-- journal 和起始 checkpoint 不能同时给出。
+- journal 和起始对话不能同时给出。
 
-### 5.11 观测
+### 5.13 观测
 
 runtime 通过一个宿主提供的回调报告语义事件：turn、模型调用、工具调用的开始和结束。
 回调抛出的错误不让 agent 的工作失败或重试。观测是尽力而为的，不是持久的追踪记录。
-网关把这些事件映射到自己的 span；runtime 不依赖任何追踪库。
+宿主创建的子 engine 可以关联到父调用。网关把这些事件映射到自己的 span；runtime 不依赖任何追踪库。
 
 ## 6. 与 fxEngine 的对照
 
-| fxEngine | 本契约 | 第一个消费者 |
+| fxEngine | 本契约 | 消费者 |
 | --- | --- | --- |
 | `prompt`、事件流、`result` | 采纳；事件原样透传 provider 片段 | 取代现有 server tool loop |
 | 宿主工具、`idempotent`、`writes`、并行批次 | 采纳 | 取代现有 server tool loop |
 | provider 执行的工具 | 采纳，随流通过 | 取代现有 server tool loop |
 | 步数上限，`max_model_turns` | 采纳，作为配置项 | 取代现有 server tool loop |
 | 丢弃事件流即取消 | 采纳 | 取代现有 server tool loop |
-| `persistence`：`load`、`append`、`expected`、`barrier`、`marks` | 采纳 | Multi-agent（`store: true`） |
-| `resume`、`onAmbiguous`、崩溃循环保护 | 采纳 | Multi-agent（`store: true`） |
-| 写入日志的取消 | 采纳 | Multi-agent（`store: true`） |
-| checkpoint 元数据不一致的报告 | 采纳 | Multi-agent（继续请求的配置校验） |
-| `turnId` 幂等重试、`yield()` | 形状保留；消费者待定，见 [R4](#11-review-决策清单) | 待定 |
-| `followUp` | 采纳 | Multi-agent（`followup_task`） |
-| `steer` | 采纳，见 [R5](#11-review-决策清单) | Multi-agent（`send_message`） |
-| `cancel()` 作为打断 | 采纳 | Multi-agent（`interrupt_agent`） |
-| `checkpoint()` 与从 checkpoint 启动 | 采纳，类型化 | Multi-agent（`fork_turns`） |
-| 压缩，`history_replaced` | 采纳，见 [R6](#11-review-决策清单) | Multi-agent（自动压缩） |
-| `observe` 与子 engine 关联 | 采纳 | Multi-agent（按 agent 归属） |
-| `withdraw`、`yieldAt`、`saveCheckpoint` 与 `checkpointAfterBytes` | 形状保留；没有已知消费者，见 [R4](#11-review-决策清单) | 无 |
+| `cancel({ reason: "handoff" })` | 采纳；不要求 journal | 调用方执行的工具 |
+| `resume`、`onAmbiguous` | 采纳；也用于从历史打开的对话 | 调用方执行的工具 |
+| `yield()`、`yieldAt` | 采纳；不要求 journal | 取代总预算；优雅停机 |
+| `followUp` | 采纳 | `followup_task` |
+| `steer` | 采纳；不打断回复，输入是消息 | `send_message` |
+| `withdraw` | 采纳 | 放下 turn 时收回还没放入的消息 |
+| `cancel()` 作为打断 | 采纳 | `interrupt_agent` |
+| `checkpoint()` 与从 checkpoint 启动 | 采纳，类型化 | `store: true` 的响应边界 |
+| 压缩，`history_replaced` | 机制采纳；策略在宿主 | Multi-agent 的自动压缩 |
+| `observe` 与子 engine 关联 | 采纳 | 按 agent 归属 |
+| `persistence`：`load`、`append`、`expected`、`barrier`、`marks` | 采纳 | `store: true` |
+| `saveCheckpoint`、`checkpointAfterBytes` | 采纳 | `store: true` |
+| `turnId` 幂等重试 | 采纳 | `store: true` 的继续请求重试 |
+| 写入日志的取消、崩溃循环保护 | 采纳 | `store: true` |
+| checkpoint 元数据不一致的报告 | 采纳 | 继续请求的配置校验 |
 | provider 传输、登录、模型目录、图片缩放、标题生成 | 不属于 runtime | 不适用 |
 
-本契约有三处不同于 fxEngine：`tool_calls` 停止原因、从消息构造 checkpoint、保真的类型。理由见 [R1 到 R3](#11-review-决策清单)。
+本契约有五处不同于 fxEngine，理由见[第 11 节](#11-review-决策清单)：
+
+1. `yield` 和 handoff 不要求 journal，对话可以从停在 turn 中途的历史打开。
+2. handoff 写一条记录。
+3. 事件和记录保留 provider 的原始内容。
+4. steer 不截断正在输出的回复。
+5. 压缩的策略在宿主；工具可以读取对话快照。
 
 ## 7. 现有行为的去留
 
 | 现有行为 | 处理 |
 | --- | --- |
-| 混合轮整轮交还 | 删除。自有调用执行，调用方的调用未决，turn 以 `tool_calls` 结束 |
+| 混合轮整轮交还 | 删除。自有调用执行，调用方的调用由代理等待 |
 | `ApprovalPolicy` | 删除。授权在工具内部 |
 | 每个工具 30 秒超时 | 从循环删除。工具自己限时，并响应取消信号 |
-| 总预算 120 秒 | 删除。由调用方取消；有 journal 时可以 yield |
+| 总预算 120 秒 | 改为 `yield_at`：到时后不再发起新的模型请求 |
 | 连续 3 轮错误即截断 | 删除。模型看到错误结果，步数上限兜底 |
-| 合成的截断终止（`max_tool_iterations`、`tool_errors`） | 由 `max_model_turns` 停止原因代替 |
+| 合成的截断终止（`max_tool_iterations`、`tool_errors`） | 由 `max_model_turns` 和 `yielded` 停止原因代替 |
 | 非流式控制器 | 删除。收集事件流得到同样的结果 |
 | 按轮聚合的工具状态 | 删除。每个调用有自己的结果 |
-| BRO 的 `RecoveryRequired` 与拒绝重放 | 随 BRO 退役。由[第 5.9 节](#59-恢复)的规则代替 |
+| BRO 的 `RecoveryRequired` 与拒绝重放 | 随 BRO 退役。由[第 5.10 节](#510-恢复)的规则代替 |
 | BRO 的审批、验证命令、工作区授权、子 agent 调度 | 随 BRO 退役，runtime 里没有对应物 |
 
 原生 Responses item 不能与被拦截的调用混排，这条限制留在网关的适配层：它是线协议的约束，不是对话控制的约束。
@@ -298,33 +362,40 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | Multi-agent 语义 | 契约里的对应 |
 | --- | --- |
-| `spawn_agent` | 新开一个 engine；`fork_turns` 用父对话的 `checkpoint()` 作为起点 |
+| 六个动作本身 | 网关实现的宿主工具，渲染为 `multi_agent_call` 和 `multi_agent_call_output` |
+| `spawn_agent` | 新开一个 engine；`fork_turns` 用工具上下文里的对话快照作为起点 |
 | `followup_task` | 目标 engine 的 `follow_up` |
 | `send_message` | 目标 engine 运行中 turn 的 `steer`；没有 turn 运行时留在邮箱里 |
 | `interrupt_agent` | 目标 turn 的 `cancel` |
-| `wait_agent`、`list_agents` | 网关实现的宿主工具 |
-| 六个动作本身 | 网关实现的宿主工具，渲染为 `multi_agent_call` 和 `multi_agent_call_output` |
-| 调用方的 `function_call` | 该 agent 的 turn 以 `tool_calls` 结束 |
-| HTTP 响应完成的条件 | 树里没有运行中的 turn |
-| `response.inject` | 向等待的 agent 提交工具结果，开始它的下一个 turn |
-| `store: false` 加完整重放 | 从重放的 item 为每个 agent 构造对话 |
+| `wait_agent` | 等待邮箱更新的宿主工具，与代理工具同样处理 |
+| `list_agents` | 读取 agent 树的宿主工具 |
+| 调用方的 `function_call` | 代理工具，见[第 5.8 节](#58-调用方执行的工具) |
+| HTTP 响应完成的条件 | 树里每个运行中的 turn 都只剩在等外部结果的工具；网关放下它们 |
+| 放下时还没放入的 `send_message` | `withdraw` 之后回到邮箱 |
+| `response.inject` | 代理返回被注入的结果，turn 继续 |
+| `store: false` 加完整重放 | 从重放的 item 为每个 agent 打开对话，再 `resume` |
+| `store: true` | 每个 agent 一个 journal；响应结束时保存 checkpoint |
+| 自动压缩 | 每个 engine 的历史替换钩子 |
 | `agent.agent_name` 归属 | 网关按 engine 给事件打标 |
 
 ## 9. 兼容、迁移与流程
 
 - **现有的内联 server tool。** 普通的 Chat、Messages 和 Responses 请求继续支持 MCP、web search、web fetch、advisor、subagent 和 fusion。它们成为无 journal engine 上的宿主工具，配置格式不变。
 - **可观察的变化。** 混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
-- **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要（[R9](#11-review-决策清单)）。
+- **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要。
 - **BRO 退役。** 它是一个独立的变更：移除应用、[BRO 行为规范](../bro/README.md)、发布配置、更新通道和 skill 里的引用。本文只声明 runtime 不承接 BRO 的本地功能。
-- **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试。
+- **未合并的工作。** [#1148](https://github.com/bitrouter/bitrouter/pull/1148) 和 [#1156](https://github.com/bitrouter/bitrouter/pull/1156) 在应用内实现了 Multi-agent 和压缩。它们的线协议层可以沿用；本文替换的是它们的执行核心。
+- **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试，每项功能与它的消费者在同一个变更里落地。
 
 ## 10. 验证
 
 实现时本文升级为 `specs/protocol/` 下的独立项目，带 `runtime/<SemVer>` 标识、journal 记录的 schema 和可执行证据：
 
-- 一组一致性向量：给定 journal，期望的折叠状态和 `resume` 的下一步。向量覆盖[第 5.9 节](#59-恢复)表里的每一行。
+- 一组一致性向量：给定 journal 或重放的历史，期望的折叠状态和 `resume` 的下一步。向量覆盖[第 5.10 节](#510-恢复)表里的每一行。
 - 存储义务的测试：`expected` 不匹配被拒绝；`idempotency_key` 重试不产生第二条记录；barrier 的确认顺序。
 - 在每条 barrier 前后注入进程终止，检查没有副作用被执行两次，也没有被 fenced 的写入方发出模型请求。
+- 代理工具的往返：放下、重新打开、重跑，execution ID 不变；只到一部分结果时其余调用继续等。
+- 历史替换的不变量：缺结果的调用被丢掉时替换被拒绝；排队的 steer 不进入摘要。
 - 现有的[循环结束测试](../../../apps/bitrouter/src/gateway/pipeline/server_tools/loop_finish_tests.rs)和拼接器测试迁移到新实现上，作为行为基准。
 - [流式工具循环](../streaming-tool-loop/README.md)的行为套件保持通过。
 - Multi-agent 带端到端的行为测试，使用官方 SDK 作为客户端。
@@ -333,12 +404,12 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | # | 问题 | 建议 |
 | --- | --- | --- |
-| R1 | 调用方执行的工具怎么表达。方案一：增加 `tool_calls` 停止原因，工具结果作为下一个 turn 的输入。方案二：只用 fxEngine 已有的功能，把调用方工具当作幂等宿主工具，用 handoff 暂停、`resume` 重跑来回填结果。 | 方案一。方案二要求每个带调用方工具的请求都有 journal，而绝大多数请求是无状态的。 |
-| R2 | 对话能否从调用方重放的消息构造。 | 能。无状态请求和 Multi-agent 的 `store: false` 重放都需要。 |
+| R1 | fxEngine 的引擎层 handoff 不再写任何记录，文档没有说明之后的 `resume` 怎么把它和崩溃分开。 | 写一条 `turn_handed_off`，之后的 `resume` 不计为崩溃，也不告诉模型。 |
+| R2 | `yield` 和 handoff 在 fxEngine 里要求 `persistence`。无状态请求没有 journal。 | 放宽。没有 journal 时，由重放的历史重新打开对话。 |
 | R3 | 事件和记录是否使用 `bitrouter-ai` 的类型并原样保留 provider 内容。 | 是。thinking 签名、加密的 reasoning 和原生 item 不能经过有损的语义事件。 |
-| R4 | `withdraw`、`yieldAt`、`saveCheckpoint` 没有已知消费者；Message threads 移出范围后，`turnId` 幂等重试和 `yield()` 也没有。逐项决定现在实现，还是等消费者出现。 | 讨论中。 |
-| R5 | steer 是否像 fxEngine 那样打断正在流式输出的回复。 | 不打断，只在下一次模型请求时放入。被打断的回复已经计费，而且在 Responses 里没有对应的表示。 |
-| R6 | 压缩由谁触发，摘要请求由谁发出。 | 随 Multi-agent 落地时再定；在那之前不实现 `history_replaced`。 |
+| R4 | steer 是否像 fxEngine 那样截断正在输出的回复。 | 不截断。被截断的 reasoning item 无法重放。将来若要打断，粒度是当前 item 结束。 |
+| R5 | `fork_turns` 发生在父 agent 的 turn 中途，此时不能导出 checkpoint。 | 工具上下文提供这个 step 之前的只读对话快照。 |
+| R6 | 同一个 turn 跨多个响应时，`max_model_turns` 怎么计。 | 按 turn 计。需要按响应限制时由网关在 `step_end` 上计数并 yield。 |
 | R7 | 崩溃后重新请求模型会产生新的上游计费。BRO 现在拒绝重放。 | 采纳 fxEngine 的语义并照常计量；崩溃循环保护限制次数。 |
 | R8 | journal 记录的版本字段用什么形式。 | 每条记录带 `spec_version`；beta 期间只读当前版本。 |
 | R9 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
