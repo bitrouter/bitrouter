@@ -364,6 +364,7 @@ only with a `stop_sequence` stop, and native `stop_details` only when its `type`
 names the rendered `stop_reason`, so an earlier turn of a router tool loop never
 describes a later stop. Other wires receive only the portable finish reason.
 Verification: [native stop fields](../../../crates/bitrouter-ai/tests/messages_stop_fields.rs).
+Fields of a paused or resumed turn follow [Resumable Messages](resumable-messages.md).
 
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the

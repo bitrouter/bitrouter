@@ -46,6 +46,9 @@ use {
 #[path = "tests_files.rs"]
 mod files;
 
+#[path = "tests_resumption.rs"]
+mod resumption;
+
 #[path = "tests_deepseek_prefix.rs"]
 mod deepseek_prefix;
 #[cfg(feature = "server-tools")]

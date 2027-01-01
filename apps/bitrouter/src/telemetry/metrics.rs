@@ -261,6 +261,7 @@ fn stream_part_type(part: &StreamPart) -> &'static str {
         StreamPart::UsageUnavailable => "usage_unavailable",
         StreamPart::ResponseStarted { .. } => "response_started",
         StreamPart::ResponseMetadata { .. } => "response_metadata",
+        StreamPart::MessagesResumption { .. } => "messages_resumption",
         StreamPart::Finish { .. } => "finish",
         StreamPart::ResponseCompleted { .. } => "response_completed",
     }

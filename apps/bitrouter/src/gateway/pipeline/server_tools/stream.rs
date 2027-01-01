@@ -24,6 +24,7 @@ use super::toolset::{RenderedItem, ToolContext};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::model::stream::collect::collect_generate;
 use crate::gateway::pipeline::executor::StreamPartStream;
+use crate::gateway::pipeline::resumption::drop_used_token;
 use crate::gateway::pipeline::stream::UsageAccumulator;
 use bitrouter_ai::types::{
     Content, FinishReason, Message, Prompt, ProviderMetadata, Role, StreamPart, ToolCallBoundary,
@@ -558,6 +559,7 @@ impl ServerToolLoop {
                     content: tool_results,
                 });
                 relax_tool_choice(&mut working, &owned);
+                drop_used_token(&mut working);
 
                 rounds += 1;
                 consecutive_errors = if round_error { consecutive_errors + 1 } else { 0 };
@@ -1263,6 +1265,74 @@ mod tests {
             let parts = self.scripts.lock().unwrap().pop_front().unwrap();
             Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
         }
+    }
+
+    /// Calls the router tool on its first turn, recording each `resumption`.
+    #[derive(Default)]
+    struct ResumptionStream(Mutex<Vec<serde_json::Value>>);
+
+    #[async_trait]
+    impl UpstreamStream for ResumptionStream {
+        async fn run(&self, prompt: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
+            let mut seen = self
+                .0
+                .lock()
+                .map_err(|_| BitrouterError::internal("recorder poisoned"))?;
+            seen.push(prompt.params.extra["resumption"].clone());
+            let parts = if seen.len() == 1 {
+                vec![
+                    StreamPart::ToolCallDelta {
+                        id: "c".into(),
+                        name: Some("search".into()),
+                        arguments: "{}".into(),
+                        provider_metadata: Default::default(),
+                    },
+                    StreamPart::Finish {
+                        reason: FinishReason::ToolCalls,
+                    },
+                ]
+            } else {
+                vec![StreamPart::Finish {
+                    reason: FinishReason::Stop,
+                }]
+            };
+            Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_resumption_token_reaches_only_the_first_turn() -> Result<()> {
+        use serde_json::json;
+        let loop_ = Arc::new(ServerToolLoop::new(
+            ToolsetRegistry::new(vec![Arc::new(OneTool)]),
+            ServerToolLoopConfig::default(),
+            Arc::new(AllowAll),
+        ));
+        let mut base = base_prompt();
+        base.params.extra_protocol = Some(ApiProtocol::Messages);
+        base.params.extra.insert(
+            "resumption".into(),
+            json!({"type":"enabled","token":"opaque"}),
+        );
+        let upstream = Arc::new(ResumptionStream::default());
+        let mut stream = loop_
+            .run_stream(&base, &tool_ctx(), upstream.clone())
+            .await?;
+        while let Some(part) = stream.next().await {
+            part?;
+        }
+        let seen = upstream
+            .0
+            .lock()
+            .map_err(|_| BitrouterError::internal("recorder poisoned"))?;
+        assert_eq!(
+            *seen,
+            [
+                json!({"type":"enabled","token":"opaque"}),
+                json!({"type":"enabled"})
+            ]
+        );
+        Ok(())
     }
 
     struct FailingStartStream;

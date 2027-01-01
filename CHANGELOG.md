@@ -67,6 +67,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a release that reads them has shipped. Configured providers can opt in
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
+- Anthropic's Resumable Messages beta works through the gateway when client and
+  upstream both speak Messages. Streams keep `incomplete` and `replayed`,
+  complete responses keep `incomplete_content`, and a stream that pauses inside
+  a thinking block still delivers its token. A request with a resumption token
+  goes to one model, provider and account without fallback, or is refused.
+  `POST /v1/messages/count_tokens` accepts `resumption`.
 
 ### Changed
 
@@ -86,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages requests keep the member order of each tool and of `output_config`.
+  The order used to change between identical requests, which could miss the
+  prompt cache.
 - Messages answers from a Messages upstream keep their native stop fields.
   Streams no longer drop `stop_details` or turn a `stop_sequence` stop into
   `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps

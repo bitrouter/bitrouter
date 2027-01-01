@@ -265,6 +265,8 @@ providers:
 - `failover` (default): try `primary` first; drop to `backup` on retryable failure (5xx / 429 / timeout / credit-exhaustion).
 - `balance`: round-robin rotation so each account shares the first-choice load; the remaining accounts still act as failover targets for that request.
 
+A request that carries a provider file reference or an Anthropic resumption token works only at the account that issued it. It goes to the first `failover` account without fallback, and `balance` refuses it.
+
 Per-account `api_base` is allowed for multi-region setups — empty inherits the provider's.
 
 ## Rate limits

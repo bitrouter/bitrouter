@@ -68,8 +68,8 @@ and the final native count path is checked. Malformed tool declarations that
 the codec cannot retain are refused, including `additional_tools` declarations.
 
 `POST /v1/messages/count_tokens` accepts required `model`/`messages` and optional
-`system`, `tools`, `tool_choice`, `thinking`, `output_config`, `cache_control`
-and `speed`. Every other top-level parameter is refused, including generation
+`system`, `tools`, `tool_choice`, `thinking`, `output_config`, `cache_control`,
+`speed` and `resumption`. Every other top-level parameter is refused, including generation
 controls such as `max_tokens`, sampling and `stream`. Native blocks use the same
 Messages codec, target mapping and admission as generation; automatic output
 defaults never enter the provider's count body. Client tool inputs are ordinary
@@ -589,6 +589,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [Composable native API commands](native-cli.md)
 - [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
+- [Resumable Messages](resumable-messages.md)
 - [Managed file resources](managed-files.md) — persisted originals, native inline inputs and tenant Executions.
 - [Managed files design proposal](managed-files-proposal.md) — design decisions and acceptance scope.
 - [Configuration-state comparison](configuration-state.md)

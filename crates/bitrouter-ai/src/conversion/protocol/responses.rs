@@ -986,6 +986,7 @@ impl StreamingAssistantTurnCommitment {
             | StreamPart::UsageUnavailable
             | StreamPart::ResponseStarted { .. }
             | StreamPart::ResponseMetadata { .. }
+            | StreamPart::MessagesResumption { .. }
             | StreamPart::Finish { .. }
             | StreamPart::ResponseCompleted { .. } => {}
         }
@@ -7360,7 +7361,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
             }
             // Response-level provider data of another wire (an Anthropic
             // container) has no Responses field.
-            StreamPart::ResponseMetadata { .. } => {}
+            StreamPart::ResponseMetadata { .. } | StreamPart::MessagesResumption { .. } => {}
             StreamPart::Finish { reason } => {
                 self.video_items.require_closed()?;
                 // A bare `Finish` (e.g. inbound was Chat Completions / Messages /
