@@ -963,6 +963,14 @@ impl RoutingTable for ConfigRoutingTable {
             .or_else(|| Some(model.to_owned()))
     }
 
+    fn message_threads(&self, provider: &str) -> bool {
+        let config = self.config.read().unwrap_or_else(|p| p.into_inner());
+        config
+            .providers
+            .get(provider)
+            .is_some_and(|provider| provider.message_threads)
+    }
+
     fn list_models(&self) -> Vec<ModelInfo> {
         let config = self.config.read().unwrap_or_else(|p| p.into_inner());
         list_models_for(&config)

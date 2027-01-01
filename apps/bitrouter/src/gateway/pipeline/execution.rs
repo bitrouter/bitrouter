@@ -387,6 +387,8 @@ pub(crate) struct PreparedPipelineResponse {
     pub(crate) model_id: String,
     pub(crate) messages_dialect: MessagesDialect,
     pub(crate) responses_stateless: bool,
+    /// Present when the message can be continued as a thread.
+    pub(crate) thread: Option<super::threads::MessageIds>,
 }
 
 struct ControlledExecution {
@@ -400,6 +402,8 @@ pub(crate) struct PreparedPipelineStream {
     pub(crate) model_id: String,
     pub(crate) messages_dialect: MessagesDialect,
     pub(crate) responses_stateless: bool,
+    /// Present when the message can be continued as a thread.
+    pub(crate) thread: Option<super::threads::MessageIds>,
     /// Who can read this response's reasoning again, for a native Responses target.
     pub(crate) reasoning_origin: Option<super::executor::responses_ws::Origin>,
 }
@@ -416,6 +420,14 @@ fn response_messages_dialect(target: &RoutingTarget) -> MessagesDialect {
     } else {
         MessagesDialect::Anthropic
     }
+}
+
+fn thread_message_ids(
+    ctx: &PipelineContext,
+    target: &RoutingTarget,
+) -> Option<super::threads::MessageIds> {
+    ctx.extension::<super::threads::ThreadTurn>()
+        .and_then(|turn| turn.message_ids(target))
 }
 
 fn response_is_stateless(target: &RoutingTarget) -> bool {
@@ -629,6 +641,8 @@ pub struct Pipeline {
     /// billing us for.
     pub(crate) detached_executions: tokio_util::task::TaskTracker,
     pub(crate) request_checker_runner: Option<Arc<dyn RequestCheckerRunner>>,
+    /// Seals the ids of messages that a thread continues from.
+    pub(crate) thread_keys: Option<crate::continuation::ContinuationKeySource>,
     pub(crate) served_operations: OperationScope,
 }
 
@@ -1125,6 +1139,9 @@ impl Pipeline {
             .successful_target()
             .as_ref()
             .is_some_and(response_is_stateless);
+        let thread = ctx
+            .successful_target()
+            .and_then(|target| thread_message_ids(&ctx, &target));
         let (delivery, authorization) = finalization.begin_delivery();
         let observe_hooks = applicable(&self.observe_hooks, ctx.operation());
         self.spawn_stream_finalization(async move {
@@ -1150,6 +1167,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            thread,
         })
     }
 
@@ -1318,6 +1336,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            thread,
             reasoning_origin,
         } = prepared;
         tasks.spawn_execution(async move {
@@ -1345,6 +1364,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            thread,
             reasoning_origin,
         })
     }
@@ -1478,6 +1498,7 @@ impl Pipeline {
             .unwrap_or_else(|| ctx.model().to_owned());
         let messages_dialect = response_messages_dialect(&upstream.target);
         let responses_stateless = response_is_stateless(&upstream.target);
+        let thread = thread_message_ids(&ctx, &upstream.target);
         let reasoning_origin = super::executor::responses_ws::Origin::of(&upstream.target);
         let guard = StreamSettlementGuard {
             pipeline: self.clone(),
@@ -1497,6 +1518,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            thread,
             reasoning_origin,
         })
     }
@@ -2031,6 +2053,14 @@ impl Pipeline {
         {
             return Err(super::resumption::unpinned());
         }
+        let thread = match ctx.generation_prompt() {
+            Some(prompt) => super::threads::Thread::of(prompt)?,
+            None => None,
+        };
+        // A policy may select another model for the next turn.
+        if resolution.policy.is_some() && thread.is_some() {
+            return Err(super::threads::unsupported());
+        }
         if let Some(policy) = resolution.policy.as_deref() {
             for selector in self
                 .model_selectors
@@ -2139,6 +2169,16 @@ impl Pipeline {
                 "no route for model '{}'",
                 ctx.model()
             )));
+        }
+        // A continued thread leaves one target for the checks below.
+        if let Some(thread) = thread {
+            let turn = thread.route(
+                &mut chain,
+                ctx,
+                self.routing_table.as_ref(),
+                self.thread_keys.as_ref(),
+            )?;
+            ctx.insert_extension(Arc::new(turn));
         }
         if provider_file {
             super::file_reference::pin_provider_file_route(
@@ -2722,7 +2762,24 @@ impl Pipeline {
                 return FallbackDecision::Fail(e);
             }
         }
-        self.fallback_policy.classify(err, target)
+        let decision = self.fallback_policy.classify(err, target);
+        // Only the target that holds a thread can continue it. The client
+        // answers this error with the full conversation, which any candidate
+        // can serve.
+        if matches!(decision, FallbackDecision::TryNext)
+            && ctx
+                .extension::<super::threads::ThreadTurn>()
+                .is_some_and(|turn| turn.has_alternatives())
+        {
+            tracing::warn!(
+                provider = %target.provider_name,
+                model = %target.service_id,
+                error = %err,
+                "a message thread could not be continued; asking for the full conversation"
+            );
+            return FallbackDecision::Fail(BitrouterError::ThreadNotFound);
+        }
+        decision
     }
 
     /// Stage 4 — Settlement. Every `SettlementRecorder` runs in registration

@@ -474,18 +474,33 @@ Messages upstream still lacking a limit receives the protocol fallback of
 
 ### Message threads
 
-The gateway does not support Anthropic's
-[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
-A request with `thread` fails with HTTP 400 and
-`error.details.error_code: "thread_unsupported_request"` before any provider is
-called. Send the full conversation without `thread`.
+With Anthropic's
+[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
+a client sends only its new messages each turn, and the provider keeps the rest.
+The gateway relays them once you declare that a provider supports them:
 
-The Anthropic SDK's tool runner uses threads by default. It handles this error
-itself: one extra request at the start of a run, then full history. Pass
-`thread: false` (Python: `thread=False`) to skip that request. The thread helper
-`beta.messages.thread` raises the error unless you create it with
+```yaml
+providers:
+  anthropic:
+    message_threads: true
+```
+
+Use the SDK as you would against Anthropic. Its tool runner uses threads by
+default, and `beta.messages.thread` is the helper for your own loop. A thread
+stays at the provider account that started it. If that account fails or has lost
+the thread, the gateway returns `thread_not_found`, and the SDK sends the full
+conversation again, which may use a fallback.
+
+Otherwise a request with `thread` fails with HTTP 400 and
+`error.details.error_code: "thread_unsupported_request"` before any provider is
+called. This also applies to tenants, policy routers and requests that use
+router tools. The tool runner then continues with full history after that one
+extra request. Pass `thread: false` (Python: `thread=False`) to skip it. The
+thread helper raises the error unless you create it with
 `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
 `unsupported_request_behavior="continue_unthreaded"`).
+
+See the [full contract](../specs/behavior/gateway/message-threads.md).
 
 ### Resume a paused turn
 

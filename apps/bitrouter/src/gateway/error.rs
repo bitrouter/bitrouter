@@ -76,6 +76,11 @@ pub enum BitrouterError {
     #[error("not found: {0}")]
     NotFound(String),
 
+    /// 404 — a message thread cannot be continued. The client sends the whole
+    /// conversation again in a new thread.
+    #[error("message thread not found; send the full conversation in a new thread")]
+    ThreadNotFound,
+
     /// 429 — rate limited.
     #[error("rate limited")]
     RateLimited {
@@ -221,7 +226,7 @@ impl BitrouterError {
             Self::PaymentRequired(_) => 402,
             Self::UpstreamPaymentRequired { .. } => 402,
             Self::Forbidden(_) => 403,
-            Self::NotFound(_) => 404,
+            Self::NotFound(_) | Self::ThreadNotFound => 404,
             Self::RateLimited { .. } => 429,
             Self::UpstreamRateLimited { .. } => 429,
             Self::UpstreamBadRequest { .. } => 400,
@@ -252,7 +257,7 @@ impl BitrouterError {
             Self::PaymentRequired(_) => "payment_required",
             Self::UpstreamPaymentRequired { .. } => "payment_required",
             Self::Forbidden(_) => "permission_error",
-            Self::NotFound(_) => "not_found_error",
+            Self::NotFound(_) | Self::ThreadNotFound => "not_found_error",
             Self::RateLimited { .. } => "rate_limit_error",
             Self::UpstreamRateLimited { .. } => "rate_limit_error",
             Self::UpstreamBadRequest { .. } => "invalid_request_error",
@@ -280,6 +285,7 @@ impl BitrouterError {
             Self::UpstreamPaymentRequired { .. } => "upstream_payment_required",
             Self::Forbidden(_) => "permission_denied",
             Self::NotFound(_) => "not_found",
+            Self::ThreadNotFound => "thread_not_found",
             Self::RateLimited { .. } => "rate_limit_exceeded",
             Self::UpstreamRateLimited { .. } => "upstream_rate_limited",
             Self::UpstreamBadRequest { .. } => "invalid_request",
@@ -340,7 +346,7 @@ impl BitrouterError {
             Self::PaymentRequired(_) => ErrorKind::PaymentRequired,
             Self::UpstreamPaymentRequired { .. } => ErrorKind::UpstreamPaymentRequired,
             Self::Forbidden(_) => ErrorKind::Forbidden,
-            Self::NotFound(_) => ErrorKind::NotFound,
+            Self::NotFound(_) | Self::ThreadNotFound => ErrorKind::NotFound,
             Self::RateLimited { .. } => ErrorKind::RateLimited,
             Self::UpstreamRateLimited { .. } => ErrorKind::UpstreamRateLimited,
             Self::UpstreamBadRequest { .. } => ErrorKind::BadRequest,
@@ -371,6 +377,7 @@ impl BitrouterError {
             | Self::Forbidden(m)
             | Self::NotFound(m)
             | Self::Internal(m) => m.clone(),
+            Self::ThreadNotFound => self.to_string(),
             Self::RateLimited { .. } => "rate limited".to_string(),
             Self::UpstreamPaymentRequired { .. } => "upstream payment required".to_string(),
             Self::UpstreamRateLimited { .. } => "upstream rate limited".to_string(),

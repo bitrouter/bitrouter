@@ -570,8 +570,8 @@ async fn assemble_app(
             .clone()
             .context("local credential manager is unavailable")?,
     )?;
-    let (continuation_registry, continuation_runtime) = if tenancy_enabled {
-        (None, None)
+    let (continuation_registry, continuation_runtime, continuation_keys) = if tenancy_enabled {
+        (None, None, None)
     } else {
         let continuation_keys = {
             let runtime_home = match config_path.and_then(std::path::Path::parent) {
@@ -582,7 +582,7 @@ async fn assemble_app(
         };
         let continuation_registry = ContinuationRegistry::new(
             db.clone(),
-            continuation_keys,
+            continuation_keys.clone(),
             config.continuation.retention_days,
             config.continuation.prune_batch_size,
         )?;
@@ -599,7 +599,11 @@ async fn assemble_app(
             continuation_registry.clone(),
             auth_appliers.clone(),
         );
-        (Some(continuation_registry), Some(continuation_runtime))
+        (
+            Some(continuation_registry),
+            Some(continuation_runtime),
+            Some(continuation_keys),
+        )
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
@@ -1092,6 +1096,9 @@ async fn assemble_app(
                 OperationScope::Both,
             );
             let metering_recorder = Some(MeteringRecorder::new(metering_store_for_recorder));
+            if let Some(keys) = continuation_keys {
+                lm.message_threads(keys);
+            }
             if let Some(runtime) = continuation_for_finalization {
                 lm.required_finalizer(runtime);
             }

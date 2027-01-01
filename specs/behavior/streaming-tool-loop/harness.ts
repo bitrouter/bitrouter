@@ -670,6 +670,7 @@ export type NativeScriptStep =
 export type NativeRouting = {
   providers: Record<string, unknown>;
   models?: Record<string, unknown>;
+  routers?: Record<string, unknown>;
   files?: { enabled: boolean };
 };
 export type NativeRequest = {

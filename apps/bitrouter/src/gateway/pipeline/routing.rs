@@ -156,6 +156,11 @@ pub trait RoutingTable: Send + Sync {
         Some(model.to_owned())
     }
 
+    /// Whether the Messages endpoint of `provider` keeps message threads.
+    fn message_threads(&self, _provider: &str) -> bool {
+        false
+    }
+
     /// List every routable model selector (for `GET /v1/models`).
     fn list_models(&self) -> Vec<ModelInfo>;
 
