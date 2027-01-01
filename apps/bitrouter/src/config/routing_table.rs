@@ -364,22 +364,22 @@ fn build_registry_targets(
 }
 
 /// Refuse a provider whose primary account rotates per request when the
-/// request carries a provider file reference: the reference resolves only at
-/// the account that issued it, and the client cannot know which account a
-/// `balance` provider serves next. A `failover` provider keeps its declared
-/// order, so its first account serves the request.
+/// request carries a provider file reference or a Messages resumption token:
+/// only the account that issued it accepts it, and the client cannot know which
+/// account a `balance` provider serves next. A `failover` provider keeps its
+/// declared order, so its first account serves the request.
 fn refuse_rotating_accounts(
     provider_id: &str,
     provider: &crate::config::ProviderConfig,
     prefs: &RoutingPrefs,
 ) -> Result<()> {
-    if prefs.provider_file_reference
+    if prefs.account_bound
         && provider.accounts.len() > 1
         && provider.account_strategy == crate::config::AccountStrategy::Balance
     {
         return Err(BitrouterError::bad_request(format!(
             "provider '{provider_id}' balances requests across accounts, so it cannot \
-             serve a provider file reference issued to one account"
+             serve a provider file reference or resumption token issued to one account"
         )));
     }
     Ok(())
@@ -1048,7 +1048,7 @@ pub(crate) fn merge_prefs(base: &mut RoutingPrefs, extra: &RoutingPrefs) {
         }
     }
     // A request fact, not a router preference: carry it through unchanged.
-    base.provider_file_reference |= extra.provider_file_reference;
+    base.account_bound |= extra.account_bound;
     // Carry the request's inbound protocol so target construction can route natively.
     if extra.inbound_protocol.is_some() {
         base.inbound_protocol = extra.inbound_protocol.clone();
@@ -1825,7 +1825,7 @@ providers:
         // it: `failover` serves it from the first declared account, while a
         // rotating `balance` primary is refused.
         let prefs = RoutingPrefs {
-            provider_file_reference: true,
+            account_bound: true,
             ..Default::default()
         };
         let accounts = r#"

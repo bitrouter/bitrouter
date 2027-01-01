@@ -113,7 +113,7 @@ impl StreamInterest {
             StreamPart::ResponseStarted { .. } => Self::RESPONSE_STARTED,
             // Response-level provider data carries no assistant text and gates
             // no hook; it passes through unfiltered.
-            StreamPart::ResponseMetadata { .. } => 0,
+            StreamPart::ResponseMetadata { .. } | StreamPart::MessagesResumption { .. } => 0,
             // `ResponseCompleted` is a terminal part — a hook interested in
             // `Finish` is, by construction, also interested in it.
             StreamPart::Finish { .. } | StreamPart::ResponseCompleted { .. } => Self::FINISH,
