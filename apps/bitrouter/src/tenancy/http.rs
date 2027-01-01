@@ -15,7 +15,10 @@ use bitrouter_ai::{
 };
 
 use super::{Service, error::Failure, model::Caller, store::StoredResponse};
-use crate::remote_control::{ControlError, auth::ControlAuth};
+use crate::{
+    gateway::error::BitrouterError,
+    remote_control::{ControlError, auth::ControlAuth},
+};
 
 #[derive(Clone)]
 struct AuthState {
@@ -183,7 +186,9 @@ async fn dispatch_request(service: Service, mut request: Request, next: Next) ->
         };
     let input = match parse_native_input(&inbound, &body) {
         Ok(input) => input,
-        Err(error) => return error.into_response(),
+        // A documented provider refusal tells the client how to recover.
+        Err(error @ BitrouterError::UpstreamBadRequest { .. }) => return error.into_response(),
+        Err(_) => return Failure::from(ErrorCode::InvalidRequest).into_response(),
     };
     drop(body);
     crate::gateway::http::handle_tenant(
@@ -209,8 +214,8 @@ fn direct_request(headers: &HeaderMap) -> bool {
 fn parse_native_input(
     protocol: &bitrouter_ai::types::ApiProtocol,
     bytes: &[u8],
-) -> Result<crate::gateway::pipeline::types::PipelineInput, Failure> {
-    let invalid = || Failure::from(ErrorCode::InvalidRequest);
+) -> Result<crate::gateway::pipeline::types::PipelineInput, BitrouterError> {
+    let invalid = || BitrouterError::bad_request("invalid tenancy request");
     if *protocol == bitrouter_ai::types::ApiProtocol::Decisions {
         let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
         return crate::gateway::model::protocol::decisions::DecisionsCodec::parse_request_json(
@@ -220,7 +225,7 @@ fn parse_native_input(
         .map_err(|_| invalid());
     }
     let body = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    crate::gateway::http::parse_input(protocol, body).map_err(|_| invalid())
+    crate::gateway::http::parse_input(protocol, body)
 }
 
 pub(crate) fn router(service: Service, operators: ControlAuth) -> Router {
