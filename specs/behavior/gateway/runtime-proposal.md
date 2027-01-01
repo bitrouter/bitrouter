@@ -12,7 +12,7 @@
 - **BRO 整体退役。** 不只是替换它的循环，应用本身废除。
 - **服务端循环抽成独立的 `bitrouter-runtime` crate。** 它取代网关内部的 server tool loop。
 - **功能集以 fxEngine 为准。** 支持 fxEngine 的全部对话控制功能，移除现有循环里 fxEngine 不支持的功能。
-- **两个目标消费者。** 在网关服务端实现 OpenAI Multi-agent 和 Anthropic Message threads。
+- **目标消费者是 OpenAI Multi-agent。** 在网关服务端实现它。Anthropic Message threads 暂不在本文范围内。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
@@ -37,7 +37,7 @@
 | [审批接缝](../../../apps/bitrouter/src/gateway/pipeline/server_tools/approval.rs)只有全部放行一种实现 | 删除接缝；授权在工具内部完成 |
 | [上限](../../../apps/bitrouter/src/gateway/pipeline/server_tools/config.rs)：10 轮、每个工具 30 秒、总预算 120 秒、连续 3 轮错误 | 只保留模型步数上限；其余由取消、yield 或工具自身负责 |
 | advisor、subagent、fusion 通过[嵌套补全](../../../apps/bitrouter/src/gateway/pipeline/server_tools/nested.rs)各做一次模型调用 | 仍是宿主工具；需要多步时在工具内部开一个子 engine |
-| [入口](../../../apps/bitrouter/src/gateway/http.rs)拒绝 `multi_agent.enabled`；没有 `thread` | 由 runtime 之上的网关层实现，见[第 8 节](#8-目标-api-的映射) |
+| [入口](../../../apps/bitrouter/src/gateway/http.rs)拒绝 `multi_agent.enabled` | 由 runtime 之上的网关层实现，见[第 8 节](#8-multi-agent-的映射) |
 | BRO 用[检查点状态机](../../../apps/bro/src/checkpoint.rs)和 [runner](../../../apps/bro/src/runner.rs)自己实现持久循环 | 随 BRO 退役；“意图先于副作用”的语义由 journal 承担 |
 
 ## 3. 外部语义基线
@@ -78,20 +78,6 @@
 - WebSocket：调用方用 `response.inject` 把单个工具结果注入进行中的响应，等待的 agent 立即继续，其它 agent 不受影响。
 - 输出新增 `multi_agent_call`、`multi_agent_call_output` 和 `agent_message`（内容加密）。每个 item 带 `agent.agent_name`。
 - 开启后自动压缩隐式生效，根 agent 和每个 subagent 各自独立压缩。`reasoning.summary`、`max_tool_calls` 和 `/responses/compact` 不支持。
-
-### 3.3 Anthropic Message threads
-
-来源：[Message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)（beta）。
-
-- 创建请求带 `"thread": {"type": "create"}` 和完整对话、`system`、`tools`。服务端把对话连同回复存在响应 `id` 下。
-- 继续请求带 `{"type": "continue", "previous_message_id": …}`，只发送新消息，不发送 `system` 和 `tools`。
-- thread 只能追加。每个响应 `id` 只能被继续一次，并且必须从最新的 `id` 继续。
-- `model`、`tool_choice`、`thinking` 等字段在整个 thread 内固定；不一致返回 `thread_fingerprint_mismatch`。
-- 调用方工具的结果作为下一个继续请求里的 `tool_result` 发送。服务端自己不运行循环。
-- `stop_reason: "pause_turn"` 的响应用空的 `messages` 继续。
-- thread 是尽力而为的短期状态：按 5 分钟规划，最长 1 小时，只在内存里。调用方始终保留完整对话。
-- 不能继续时返回 404 `thread_not_found`，调用方用完整对话重新创建。
-- 这些错误在模型运行之前返回，不消耗 token：`thread_already_continued`、`thread_continue_in_flight`、`thread_fingerprint_mismatch`、`thread_unsupported_request`。
 
 ## 4. 分层与所有权
 
@@ -172,7 +158,7 @@ runtime 从不重排转发的片段。
 | `cancelled` | turn 被取消 |
 | `yielded` | turn 在安全点停止并保持开放 |
 
-结果同时原样保留最后一个 step 的 provider 终止原因，包括 runtime 不解释的原生值，例如 `pause_turn`。
+结果同时原样保留最后一个 step 的 provider 终止原因，包括 runtime 不解释的原生值。
 只有 provider 以完整的 `stop` 或 `tool_calls` 终止的 step 才会执行工具。被截断的调用即使参数是合法 JSON 也不执行。
 模型请求失败、journal 写入失败和崩溃循环让 turn 以错误结束，而不是以停止原因结束。
 
@@ -273,12 +259,11 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | provider 执行的工具 | 采纳，随流通过 | 取代现有 server tool loop |
 | 步数上限，`max_model_turns` | 采纳，作为配置项 | 取代现有 server tool loop |
 | 丢弃事件流即取消 | 采纳 | 取代现有 server tool loop |
-| `persistence`：`load`、`append`、`expected`、`barrier`、`marks` | 采纳 | Message threads |
-| `turnId` 幂等重试 | 采纳 | Message threads |
-| `resume`、`onAmbiguous`、崩溃循环保护 | 采纳 | Message threads |
-| `yield()` | 采纳 | Message threads（`pause_turn`） |
-| 写入日志的取消 | 采纳 | Message threads |
-| checkpoint 元数据不一致的报告 | 采纳 | Message threads（指纹） |
+| `persistence`：`load`、`append`、`expected`、`barrier`、`marks` | 采纳 | Multi-agent（`store: true`） |
+| `resume`、`onAmbiguous`、崩溃循环保护 | 采纳 | Multi-agent（`store: true`） |
+| 写入日志的取消 | 采纳 | Multi-agent（`store: true`） |
+| checkpoint 元数据不一致的报告 | 采纳 | Multi-agent（继续请求的配置校验） |
+| `turnId` 幂等重试、`yield()` | 形状保留；消费者待定，见 [R4](#11-review-决策清单) | 待定 |
 | `followUp` | 采纳 | Multi-agent（`followup_task`） |
 | `steer` | 采纳，见 [R5](#11-review-决策清单) | Multi-agent（`send_message`） |
 | `cancel()` 作为打断 | 采纳 | Multi-agent（`interrupt_agent`） |
@@ -307,23 +292,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 原生 Responses item 不能与被拦截的调用混排，这条限制留在网关的适配层：它是线协议的约束，不是对话控制的约束。
 
-## 8. 目标 API 的映射
-
-### 8.1 Message threads
-
-| Threads 语义 | 契约里的对应 |
-| --- | --- |
-| 响应 `id` | 该 turn 结束后的 head |
-| `previous_message_id`，每个 `id` 只能继续一次 | `append` 的 `expected` |
-| `thread_already_continued` | fenced 错误，且占用 head 的 turn 已结束 |
-| `thread_continue_in_flight` | fenced 错误，且占用 head 的 turn 未结束；存储从 `marks` 得知 |
-| 错误在模型运行之前返回 | turn 的第一条记录是 barrier |
-| 继续请求里的 `tool_result` | 回答未决调用的输入；上一个 turn 以 `tool_calls` 结束 |
-| `pause_turn` 后用空 `messages` 继续 | `resume` |
-| `thread_fingerprint_mismatch` | 网关在 `open` 之前做严格校验；runtime 只报告元数据差异 |
-| 过期、`thread_not_found`、调用方重放 | 存储的过期策略；重放即从消息构造一个新对话 |
-
-### 8.2 Multi-agent
+## 8. Multi-agent 的映射
 
 每个 agent 是一个 engine，有自己的对话和压缩。agent 树、邮箱和并发上限在网关。
 
@@ -347,7 +316,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - **可观察的变化。** 混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
 - **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要（[R9](#11-review-决策清单)）。
 - **BRO 退役。** 它是一个独立的变更：移除应用、[BRO 行为规范](../bro/README.md)、发布配置、更新通道和 skill 里的引用。本文只声明 runtime 不承接 BRO 的本地功能。
-- **顺序。** 先取代现有循环并保持无状态行为，再加 journal 和 Message threads，最后加 Multi-agent。每一步都带着自己的规范修改和测试。
+- **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试。
 
 ## 10. 验证
 
@@ -358,16 +327,16 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - 在每条 barrier 前后注入进程终止，检查没有副作用被执行两次，也没有被 fenced 的写入方发出模型请求。
 - 现有的[循环结束测试](../../../apps/bitrouter/src/gateway/pipeline/server_tools/loop_finish_tests.rs)和拼接器测试迁移到新实现上，作为行为基准。
 - [流式工具循环](../streaming-tool-loop/README.md)的行为套件保持通过。
-- Message threads 和 Multi-agent 各自带端到端的行为测试，使用官方 SDK 作为客户端。
+- Multi-agent 带端到端的行为测试，使用官方 SDK 作为客户端。
 
 ## 11. Review 决策清单
 
 | # | 问题 | 建议 |
 | --- | --- | --- |
 | R1 | 调用方执行的工具怎么表达。方案一：增加 `tool_calls` 停止原因，工具结果作为下一个 turn 的输入。方案二：只用 fxEngine 已有的功能，把调用方工具当作幂等宿主工具，用 handoff 暂停、`resume` 重跑来回填结果。 | 方案一。方案二要求每个带调用方工具的请求都有 journal，而绝大多数请求是无状态的。 |
-| R2 | 对话能否从调用方重放的消息构造。 | 能。无状态请求和两个目标 API 的重放路径都需要。 |
+| R2 | 对话能否从调用方重放的消息构造。 | 能。无状态请求和 Multi-agent 的 `store: false` 重放都需要。 |
 | R3 | 事件和记录是否使用 `bitrouter-ai` 的类型并原样保留 provider 内容。 | 是。thinking 签名、加密的 reasoning 和原生 item 不能经过有损的语义事件。 |
-| R4 | `withdraw`、`yieldAt`、`saveCheckpoint` 没有已知消费者。现在实现，还是等消费者出现。 | 等消费者出现。 |
+| R4 | `withdraw`、`yieldAt`、`saveCheckpoint` 没有已知消费者；Message threads 移出范围后，`turnId` 幂等重试和 `yield()` 也没有。逐项决定现在实现，还是等消费者出现。 | 讨论中。 |
 | R5 | steer 是否像 fxEngine 那样打断正在流式输出的回复。 | 不打断，只在下一次模型请求时放入。被打断的回复已经计费，而且在 Responses 里没有对应的表示。 |
 | R6 | 压缩由谁触发，摘要请求由谁发出。 | 随 Multi-agent 落地时再定；在那之前不实现 `history_replaced`。 |
 | R7 | 崩溃后重新请求模型会产生新的上游计费。BRO 现在拒绝重放。 | 采纳 fxEngine 的语义并照常计量；崩溃循环保护限制次数。 |
