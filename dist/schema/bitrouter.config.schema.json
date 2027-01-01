@@ -15,63 +15,6 @@
         }
       ]
     },
-    "AcpAgentConfig": {
-      "description": "One configured upstream ACP agent, as written in `bitrouter.yaml` under\n`agents:`.\n\nThe same `name` is what every `bro acp` subcommand addresses an\nagent by, and what [`AcpAgentConfig::validate`] constrains.",
-      "properties": {
-        "name": {
-          "description": "Agent id. Non-empty; no `/`.",
-          "type": "string"
-        },
-        "transport": {
-          "$ref": "#/$defs/AcpTransport",
-          "description": "Wire transport."
-        }
-      },
-      "required": [
-        "name",
-        "transport"
-      ],
-      "type": "object"
-    },
-    "AcpTransport": {
-      "description": "How to dial one upstream ACP agent.\n\nv1.0 ships stdio only — the spec lists stdio as the primary transport for\nagent processes spawned by an IDE / CLI client.",
-      "oneOf": [
-        {
-          "description": "Stdio transport: launch `command` with `args` and exchange JSON-RPC\nover the child's stdin/stdout.",
-          "properties": {
-            "args": {
-              "default": [],
-              "description": "Arguments to pass to the child.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "command": {
-              "description": "The program to spawn (resolved via `$PATH`).",
-              "type": "string"
-            },
-            "env": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "default": {},
-              "description": "Extra environment variables for the child. Inherited env is kept.",
-              "type": "object"
-            },
-            "type": {
-              "const": "stdio",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "command"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "AdmissionProfile": {
       "additionalProperties": false,
       "description": "Immutable shared-health membership with an independently rotatable member RPM.",
@@ -622,18 +565,6 @@
           },
           "description": "Semantic classification bounds, frozen into each request."
         },
-        "pricing": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DecisionPricing"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional operator-supplied token prices; estimates, never settled bills."
-        },
         "timeout_ms": {
           "default": 30000,
           "description": "Whole-attempt timeout, including reading and validating the response.",
@@ -665,27 +596,6 @@
           "type": "integer"
         }
       },
-      "type": "object"
-    },
-    "DecisionPricing": {
-      "additionalProperties": false,
-      "description": "Optional token prices supplied by the operator, distinct from provider bills.",
-      "properties": {
-        "input_usd_per_million": {
-          "description": "USD per million input tokens.",
-          "format": "double",
-          "type": "number"
-        },
-        "output_usd_per_million": {
-          "description": "USD per million output tokens.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "input_usd_per_million",
-        "output_usd_per_million"
-      ],
       "type": "object"
     },
     "DocumentInputs": {
@@ -1183,42 +1093,6 @@
         "name",
         "transport"
       ],
-      "type": "object"
-    },
-    "McpSkillSourceGrant": {
-      "additionalProperties": false,
-      "description": "Caller and workspace scopes allowed to discover/load one configured source.",
-      "properties": {
-        "api_key_ids": {
-          "default": [],
-          "description": "Authenticated caller key IDs, not bearer credentials.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "local": {
-          "default": false,
-          "description": "Permit the synthetic local caller for these workspaces.",
-          "type": "boolean"
-        },
-        "user_ids": {
-          "default": [],
-          "description": "Authenticated caller user IDs.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "workspaces": {
-          "default": [],
-          "description": "Exact workspace roots. Subdirectories do not inherit this source grant.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
       "type": "object"
     },
     "McpTransport": {
@@ -2645,21 +2519,6 @@
       },
       "type": "object"
     },
-    "SkillsConfig": {
-      "additionalProperties": false,
-      "description": "Native host source policy. Source permission is separate from per-skill consent.",
-      "properties": {
-        "mcp_sources": {
-          "additionalProperties": {
-            "$ref": "#/$defs/McpSkillSourceGrant"
-          },
-          "default": {},
-          "description": "Keys are host configuration IDs from `mcp_servers`, never serverInfo names.",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
     "SortOrder": {
       "description": "How a cascade chain should be ordered.",
       "oneOf": [
@@ -3297,14 +3156,6 @@
   "additionalProperties": false,
   "description": "The top-level configuration.",
   "properties": {
-    "agents": {
-      "additionalProperties": {
-        "$ref": "#/$defs/AcpAgentConfig"
-      },
-      "default": {},
-      "description": "Upstream ACP agents, keyed by agent id. Surfaced by the\n`bro agents` CLI (list / check / install). Empty by default.",
-      "type": "object"
-    },
     "checkers": {
       "additionalProperties": {
         "$ref": "#/$defs/CheckerConfig"
@@ -3423,13 +3274,6 @@
       "$ref": "#/$defs/ServerToolsConfig",
       "description": "Server-side tool loop: MCP server ids whose tools BitRouter injects into\nLLM requests and executes itself. Empty by default — the pipeline stays\nsingle-shot."
     },
-    "skills": {
-      "$ref": "#/$defs/SkillsConfig",
-      "default": {
-        "mcp_sources": {}
-      },
-      "description": "Explicit native MCP skill source grants. Empty grants no sources."
-    },
     "tenancy": {
       "$ref": "#/$defs/TenancyConfig",
       "description": "Opt-in local resource-tenancy authority."
@@ -3450,5 +3294,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.10"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.11"
 }

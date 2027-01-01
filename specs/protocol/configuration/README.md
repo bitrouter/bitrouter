@@ -1,6 +1,15 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.10`**.
+Status: **accepted, `configuration/1.0.0-beta.11`**.
+
+Beta.11 removes the root `skills` and `agents` mappings and
+`decision_model.pricing`. The gateway validated these keys, and listed the
+names of configured agents, but had no other use for them. A beta.11 reader
+rejects a document that still contains one, including an empty mapping, with an
+unknown-field error. Delete the keys before upgrading. Routing, MCP relay and
+classifier behavior do not change. Custom ACP adapters belong in a separate
+file passed to `bro acp serve --config`. Beta.10 readers accept documents
+without the removed keys, so a rollback needs no edit.
 
 Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
 sessions. A beta.10 reader accepts beta.9 documents.

@@ -33,7 +33,6 @@ use crate::gateway::model::client::HttpTimeouts;
 use crate::gateway::pipeline::types::OutboundHeaderRule;
 use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ProtocolList};
 
-pub mod agent;
 pub(crate) mod aliases;
 pub mod checker;
 pub mod decision;
@@ -47,7 +46,6 @@ pub mod router;
 pub(crate) mod routing_table;
 pub mod server_tools;
 pub(crate) mod shared_process;
-pub mod skills;
 pub mod tenancy;
 
 #[cfg(test)]
@@ -110,15 +108,10 @@ pub struct Config {
     /// `POST /mcp/{id}` and what the `mcp` pipeline's routing table looks up.
     /// Empty by default — when empty, the binary does not mount the MCP route.
     pub mcp_servers: HashMap<String, crate::config::mcp::McpServerConfig>,
-    /// Explicit native MCP skill source grants. Empty grants no sources.
-    pub skills: skills::SkillsConfig,
     /// Server-side tool loop: MCP server ids whose tools BitRouter injects into
     /// LLM requests and executes itself. Empty by default — the pipeline stays
     /// single-shot.
     pub server_tools: crate::config::server_tools::ServerToolsConfig,
-    /// Upstream ACP agents, keyed by agent id. Surfaced by the
-    /// `bro agents` CLI (list / check / install). Empty by default.
-    pub agents: HashMap<String, agent::AcpAgentConfig>,
     /// Whether providers inherit workspace defaults.
     pub inherit_defaults: bool,
     /// Public registry integration: whether to fetch + merge the registry's
@@ -156,9 +149,7 @@ impl Default for Config {
             plugins: HashMap::new(),
             mcp: McpConfig::default(),
             mcp_servers: HashMap::new(),
-            skills: crate::config::skills::SkillsConfig::default(),
             server_tools: Default::default(),
-            agents: HashMap::new(),
             inherit_defaults: true,
             registry: RegistryConfig::default(),
             policy: PolicyConfig::default(),
@@ -173,9 +164,6 @@ impl Config {
     /// before activation. Config-backed routing also runs it at first
     /// resolution so infallible table constructors cannot bypass validation.
     pub fn validate_router_config(&self) -> Result<()> {
-        for grant in self.skills.mcp_sources.values() {
-            grant.validate().map_err(BitrouterError::bad_request)?;
-        }
         if let Some(decision) = &self.decision_model {
             decision.validate()?;
         }

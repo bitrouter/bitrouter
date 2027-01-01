@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** remove the `skills`, `agents` and `decision_model.pricing`
+  settings from `bitrouter.yaml`. The gateway checked them, and listed agent
+  names, but had no other use for them. Configurations that still contain one
+  now fail to load with an unknown field error, so delete these keys before
+  upgrading. Move custom ACP adapters to a separate file and pass it with
+  `bro acp serve --config FILE`. `bitrouter agents list` and the control API's
+  agent diagnostic remain available and report no agents. Rust hosts lose the
+  `config::skills` and `config::agent` modules, `DecisionPricing` and the
+  matching struct fields.
+
 ### Fixed
 
 - Messages answers from a Messages upstream keep their native stop fields.

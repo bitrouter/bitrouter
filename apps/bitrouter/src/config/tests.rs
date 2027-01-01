@@ -24,7 +24,7 @@ fn decision_model_config_validates_bounds_without_loading_credentials()
         "model: fixture\n  base_url: file:///tmp/model",
         "model: fixture\n  policy: {confidence_threshold: 0.1}",
         "model: fixture\n  policy: {max_request_bytes: 0}",
-        "model: fixture\n  pricing: {input_usd_per_million: -1, output_usd_per_million: 0}",
+        "model: fixture\n  pricing: {input_usd_per_million: 1, output_usd_per_million: 2}",
         "model: fixture\n  credential: do-not-inline-secrets",
     ] {
         let yaml = format!("inherit_defaults: false\ndecision_model:\n  {settings}\n");
@@ -1375,7 +1375,14 @@ fn primary_api_key_prefers_top_level_then_first_account() {
 
 #[test]
 fn undeclared_config_sections_use_unknown_field_errors() -> crate::gateway::error::Result<()> {
-    for field in ["policy_table", "agent_api", "chat", "unknown_setting"] {
+    for field in [
+        "policy_table",
+        "agent_api",
+        "chat",
+        "skills",
+        "agents",
+        "unknown_setting",
+    ] {
         let error = parse(&format!("{field}: {{}}\n"))
             .err()
             .ok_or_else(|| BitrouterError::internal("unknown field accepted"))?;

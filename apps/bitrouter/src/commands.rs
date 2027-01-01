@@ -97,23 +97,6 @@ providers:
 #       command: uvx
 #       args: ["mcp-server-git"]
 
-# Upstream ACP (Agent Client Protocol) agents — manage with
-# `bro agents list` / `check` / `install`. Spec:
-# https://agentclientprotocol.com/protocol/schema
-# agents:
-#   claude:
-#     name: claude
-#     transport:
-#       type: stdio
-#       command: npx
-#       args: ["-y", "@agentclientprotocol/claude-agent-acp@0.70.0"]
-#   codex:
-#     name: codex
-#     transport:
-#       type: stdio
-#       command: npx
-#       args: ["-y", "@agentclientprotocol/codex-acp@1.7.0"]
-
 inherit_defaults: true
 "#;
 
@@ -1035,24 +1018,22 @@ mod tests {
         assert!(cfg.server.skip_auth);
     }
 
-    /// Regression: the `mcp_servers:` and `agents:` blocks in
-    /// `STARTER_CONFIG` are commented out by default, but if a user
-    /// uncomments them the result must still parse against the current
-    /// `Config` schema. This test strips the leading `# ` from those
-    /// blocks and reparses; future schema drift fails CI here rather
-    /// than fails the next user's `bro init`.
+    /// Regression: the `mcp_servers:` block in `STARTER_CONFIG` is
+    /// commented out by default, but if a user uncomments it the result
+    /// must still parse against the current `Config` schema. This test
+    /// strips the leading `# ` from that block and reparses; future schema
+    /// drift fails CI here rather than fails the next user's `bro init`.
     #[test]
-    fn starter_config_parses_with_mcp_and_agents_examples_uncommented() {
+    fn starter_config_parses_with_mcp_example_uncommented() {
         let uncommented: String = STARTER_CONFIG
             .lines()
             .map(|line| {
-                // Uncomment any line inside the mcp_servers: / agents:
-                // blocks. Those blocks are characterised by lines that
-                // start with "# " followed by either the block-header
-                // keyword or a key-value pair shaped like YAML.
+                // Uncomment any line inside the mcp_servers: block. It is
+                // characterised by lines that start with "# " followed by
+                // either the block-header keyword or a key-value pair
+                // shaped like YAML.
                 let trimmed = line.trim_start();
                 if trimmed.starts_with("# mcp_servers:")
-                    || trimmed.starts_with("# agents:")
                     || trimmed.starts_with("#   ")
                     || trimmed.starts_with("#     ")
                     || trimmed.starts_with("#       ")
@@ -1075,11 +1056,6 @@ mod tests {
             !cfg.mcp_servers.is_empty(),
             "mcp_servers block should land as parsed entries; got: {:?}",
             cfg.mcp_servers.keys().collect::<Vec<_>>()
-        );
-        assert!(
-            !cfg.agents.is_empty(),
-            "agents block should land as parsed entries; got: {:?}",
-            cfg.agents.keys().collect::<Vec<_>>()
         );
     }
 

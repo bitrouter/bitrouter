@@ -267,11 +267,6 @@ impl AppBuilder {
                 .policy
                 .validate()
                 .map_err(crate::gateway::error::BitrouterError::bad_request)?;
-            if let Some(pricing) = &runtime.pricing {
-                pricing
-                    .validate()
-                    .map_err(crate::gateway::error::BitrouterError::bad_request)?;
-            }
         }
         self.language_model.decision_model = self.decision_model.clone();
         let language_model = if self.language_model.is_configured() {

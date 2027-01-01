@@ -498,7 +498,6 @@ async fn assemble_app(
                 model: decision.model.clone(),
                 executor: Arc::new(executor),
                 policy: decision.policy.clone(),
-                pricing: decision.pricing.clone(),
             })
         })
         .transpose()?;
