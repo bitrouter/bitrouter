@@ -21,17 +21,14 @@
 - **跨响应的 turn 里，每个调用的结果都随输出携带。** 公开的 item 带不下完整结果时，用加密内容携带。
 - **Chat Completions 保留整轮交还。** 它没有表达路由自有调用的形式。混合轮的新行为只用于 Responses 和 Messages。见[第 5.8 节](#58-调用方执行的工具)。
 - **崩溃后重发在途的模型请求，并照常计费。** 次数由崩溃循环保护限制。见[第 5.10 节](#510-恢复)。
+- **对话记录和事件使用 `bitrouter-ai` 的类型。** provider 内容原样保留，不经过 fxEngine 那样的有损语义事件。thinking 签名、加密的 reasoning 和原生 item 因此可以重放。
+- **steer 不截断正在输出的回复。** 它在下一次模型请求时放入。被截断的 reasoning item 无法重放。
+- **工具可以读取它所在 step 之前的对话快照。** 快照只读。`fork_turns` 发生在父 agent 的 turn 中途，此时不能导出 checkpoint，所以用它作为子 agent 的起点。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
 
-以下是本文的**建议**，还不是已采纳的决定：
-
-- 对话记录和事件使用 `bitrouter-ai` 的类型，原样保留 provider 内容，而不是 fxEngine 的有损语义事件。
-- steer 不打断正在输出的回复。
-- 工具可以读取它所在 step 之前的对话快照。
-
-具体 review 项见 [第 11 节](#11-review-决策清单)。
+尚未决定的项见[第 11 节](#11-review-决策清单)。
 
 ## 2. 当前实现与差距
 
@@ -455,9 +452,6 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | # | 问题 | 建议 |
 | --- | --- | --- |
 | R1 | fxEngine 的引擎层 handoff 不再写任何记录，文档没有说明之后的 `resume` 怎么把它和崩溃分开。 | 写一条 `turn_handed_off`，之后的 `resume` 不计为崩溃，也不告诉模型。 |
-| R2 | 事件和记录是否使用 `bitrouter-ai` 的类型并原样保留 provider 内容。 | 是。thinking 签名、加密的 reasoning 和原生 item 不能经过有损的语义事件。 |
-| R3 | steer 是否像 fxEngine 那样截断正在输出的回复。 | 不截断。被截断的 reasoning item 无法重放。将来若要打断，粒度是当前 item 结束。 |
-| R4 | `fork_turns` 发生在父 agent 的 turn 中途，此时不能导出 checkpoint。 | 工具上下文提供这个 step 之前的只读对话快照。 |
 | R5 | 同一个 turn 跨多个响应时，`max_model_turns` 怎么计。 | 按 turn 计。需要按响应限制时由网关在 `step_end` 上计数并 yield。 |
 | R7 | journal 记录的版本字段用什么形式。 | 每条记录带 `spec_version`；beta 期间只读当前版本。 |
 | R8 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
