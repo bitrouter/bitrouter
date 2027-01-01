@@ -591,6 +591,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [File inputs](file-inputs.md)
 - [Managed file resources](managed-files.md) — persisted originals, native inline inputs and tenant Executions.
 - [Managed files design proposal](managed-files-proposal.md) — design decisions and acceptance scope.
+- [Runtime contract design proposal](runtime-proposal.md) — proposed engine, journal and recovery contract; not shipped behavior.
 - [Configuration-state comparison](configuration-state.md)
 - [Compiled extensions and request checks](extensions.md)
 - [Observation and export](observability.md)
