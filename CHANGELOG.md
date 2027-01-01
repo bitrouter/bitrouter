@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.10](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.9...v1.0.0-beta.10)
+
+
+### ⛰️ Features
+
+- *(gateway)* Pass Resumable Messages through ([#1199](https://github.com/bitrouter/bitrouter/pull/1199)) - ([6bddbd6](https://github.com/bitrouter/bitrouter/commit/6bddbd6f9710a51302f6020219e17d91812fab8f))
+
+### 🐛 Bug Fixes
+
+- *(ai)* Keep native Messages stop fields ([#1195](https://github.com/bitrouter/bitrouter/pull/1195)) - ([b92083a](https://github.com/bitrouter/bitrouter/commit/b92083a92562d6581e33f20b6e8f05e5cd554ecc))
+- *(gateway)* Refuse Anthropic message threads ([#1200](https://github.com/bitrouter/bitrouter/pull/1200)) - ([141ebd2](https://github.com/bitrouter/bitrouter/commit/141ebd2da05dae9e13c7b8b88e4c2bad6892c34c))
+
+### 🚜 Refactor
+
+- *(config)* [**breaking**] Remove retired config and split plugins ([#1201](https://github.com/bitrouter/bitrouter/pull/1201)) - ([d0fd0f7](https://github.com/bitrouter/bitrouter/commit/d0fd0f7c91ab261f949546ccd8fe52eafbe30c02))
+
+
 ### Added
 
 - Anthropic's Resumable Messages beta works through the gateway when client and
