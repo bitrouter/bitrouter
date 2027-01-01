@@ -130,6 +130,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `computer_call` was receipted with `finish_reason: stop`, unlike the
   codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
   `conversion::protocol::responses::has_client_call`.
+- Messages requests with Anthropic's `thread` field now fail with HTTP 400 and
+  `thread_unsupported_request` before any provider is called. Previously the
+  field was forwarded or dropped. A continued thread then failed with HTTP 502,
+  or was answered from its last message alone after a fallback or on another
+  protocol. Tool runners in the official SDKs, which use threads by default,
+  recover by sending the full conversation.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 
