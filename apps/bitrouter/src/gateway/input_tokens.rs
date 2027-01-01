@@ -344,7 +344,7 @@ impl LocalCounter {
         resolution.prefs.inbound_protocol = Some(protocol.api());
         // Reject account rotation, including file-only requests whose content
         // cannot establish affinity to a different provider account.
-        resolution.prefs.provider_file_reference = true;
+        resolution.prefs.account_bound = true;
         let chain = self
             .routing
             .route_chain(&resolution.clean_model, &resolution.prefs, context.caller())

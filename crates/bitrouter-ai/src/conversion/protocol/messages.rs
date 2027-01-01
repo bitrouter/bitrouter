@@ -33,9 +33,10 @@ use crate::conversion::protocol::{
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
     ApiProtocol, CacheCreation, Content, DataContent, FinishReason, GenerateResult,
-    GenerationParams, Message, NativeReasoning, Prompt, ProviderMetadata, ResponseFormat, Role,
-    Source, StopDetails, StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart,
-    ToolResultOutput, Usage, UsageOrigin, provider_namespace, set_provider_metadata,
+    GenerationParams, Message, MessagesResumptionMark, NativeReasoning, Prompt, ProviderMetadata,
+    ResponseFormat, Role, Source, StopDetails, StreamPart, Tool, ToolCallBoundary, ToolChoice,
+    ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin, provider_namespace,
+    set_provider_metadata,
 };
 
 /// The metadata key, within the `anthropic` namespace, under which a block /
@@ -201,7 +202,7 @@ fn apply_cache_control(target: &mut serde_json::Value, meta: &ProviderMetadata) 
 /// `anthropic.toolExtra` so [`apply_tool_extra`] can restore them on render. A
 /// no-op when `extra` is empty, so tools that carry nothing extra produce
 /// byte-identical metadata to before.
-fn set_tool_extra(meta: &mut ProviderMetadata, extra: HashMap<String, serde_json::Value>) {
+fn set_tool_extra(meta: &mut ProviderMetadata, extra: serde_json::Map<String, serde_json::Value>) {
     if extra.is_empty() {
         return;
     }
@@ -209,7 +210,7 @@ fn set_tool_extra(meta: &mut ProviderMetadata, extra: HashMap<String, serde_json
         meta,
         PROVIDER_ID_ANTHROPIC,
         ANTHROPIC_TOOL_EXTRA,
-        serde_json::Value::Object(extra.into_iter().collect()),
+        serde_json::Value::Object(extra),
     );
 }
 
@@ -417,7 +418,7 @@ fn parse_messages_tool(mut t: MessagesTool) -> Option<Tool> {
     // metadata slot so it round-trips and is not re-rendered as opaque `args`.
     // <https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching>
     let mut provider_metadata = ProviderMetadata::new();
-    if let Some(cc) = t.extra.remove("cache_control") {
+    if let Some(cc) = t.extra.shift_remove("cache_control") {
         set_provider_metadata(
             &mut provider_metadata,
             PROVIDER_ID_ANTHROPIC,
@@ -431,7 +432,7 @@ fn parse_messages_tool(mut t: MessagesTool) -> Option<Tool> {
         return Some(Tool::ProviderDefined {
             id: format!("{PROVIDER_ID_ANTHROPIC}.{kind}"),
             name: t.name.unwrap_or_else(|| kind.clone()),
-            args: serde_json::Value::Object(t.extra.into_iter().collect()),
+            args: serde_json::Value::Object(t.extra),
             provider_metadata,
         });
     }
@@ -1485,7 +1486,7 @@ impl InboundAdapter for MessagesDialect {
             if !oc_extra.is_empty() {
                 extra.insert(
                     "output_config".to_string(),
-                    serde_json::Value::Object(oc_extra.into_iter().collect()),
+                    serde_json::Value::Object(oc_extra),
                 );
             }
         }
@@ -1607,6 +1608,13 @@ impl InboundAdapter for MessagesDialect {
         if let Some(container) = native.and_then(|fields| fields.get(native_blocks::CONTAINER)) {
             body.insert("container".into(), container.clone());
         }
+        // Shown to the user only: a client resumes with the token alone.
+        // <https://platform.claude.com/docs/en/build-with-claude/resumption-responses#response-fields>
+        if let Some(incomplete) =
+            native.and_then(|fields| fields.get(native_blocks::INCOMPLETE_CONTENT))
+        {
+            body.insert("incomplete_content".into(), incomplete.clone());
+        }
         Ok(serde_json::Value::Object(body))
     }
 
@@ -1626,6 +1634,8 @@ impl InboundAdapter for MessagesDialect {
             usage_unavailable: false,
             tool_tail: DeferredToolTail::default(),
             pending_native: serde_json::Map::new(),
+            replayed: None,
+            incomplete: false,
         })
     }
 }
@@ -1971,6 +1981,14 @@ impl OutboundAdapter for MessagesDialect {
                 PROVIDER_ID_ANTHROPIC,
                 native_blocks::CONTAINER,
                 container.clone(),
+            );
+        }
+        if let Some(incomplete) = body.get("incomplete_content").filter(|v| v.is_array()) {
+            set_provider_metadata(
+                &mut provider_metadata,
+                PROVIDER_ID_ANTHROPIC,
+                native_blocks::INCOMPLETE_CONTENT,
+                incomplete.clone(),
             );
         }
         Ok(GenerateResult {
@@ -2893,6 +2911,8 @@ struct MessagesStreamDecoder {
     /// to the emitted [`StreamPart::ReasoningEnd`] (reasoning continuity — without
     /// it a replayed thinking block is unsigned and Anthropic rejects it).
     block_signatures: HashMap<usize, String>,
+    /// The last `replayed` value reported on a content delta.
+    replayed: Option<bool>,
     /// Exact provider usage object from `message_start`, retained separately
     /// so the final raw evidence can include both lifecycle fragments.
     initial_usage_raw: Option<Box<serde_json::Value>>,
@@ -3266,6 +3286,13 @@ impl StreamDecoder for MessagesStreamDecoder {
             "content_block_delta" => {
                 let index = json.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
                 let delta = json.get("delta");
+                if let Some(replayed) = json.get("replayed").and_then(|r| r.as_bool())
+                    && self.replayed.replace(replayed) != Some(replayed)
+                {
+                    parts.push(StreamPart::MessagesResumption {
+                        mark: MessagesResumptionMark::Replayed { replayed },
+                    });
+                }
                 match delta.and_then(|d| d.get("type")).and_then(|t| t.as_str()) {
                     Some("citations_delta") => {
                         let index = messages_block_index(&json)
@@ -3358,7 +3385,17 @@ impl StreamDecoder for MessagesStreamDecoder {
                 // A final tool block can be cut off by the turn's stop
                 // reason. Earlier block stops are independent boundaries.
                 let index = json.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
-                match self.block_kinds.get(&index).copied() {
+                // The turn paused inside this block. A resuming request replays
+                // it, so its partial form is display output and never a
+                // finished reasoning block or tool call.
+                let incomplete = json["incomplete"] == true;
+                let kind = self.block_kinds.get(&index).copied();
+                if incomplete && matches!(kind, Some(BlockKind::Text | BlockKind::Thinking)) {
+                    parts.push(StreamPart::MessagesResumption {
+                        mark: MessagesResumptionMark::Incomplete,
+                    });
+                }
+                match kind {
                     Some(BlockKind::Text) => parts.push(StreamPart::TextEnd {
                         id: index.to_string(),
                     }),
@@ -3366,7 +3403,9 @@ impl StreamDecoder for MessagesStreamDecoder {
                         let signature = self.block_signatures.remove(&index);
                         let text = self.block_thinking.remove(&index);
                         let native = text
-                            .filter(|_| signature.as_ref().is_none_or(String::is_empty))
+                            .filter(|_| {
+                                !incomplete && signature.as_ref().is_none_or(String::is_empty)
+                            })
                             .map(|text| {
                                 NativeReasoning::Messages(
                                     serde_json::json!({"type":"thinking","thinking":text}),
@@ -3384,14 +3423,17 @@ impl StreamDecoder for MessagesStreamDecoder {
                             .ok_or_else(|| {
                                 invalid_tool_stream("Messages tool block stop has no open block")
                             })?;
-                        if self.last_block_index == Some(index) {
+                        if incomplete {
+                            parts.extend(self.tool_end(&id, false));
+                        } else if self.last_block_index == Some(index) {
                             self.last_tool_stop = Some(id);
                         } else {
                             parts.extend(self.tool_end(&id, true));
                         }
                     }
                     Some(BlockKind::ServerToolUse) => {
-                        if let Some(call) = self.server_calls.remove(&index) {
+                        if let Some(call) = self.server_calls.remove(&index).filter(|_| !incomplete)
+                        {
                             parts.push(StreamPart::ServerToolCall {
                                 id: call.id,
                                 name: call.name,
@@ -3644,7 +3686,9 @@ struct MessagesStreamEncoder {
     /// rejects any block that is not signed by Anthropic. Non-Anthropic
     /// reasoning has no valid signature, so it must not be exposed as a
     /// `thinking` block on this wire.
-    pending_reasoning: Option<String>,
+    ///
+    /// Each run of deltas keeps the `replayed` value it arrived with.
+    pending_reasoning: Option<Vec<(Option<bool>, String)>>,
     pending_usage: Option<Usage>,
     usage_unavailable: bool,
     tool_tail: DeferredToolTail,
@@ -3652,6 +3696,10 @@ struct MessagesStreamEncoder {
     /// `container` and the stop fields), emitted on the terminal
     /// `message_delta` where Anthropic reports them.
     pending_native: serde_json::Map<String, serde_json::Value>,
+    /// The `replayed` value of the text and thinking deltas being encoded.
+    replayed: Option<bool>,
+    /// The next block end closes a block the turn paused in.
+    incomplete: bool,
 }
 
 /// Messages emits serial content blocks. Release the ready prefix in source
@@ -3840,12 +3888,34 @@ impl MessagesStreamEncoder {
         }
     }
 
+    /// A delta of the open block, with the `replayed` value it arrived with.
+    fn delta(&self, replayed: Option<bool>, delta: serde_json::Value) -> SseFrame {
+        let mut data = serde_json::json!({
+            "type": "content_block_delta",
+            "index": self.block_index,
+            "delta": delta,
+        });
+        if let Some(replayed) = replayed {
+            data["replayed"] = replayed.into();
+        }
+        Self::ev("content_block_delta", data)
+    }
+
+    /// The stop of the current block, marked when the turn paused inside it.
+    fn block_stop(&mut self) -> SseFrame {
+        let mut data = serde_json::json!({
+            "type": "content_block_stop",
+            "index": self.block_index,
+        });
+        if std::mem::take(&mut self.incomplete) {
+            data["incomplete"] = true.into();
+        }
+        Self::ev("content_block_stop", data)
+    }
+
     fn close_block(&mut self, frames: &mut Vec<SseFrame>) {
         if self.block_open {
-            frames.push(Self::ev(
-                "content_block_stop",
-                serde_json::json!({ "type": "content_block_stop", "index": self.block_index }),
-            ));
+            frames.push(self.block_stop());
             self.block_open = false;
             self.block_kind = None;
             self.text_id = None;
@@ -3909,23 +3979,28 @@ impl MessagesStreamEncoder {
 
     fn begin_reasoning_buffer(&mut self, frames: &mut Vec<SseFrame>) {
         self.close_block(frames);
-        self.pending_reasoning = Some(String::new());
+        self.pending_reasoning = Some(Vec::new());
     }
 
     fn push_reasoning_delta(&mut self, frames: &mut Vec<SseFrame>, text: &str) {
         if self.pending_reasoning.is_none() {
             self.begin_reasoning_buffer(frames);
         }
-        if let Some(buffer) = &mut self.pending_reasoning {
-            buffer.push_str(text);
+        if let Some(runs) = &mut self.pending_reasoning {
+            match runs.last_mut() {
+                Some((replayed, run)) if *replayed == self.replayed => run.push_str(text),
+                _ => runs.push((self.replayed, text.to_owned())),
+            }
         }
     }
 
     fn flush_reasoning_buffer(&mut self, frames: &mut Vec<SseFrame>, signature: Option<&str>) {
-        let Some(text) = self.pending_reasoning.take() else {
+        let Some(runs) = self.pending_reasoning.take() else {
             return;
         };
-        if signature.is_none() && self.dialect != MessagesDialect::Deepseek {
+        // A client never sends a block marked incomplete back, so an unsigned
+        // one is safe to show.
+        if signature.is_none() && self.dialect != MessagesDialect::Deepseek && !self.incomplete {
             return;
         }
         frames.push(Self::ev(
@@ -3936,30 +4011,19 @@ impl MessagesStreamEncoder {
                 "content_block": { "type": "thinking", "thinking": "" },
             }),
         ));
-        if !text.is_empty() {
-            frames.push(Self::ev(
-                "content_block_delta",
-                serde_json::json!({
-                    "type": "content_block_delta",
-                    "index": self.block_index,
-                    "delta": { "type": "thinking_delta", "thinking": text },
-                }),
+        for (replayed, text) in runs.into_iter().filter(|(_, text)| !text.is_empty()) {
+            frames.push(self.delta(
+                replayed,
+                serde_json::json!({ "type": "thinking_delta", "thinking": text }),
             ));
         }
         if let Some(signature) = signature {
-            frames.push(Self::ev(
-                "content_block_delta",
-                serde_json::json!({
-                    "type": "content_block_delta",
-                    "index": self.block_index,
-                    "delta": { "type": "signature_delta", "signature": signature },
-                }),
+            frames.push(self.delta(
+                self.replayed,
+                serde_json::json!({ "type": "signature_delta", "signature": signature }),
             ));
         }
-        frames.push(Self::ev(
-            "content_block_stop",
-            serde_json::json!({ "type": "content_block_stop", "index": self.block_index }),
-        ));
+        frames.push(self.block_stop());
         self.block_index += 1;
     }
 
@@ -4114,6 +4178,10 @@ impl MessagesStreamEncoder {
                     self.pending_native.extend(fields.clone());
                 }
             }
+            StreamPart::MessagesResumption { mark } => match mark {
+                MessagesResumptionMark::Replayed { replayed } => self.replayed = Some(*replayed),
+                MessagesResumptionMark::Incomplete => self.incomplete = true,
+            },
             StreamPart::File { .. } => {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.
@@ -4155,13 +4223,9 @@ impl MessagesStreamEncoder {
                         }),
                     ));
                 }
-                frames.push(Self::ev(
-                    "content_block_delta",
-                    serde_json::json!({
-                        "type": "content_block_delta",
-                        "index": self.block_index,
-                        "delta": { "type": "text_delta", "text": text },
-                    }),
+                frames.push(self.delta(
+                    self.replayed,
+                    serde_json::json!({ "type": "text_delta", "text": text }),
                 ));
             }
             StreamPart::ReasoningDelta { text, .. } => {
@@ -4307,7 +4371,10 @@ impl MessagesStreamEncoder {
                     {
                         return Err(invalid_tool_stream("citation has no matching text block"));
                     }
-                    frames.push(Self::ev("content_block_delta",serde_json::json!({"type":"content_block_delta", "index":self.block_index,"delta":{"type":"citations_delta","citation":citation}})));
+                    frames.push(self.delta(
+                        self.replayed,
+                        serde_json::json!({ "type": "citations_delta", "citation": citation }),
+                    ));
                     return Ok(());
                 }
                 self.pending_reasoning = None;
@@ -4410,7 +4477,12 @@ impl StreamEncoder for MessagesStreamEncoder {
             } = part
             {
                 let content = Content::Reasoning {
-                    text: self.pending_reasoning.clone().unwrap_or_default(),
+                    text: self
+                        .pending_reasoning
+                        .iter()
+                        .flatten()
+                        .map(|(_, text)| text.as_str())
+                        .collect(),
                     provider_metadata: Default::default(),
                     native: Some(native.clone()),
                 };

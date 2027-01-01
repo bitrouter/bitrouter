@@ -165,6 +165,7 @@ fn part_family(part: &StreamPart) -> Option<OutputFamily> {
         | StreamPart::UsageUnavailable
         | StreamPart::ResponseStarted { .. }
         | StreamPart::ResponseMetadata { .. }
+        | StreamPart::MessagesResumption { .. }
         | StreamPart::ResponseCompleted { .. }
         | StreamPart::Finish { .. } => return None,
     })
@@ -1060,6 +1061,7 @@ impl VideoTurnCommitment {
             | StreamPart::UsageUnavailable
             | StreamPart::ResponseStarted { .. }
             | StreamPart::ResponseMetadata { .. }
+            | StreamPart::MessagesResumption { .. }
             | StreamPart::ResponseCompleted { .. }
             | StreamPart::Finish { .. } => {}
             _ => self.valid = false,
