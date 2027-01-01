@@ -10,7 +10,8 @@
 已经确定：
 
 - **BRO 整体退役。** 不只是替换它的循环，应用本身废除。
-- **服务端循环抽成独立的 `bitrouter-runtime` crate。** 它取代网关内部的 server tool loop。
+- **服务端循环抽成独立的 runtime。** 它取代网关内部的 server tool loop。本文称它为 `bitrouter-runtime`。
+- **runtime 的包形式在实现完成后决定。** 实现期间不新增 crates.io 包。代码按[第 4 节](#4-分层与所有权)的边界组织，之后可以原样抽出。
 - **功能集以 fxEngine 为准。** 支持 fxEngine 的全部对话控制功能，移除现有循环里 fxEngine 不支持的功能。
 - **目标消费者是 OpenAI Multi-agent。** Anthropic Message threads 暂不在本文范围内。
 - **调用方执行的工具只用 fxEngine 已有的功能表达。** runtime 不区分工具归谁，也不为此增加停止原因。见[第 5.8 节](#58-调用方执行的工具)。
@@ -441,7 +442,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 - **现有的内联 server tool。** 普通的 Chat、Messages 和 Responses 请求继续支持 MCP、web search、web fetch、advisor、subagent 和 fusion。它们成为无 journal engine 上的宿主工具，配置格式不变。
 - **可观察的变化。** Responses 和 Messages 上混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
-- **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要。
+- **包策略。** runtime 的包形式在实现完成后决定，实现期间不新增 crates.io 包。之后如果要发布，需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要。
 - **BRO 退役。** 它是一个独立的变更：移除应用、[BRO 行为规范](../bro/README.md)、发布配置、更新通道和 skill 里的引用。本文只声明 runtime 不承接 BRO 的本地功能。
 - **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试，每项功能与它的消费者在同一个变更里落地。
 
@@ -470,5 +471,4 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | # | 问题 | 建议 |
 | --- | --- | --- |
-| R8 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
-| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。已验证（2027-01-01）：DeepSeek 的 Chat Completions 和 Messages 格式端点接受改写后的 ID，带 reasoning 或带签名的 thinking 时也接受。未验证：OpenAI 和 Anthropic 自己的端点。 |
+| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。已验证（2027-01-01）：OpenAI 的 Responses（`gpt-5.4-mini` 带加密 reasoning，`gpt-6.2-sol`）和 Chat Completions 接受改写后的 ID，连 item ID 一起改写或去掉时也接受；DeepSeek 的 Chat Completions 和 Messages 格式端点接受，带 reasoning 或带签名的 thinking 时也接受。未验证：Anthropic 自己的端点。它的当前模型把 thinking 块绑定到此前的 `system`、`tools` 和全部消息（[prefix checks](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)），所以改写必须从第一次重放起保持一致，网关从同一段历史重建出的上游请求也必须与首次发送时相同。 |
