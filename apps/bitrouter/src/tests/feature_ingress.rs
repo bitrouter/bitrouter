@@ -68,6 +68,7 @@ async fn unknown_commands_reject_without_reading_inputs_or_creating_state() -> R
         &["claude", "--check"],
         &["codex", "--check"],
         &["threads", "list"],
+        &["agents", "list"],
         &["agents", "check", "codex-acp"],
         &["agents", "sessions"],
         &["acp", "serve", "--agent", "codex-acp"],

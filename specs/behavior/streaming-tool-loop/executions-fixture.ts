@@ -3,7 +3,7 @@ import { createServer, request, type Server } from "node:http";
 import { once } from "node:events";
 import type { Protocol } from "./harness";
 
-const VERSION = "control/1.0.0-beta.3";
+const VERSION = "control/1.0.0-beta.4";
 
 export async function provision(
   control: string,

@@ -1,12 +1,19 @@
 # Control HTTP API
 
-Status: **proposed, `control/1.0.0-beta.3`**.
+Status: **proposed, `control/1.0.0-beta.4`**.
 
 Control is the authenticated management interface of a BitRouter installation.
 It uses a separate listener and explicit management credentials. Inference and
 execution requests use the inference listener. The URL prefix is
 `/v1beta/control`. The contract version is independent of the server build,
 process instance, configuration generation, and individual resource revisions.
+
+Beta.4 removes the `agents_list` action, its `/diagnostics/agents` route and the
+agents report. The gateway has no agent configuration to report. BRO owns agent
+inventory through `bro acp list`. Other actions keep their shapes. Discovery
+requires an exact version, so upgrade control clients and the server together.
+A beta.3 client refuses a beta.4 server, and a beta.4 client refuses a beta.3
+server. Stored credentials and grants do not change.
 
 Beta.3 extends the closed tenant credential permission grammar with
 `files.read` and `files.write`. Old beta.2 requests/discovery are not accepted
@@ -26,13 +33,13 @@ carry `Cache-Control: no-store`.
 | GET | `/capabilities` | Caller-scoped action descriptors, resources, limits and server identity |
 | GET | `/status` | Host status and routing summary |
 | GET | `/diagnostics/configuration` | Live configuration state and reload generation |
-| GET | `/diagnostics/models`, `/diagnostics/providers`, `/diagnostics/requests`, `/diagnostics/telemetry`, `/diagnostics/agents` | Typed diagnostic reports |
+| GET | `/diagnostics/models`, `/diagnostics/providers`, `/diagnostics/requests`, `/diagnostics/telemetry` | Typed diagnostic reports |
 | GET | `/diagnostics/policies/status`, `/diagnostics/policies/show` | Policy inventory or named policy report |
 | POST | `/diagnostics/route-preview` | Read-only route preview |
 | POST | `/reload` | Submit a guarded host reload |
 | GET | `/operations/{request_id}?instance={instance}` | Read a reload result within the original credential and process scope |
 
-Discovery returns `spec_version: "control/1.0.0-beta.3"`. Clients MUST reject
+Discovery returns `spec_version: "control/1.0.0-beta.4"`. Clients MUST reject
 discovery with a missing or unsupported version before dispatching a control
 action. An action descriptor supplies its HTTP method, absolute path, input/output
 JSON schemas and required scope. Its integer version identifies the installed
@@ -77,7 +84,7 @@ JSON errors use this envelope.
 
 ```json
 {
-  "spec_version": "control/1.0.0-beta.3",
+  "spec_version": "control/1.0.0-beta.4",
   "error": {
     "code": "scope_denied",
     "message": "required control scope is not granted"
@@ -103,7 +110,6 @@ instance or generation receives 409. Expired reload results receive 410.
 | `observe_status` | 1 | `control:read` |
 | `policy_status` | 2 | `control:read` |
 | `policy_show` | 2 | `control:read` |
-| `agents_list` | 1 | `control:read` |
 | `reload` | 2 | `control:reload` |
 
 `PolicyReport` includes `view`, `availability`, nullable `source_digest`,
@@ -144,7 +150,7 @@ one, or a null source is also 400 `invalid_request`.
 
 ```json
 {
-  "spec_version": "control/1.0.0-beta.3",
+  "spec_version": "control/1.0.0-beta.4",
   "installation_id": "inst-1",
   "operation_id": "platform-anthropic-1",
   "expected_revision": null,
@@ -207,7 +213,7 @@ permission, resource scope and expiry.
 
 The following paths are relative to `/v1beta/control`.
 Except for upstream credential writes and exact resource revocation, tenant
-writes use `{"spec_version":"control/1.0.0-beta.3","input":{...}}`. The
+writes use `{"spec_version":"control/1.0.0-beta.4","input":{...}}`. The
 [wire schema](wire.schema.json) defines the envelopes and upstream credential
 commands. Command inputs retain the immutable identity and comparison fields
 in their underlying [tenancy DTOs](../../../crates/bitrouter-ai/src/tenancy).

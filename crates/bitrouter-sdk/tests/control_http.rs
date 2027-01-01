@@ -118,7 +118,7 @@ fn capabilities(instance: &str, actions: &[Action]) -> Value {
         );
     }
     json!({
-        "spec_version": "control/1.0.0-beta.3",
+        "spec_version": "control/1.0.0-beta.4",
         "server_version": "fixture", "server_instance_id": instance,
         "action_descriptors": descriptors,
         "scopes": ["control:read", "control:reload"],
@@ -194,9 +194,6 @@ async fn call_action(client: &ControlClient, action: Action) -> bitrouter_sdk::e
         Action::Observe => {
             client.observe().await?;
         }
-        Action::Agents => {
-            client.agents().await?;
-        }
         Action::PolicyStatus => {
             client.policy(&PolicyInput::default()).await?;
         }
@@ -224,7 +221,6 @@ async fn direct_actions_never_fall_back_to_unversioned_names_or_wrong_grants() -
         Action::Requests,
         Action::Providers,
         Action::Observe,
-        Action::Agents,
         Action::PolicyStatus,
         Action::PolicyShow,
         Action::Reload,
@@ -304,7 +300,7 @@ async fn incompatible_protocol_descriptors_and_scopes_prevent_dispatch() -> Test
             0 => assert!(matches!(
                 result,
                 Err(Error::ControlProtocolVersion { server, client })
-                    if server == "control/9.0.0" && client == "control/1.0.0-beta.3"
+                    if server == "control/9.0.0" && client == "control/1.0.0-beta.4"
             )),
             _ => assert!(matches!(
                 result,
@@ -325,7 +321,7 @@ async fn boot_changes_and_authorization_errors_invalidate_cached_capabilities() 
             Reply {
                 status: 401,
                 headers: vec![],
-                body: json!({"spec_version":"control/1.0.0-beta.3","error":{"code":"unauthorized","message":"expired"}}).to_string(),
+                body: json!({"spec_version":"control/1.0.0-beta.4","error":{"code":"unauthorized","message":"expired"}}).to_string(),
             }
         } else {
             let mut reply = Reply::json(json!({"running": true, "providers": []}));

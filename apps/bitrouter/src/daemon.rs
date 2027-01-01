@@ -30,7 +30,6 @@ use crate::reload::{ReloadAdmissionError, ReloadReservation};
 use bitrouter_ai::control::reload::{ReloadReport, ReloadState};
 use {
     crate::actions::administration::Administration,
-    bitrouter_ai::control::administration::AgentsReport,
     bitrouter_ai::control::administration::ObserveReport,
     bitrouter_ai::control::administration::PolicyInput,
     bitrouter_ai::control::administration::PolicyReport,
@@ -242,7 +241,6 @@ pub enum DaemonCommand {
 #[serde(tag = "inspection", rename_all = "snake_case")]
 pub enum DaemonInspection {
     Providers,
-    Agents,
     Observe,
     Policy { input: PolicyInput },
 }
@@ -252,7 +250,6 @@ pub enum DaemonInspection {
 #[serde(tag = "kind", content = "report", rename_all = "snake_case")]
 pub enum DaemonInspectionReport {
     Providers(ProvidersReport),
-    Agents(AgentsReport),
     Observe(ObserveReport),
     Policy(PolicyReport),
 }
@@ -1079,9 +1076,6 @@ async fn inspection_response(
     match inspection {
         DaemonInspection::Providers => DaemonResponse::Inspection {
             report: DaemonInspectionReport::Providers(administration.providers()),
-        },
-        DaemonInspection::Agents => DaemonResponse::Inspection {
-            report: DaemonInspectionReport::Agents(administration.agents()),
         },
         DaemonInspection::Observe => DaemonResponse::Inspection {
             report: DaemonInspectionReport::Observe(administration.observe()),

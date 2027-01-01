@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 use {
-    bitrouter_ai::control::administration::AgentsReport,
     bitrouter_ai::control::administration::ObserveReport,
     bitrouter_ai::control::administration::PolicyInput,
     bitrouter_ai::control::administration::PolicyReport,
@@ -99,17 +98,6 @@ pub struct Administration {
 impl Administration {
     pub fn providers(&self) -> ProvidersReport {
         providers(&self.routing.snapshot_config(), "live")
-    }
-
-    /// The gateway neither configures nor launches agents, so the inventory is
-    /// empty. BRO owns the adapter catalog.
-    pub fn agents(&self) -> AgentsReport {
-        AgentsReport {
-            skill_delivery: skill_delivery_paths(),
-            resolved_via: "live".into(),
-            readiness_checked: false,
-            agents: Vec::new(),
-        }
     }
 
     pub fn observe(&self) -> ObserveReport {
@@ -259,21 +247,4 @@ mod snapshot_tests {
         assert_eq!(active_after.source_digest, disk.source_digest);
         Ok(())
     }
-}
-
-pub fn skill_delivery_paths() -> std::collections::BTreeMap<String, String> {
-    [
-        ("native", "native_activation"),
-        (
-            "supervised_acp",
-            "local_prompt_instructions_when_negotiated",
-        ),
-        ("supervised_acp_mcp_origin", "unsupported"),
-        ("native_launcher", "unsupported"),
-        ("inference_only", "unsupported"),
-        ("transparent_or_standalone_acp", "unsupported"),
-    ]
-    .into_iter()
-    .map(|(path, mode)| (path.into(), mode.into()))
-    .collect()
 }

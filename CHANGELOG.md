@@ -14,10 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names, but had no other use for them. Configurations that still contain one
   now fail to load with an unknown field error, so delete these keys before
   upgrading. Move custom ACP adapters to a separate file and pass it with
-  `bro acp serve --config FILE`. `bitrouter agents list` and the control API's
-  agent diagnostic remain available and report no agents. Rust hosts lose the
-  `config::skills` and `config::agent` modules, `DecisionPricing` and the
-  matching struct fields.
+  `bro acp serve --config FILE`. Rust hosts lose the `config::skills` and
+  `config::agent` modules, `DecisionPricing` and the matching struct fields.
+- **Breaking:** remove `bitrouter agents list` and the control API route
+  `GET /v1beta/control/diagnostics/agents`. They only listed names from the
+  removed `agents` setting. Use `bro acp list` to inspect ACP adapters. The
+  Control contract moves to `control/1.0.0-beta.4`. Clients require an exact
+  version, so upgrade remote CLIs, SDK clients and the server together. The SDK
+  loses `ControlClient::agents`, `Action::Agents` and the agents report types.
 
 ### Fixed
 

@@ -347,11 +347,6 @@ enum Command {
         #[command(subcommand)]
         action: ProviderAction,
     },
-    /// Show connected agent instances; subcommands inspect catalog and run history.
-    Agents {
-        #[command(subcommand)]
-        action: AgentsAction,
-    },
     /// Manage upstream MCP configuration and explicitly check connections.
     Mcp {
         #[command(subcommand)]
@@ -438,17 +433,6 @@ enum McpAction {
     },
     #[command(flatten)]
     Config(crate::mcp_config::Command),
-}
-
-#[derive(Subcommand)]
-enum AgentsAction {
-    /// Inspect the agent catalog advertised through the service control API.
-    List {
-        #[arg(short, long)]
-        config: Option<PathBuf>,
-        #[arg(long)]
-        socket: Option<PathBuf>,
-    },
 }
 
 #[derive(Subcommand)]
@@ -1228,19 +1212,6 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
             )
             .await
         }
-        Command::Agents {
-            action: AgentsAction::List { config, socket },
-        } => {
-            let target = inspection_target(
-                remote_context.as_ref(),
-                cli.context.as_deref(),
-                config.as_deref(),
-                socket.as_deref(),
-            )
-            .await?;
-            output.emit(&target.agents().await?)?;
-            Ok(())
-        }
         Command::Mcp { action } => mcp_cmd(action, output).await,
         Command::Update {
             check,
@@ -1642,10 +1613,6 @@ fn remote_cli_leaf(command: &Command) -> Option<&'static str> {
         Command::Policy {
             action: PolicyAction::Show { .. },
         } => Some("policy show"),
-        Command::Agents {
-            action: AgentsAction::List { .. },
-            ..
-        } => Some("agents list"),
         _ => None,
     }
 }
@@ -1674,10 +1641,6 @@ fn remote_target_flags(command: &Command) -> Option<(Option<&Path>, Option<&Path
         | Command::Policy {
             action:
                 PolicyAction::Status { config, socket, .. } | PolicyAction::Show { config, socket, .. },
-        }
-        | Command::Agents {
-            action: AgentsAction::List { config, socket },
-            ..
         } => Some((config.as_deref(), socket.as_deref())),
         Command::Models { config, .. } => Some((config.as_deref(), None)),
         _ => None,
@@ -3346,7 +3309,6 @@ mod tests {
                 "--view",
                 "disk",
             ],
-            "agents list" => vec!["bitrouter", "--context", "workstation", "agents", "list"],
             _ => return None,
         };
         Some(args)
