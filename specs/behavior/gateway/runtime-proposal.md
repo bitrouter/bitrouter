@@ -17,7 +17,7 @@
 - **支持 `save_checkpoint`、`yield_at`、`withdraw` 和 `turn_id`。**
 - **steer 和压缩的机制归 runtime，策略归网关。**
 - **放宽 fxEngine 的两条限制。** `yield` 和 handoff 不要求 journal；对话可以从停在 turn 中途的历史打开。无状态请求靠它们工作。
-- **取代 [#1148](https://github.com/bitrouter/bitrouter/pull/1148) 的执行核心。** 只继承它在线协议上的决定、校验规则和测试用例。见[第 2.1 节](#21-未合并的编排器)和[第 9 节](#9-兼容迁移与流程)。
+- **线协议以官方 Multi-agent 指南为唯一基线。** 不以任何未发布的实现为依据。官方没有规定的部分由本文决定，见[第 8.1 节](#81-从公开历史重建)。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
@@ -43,22 +43,6 @@
 | advisor、subagent、fusion 通过[嵌套补全](../../../apps/bitrouter/src/gateway/pipeline/server_tools/nested.rs)各做一次模型调用 | 仍是宿主工具；需要多步时在工具内部开一个子 engine |
 | [入口](../../../apps/bitrouter/src/gateway/http.rs)拒绝 `multi_agent.enabled` | 由 runtime 之上的网关层实现，见[第 8 节](#8-multi-agent-的映射) |
 | BRO 用[检查点状态机](../../../apps/bro/src/checkpoint.rs)和 [runner](../../../apps/bro/src/runner.rs)自己实现持久循环 | 随 BRO 退役；“意图先于副作用”的语义由 journal 承担 |
-
-### 2.1 未合并的编排器
-
-[#1148](https://github.com/bitrouter/bitrouter/pull/1148)（分支头 `3575df8`）在应用内的 `orchestrator` 模块实现了 Multi-agent。
-它把整棵 agent 树存成一个 `Run`，存储、恢复、并发和对外投影都以 `Run` 为单位。本文不采用这个执行核心，原因是下面这些行为：
-
-| #1148 的行为 | 本文的对应 |
-| --- | --- |
-| 每次状态变化重写整份 `Run` 快照并落盘；`fork_turns: all` 复制父 agent 的历史，快照随 agent 数增长 | 每个对话一份只追加的 journal |
-| 重启后任何一个 agent 停在模型请求或工具途中，整个响应成为 `recovery_required`，不能再作为 parent | 按对话、按调用恢复，见[第 5.10 节](#510-恢复) |
-| 不区分可以安全重发的模型请求和只读工具 | 模型请求重发；`idempotent` 的调用用同一个 execution ID 重跑 |
-| 状态目录由一个进程独占，运行中的响应记在进程内存里 | 存储的 fencing 让另一个进程可以继续 |
-| 原有的 server tool loop 仍服务普通推理，编排路径另有一套派发 | 只有一个 engine |
-| 执行逻辑读写 Responses 的 JSON；只有 Responses 请求能进入 | 对话控制与线协议无关，线协议留在网关的适配层 |
-
-#1148 在线协议上的决定被继承，见[第 9 节](#9-兼容迁移与流程)。它原样保留 provider 内容的做法，对应本文的 R2。
 
 ## 3. 外部语义基线
 
@@ -390,10 +374,38 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | HTTP 响应完成的条件 | 树里每个运行中的 turn 都只剩在等外部结果的工具；网关放下它们 |
 | 放下时还没放入的 `send_message` | `withdraw` 之后回到邮箱 |
 | `response.inject` | 代理返回被注入的结果，turn 继续 |
-| `store: false` 加完整重放 | 从重放的 item 为每个 agent 打开对话，再 `resume` |
+| `store: false` 加完整重放 | 从重放的 item 为每个 agent 打开对话，再 `resume`，见[第 8.1 节](#81-从公开历史重建) |
 | `store: true` | 每个 agent 一个 journal；响应结束时保存 checkpoint |
 | 自动压缩 | 每个 engine 的历史替换钩子 |
 | `agent.agent_name` 归属 | 网关按 engine 给事件打标 |
+
+### 8.1 从公开历史重建
+
+`store: false` 的请求带着完整的公开历史。网关从它为每个 agent 打开一段对话，再 `resume`。
+官方指南只规定调用方原样重放完整的输出，包括归属、加密的 reasoning 和托管 item。怎样重建由服务端决定，下面是本文的建议。
+
+- **重建是纯数据处理。** 历史里的记录不派发模型请求，不运行工具。只有末尾的新输入和之后的 `resume` 能产生新的工作。
+- **历史不带权限。** 它由调用方提供。工具按当前调用方重新授权，预算按本次请求重新计数。
+- **含义不确定的历史被拒绝。** 它不降级为普通推理。
+
+| 历史里的内容 | 重建出的状态 |
+| --- | --- |
+| 带 `agent.agent_name` 的 item | 按原有顺序进入该 agent 的对话 |
+| 不带归属的输入 | 进入根 agent 的对话 |
+| 成功的 `spawn_agent` 调用和结果 | 一个子 agent，父节点是发出调用的 agent |
+| `fork_turns: all` | 子 agent 的起点是父 agent 在这次调用之前的对话 |
+| `agent_message` | 解密并校验所有者和方向之后，进入接收方的对话 |
+| `function_call_output` | 按 `call_id` 归到发出调用的 agent |
+| 没有结果的 `function_call` 或 `wait_agent` | 开放的 turn；这个调用有意图、没有结果 |
+| 压缩 item | 替换该 agent 在它之前的历史 |
+| agent 的最后一项是最终回复 | 没有开放的 turn |
+
+以下历史被拒绝：重复的 item ID 或调用 ID；结果找不到对应的调用；归属指向没有被成功创建的 agent；密文校验失败或方向不符；既没有新输入、也没有可以继续的 turn。
+
+重建要精确，网关的输出需要满足两条义务：
+
+- **`agent_message` 的位置就是它进入对话的位置。** 消息在被放入接收方的模型请求时输出，也就是 runtime 发出 `input` 事件的时候。响应结束时仍在邮箱里的消息排在最后输出。这样每个 agent 的 item 顺序就是它的对话顺序，重建不需要猜一条消息有没有送达。
+- **每个调用的结果都在公开输出里。** 缺结果的调用重放后是“有意图、没有结果”，幂等的工具会被重跑。结果不适合公开时，用加密内容携带。
 
 ## 9. 兼容、迁移与流程
 
@@ -401,13 +413,6 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - **可观察的变化。** 混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
 - **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要。
 - **BRO 退役。** 它是一个独立的变更：移除应用、[BRO 行为规范](../bro/README.md)、发布配置、更新通道和 skill 里的引用。本文只声明 runtime 不承接 BRO 的本地功能。
-- **取代 #1148。** 本文取代 [#1148](https://github.com/bitrouter/bitrouter/pull/1148) 的执行核心：`Run` 快照、调度循环、快照存储和它的模型接缝。继承的是协议上的决定，不是模块本身，因为这些模块直接读写 `Run`：
-  - 进入编排的条件、`OpenAI-Beta` 头的要求、所有权检查，以及读取、删除和取消的端点。
-  - `agent_message` 和协作文本的加密，绑定所有者和方向。
-  - 从公开历史重建的规则：纯数据处理，不重放历史动作，不认识的历史被拒绝而不是降级。产出从一个 `Run` 改为每个 agent 的起始对话。
-  - 流的投影规则：合并各 agent 的事件，重签 item 和调用的 ID，加上归属。输入从原生 Responses 事件改为 runtime 的事件。
-  - 六个动作的声明与参数校验、团队配置，以及工具按只读和独占分类的做法。
-- **#1156 的压缩。** [#1156](https://github.com/bitrouter/bitrouter/pull/1156) 叠在 #1148 的一个旧版本上。它的计数、阈值和摘要生成是网关的策略，接到[第 5.11 节](#511-历史替换)的钩子上；它对 `Run` 的原子提交随执行核心一起被取代。
 - **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试，每项功能与它的消费者在同一个变更里落地。
 
 ## 10. 验证
@@ -422,7 +427,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - 现有的[循环结束测试](../../../apps/bitrouter/src/gateway/pipeline/server_tools/loop_finish_tests.rs)和拼接器测试迁移到新实现上，作为行为基准。
 - [流式工具循环](../streaming-tool-loop/README.md)的行为套件保持通过。
 - Multi-agent 带端到端的行为测试，使用官方 SDK 作为客户端。
-- #1148 的 HTTP/SSE、公开历史重建和消息加密测试迁移过来，作为线协议行为的基准。断言 `recovery_required` 的用例按[第 5.10 节](#510-恢复)改写。
+- 重建的向量：给定公开历史，期望的 agent 树、每个 agent 的对话和开放的 turn；[第 8.1 节](#81-从公开历史重建)列出的每种被拒绝的历史各有一例。
 
 ## 11. Review 决策清单
 
@@ -438,4 +443,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | R8 | runtime 的包形式。 | 由维护者在策略 PR 里决定；本文按独立 crate 描述依赖边界。 |
 | R9 | `max_model_turns` 和并行上限的缺省值。现有循环是 10 轮，fxEngine 并行上限是 16。 | 缺省 10 和 16，都可配置。 |
 | R10 | 混合轮行为的变化是否需要过渡期或开关。 | 不需要开关；在变更说明里列出新旧结果。 |
-| R11 | #1148 和 #1156 这两个 PR 本身怎么处置。#1148 里还包含 BRO 的退役。 | 不合并执行核心。BRO 的退役拆成独立变更先行；线协议的决定和测试随 Multi-agent 那一步落地。由维护者决定。 |
+| R11 | `agent_message` 在什么时候输出。官方没有规定。 | 在消息被放入接收方的模型请求时输出；仍在排队的在响应结束时输出。 |
+| R12 | 结果不公开的工具（例如搜索结果）在无状态重放里怎么携带。缺结果会导致重跑。 | 用加密内容随输出携带。做不到的工具在 `store: false` 的 Multi-agent 请求里不可用。 |
+| R13 | 加密内容的信封。官方只给出不透明的 `enc_…`。 | 用现有的[部署密钥](../../../apps/bitrouter/src/runtime_crypto.rs)，绑定所有者；`agent_message` 另外绑定作者和接收方。 |
+| R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。需要验证各 provider 接受改写后的 ID。 |
