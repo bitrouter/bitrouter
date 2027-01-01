@@ -141,15 +141,15 @@ async fn assemble_full_stack_inner(metrics_enabled: bool) -> FullStack {
         .await;
 
     // Use a short explicit trace interval so this test checks export behavior
-    // without racing the production default. Indentation matches the 4-space
-    // depth under `bitrouter-telemetry:`.
+    // without racing the production default. Indentation matches the 2-space
+    // depth under `telemetry:`.
     let observe_block = if cfg!(feature = "otel-http") {
         format!(
-            "    otel:\n      endpoint: \"{otlp}\"\n      traces:\n        batch:\n          flush_ms: 100\n      metrics:\n        enabled: {metrics_enabled}",
+            "  otel:\n    endpoint: \"{otlp}\"\n    traces:\n      batch:\n        flush_ms: 100\n    metrics:\n      enabled: {metrics_enabled}",
             otlp = otlp_collector.uri()
         )
     } else {
-        "    telemetry: { enabled: false }".to_owned()
+        "  first_party: { enabled: false }".to_owned()
     };
 
     // ── config wiring every plugin + module ──
@@ -185,13 +185,12 @@ routers:
         - checker: full-stack-input
           timeout_ms: 5000
           max_input_bytes: 262144
-plugins:
-  bitrouter-policy:
-    # Single-quoted scalar — double quotes would interpret the backslashes
-    # in a Windows temp path (`C:\Users\…`) as escape sequences and trip
-    # the parser on `\U`. Single quotes treat the value literally.
-    policy_dir: '{policy_path}'
-  bitrouter-telemetry:
+access_policy:
+  # Single-quoted scalar — double quotes would interpret the backslashes
+  # in a Windows temp path (`C:\Users\…`) as escape sequences and trip
+  # the parser on `\U`. Single quotes treat the value literally.
+  dir: '{policy_path}'
+telemetry:
 {observe_block}
 "#,
         upstream = upstream.uri(),

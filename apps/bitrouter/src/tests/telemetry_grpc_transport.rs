@@ -8,11 +8,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::config::telemetry::otel::OtelConfig;
 use crate::gateway::caller::CallerContext;
 use crate::gateway::pipeline::context::PipelineContext;
 use crate::gateway::pipeline::hooks::{ObserveHook, RequestOutcome};
 use crate::gateway::pipeline::types::PipelineRequest;
-use crate::telemetry::config::OtelConfig;
 use crate::telemetry::exporter::{OtelExporter, OtelObserveHook};
 use bitrouter_ai::types::{GenerationParams, Prompt};
 use opentelemetry_proto::tonic::collector::metrics::v1::{

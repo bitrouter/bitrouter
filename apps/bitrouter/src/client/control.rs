@@ -7,7 +7,7 @@ use crate::gateway::error::BitrouterError;
 use anyhow::Result;
 use bitrouter_ai::control::MIN_TOKEN_BYTES;
 use bitrouter_ai::control::administration::{
-    AgentsReport, ObserveReport, PolicyInput, PolicyReport, ProvidersReport,
+    ObserveReport, PolicyInput, PolicyReport, ProvidersReport,
 };
 use bitrouter_ai::control::models::ModelsReport;
 use bitrouter_ai::control::reload::OperationReport;
@@ -67,13 +67,6 @@ impl HttpControlClient {
     pub async fn providers(&self) -> Result<ProvidersReport> {
         self.client
             .providers()
-            .await
-            .map_err(|error| map_error(error, &self.endpoint))
-    }
-
-    pub async fn agents(&self) -> Result<AgentsReport> {
-        self.client
-            .agents()
             .await
             .map_err(|error| map_error(error, &self.endpoint))
     }

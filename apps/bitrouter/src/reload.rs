@@ -499,8 +499,11 @@ fn restart_required_fields(
     if current.checkers != candidate.checkers {
         fields.insert("checkers".to_string());
     }
-    if current.plugins != candidate.plugins {
-        fields.insert("plugins".to_string());
+    if current.telemetry != candidate.telemetry {
+        fields.insert("telemetry".to_string());
+    }
+    if current.access_policy != candidate.access_policy {
+        fields.insert("access_policy".to_string());
     }
     if mcp_config_changed(current, candidate) {
         fields.insert("mcp".to_string());
@@ -508,16 +511,8 @@ fn restart_required_fields(
     if mcp_servers_changed(current, candidate) {
         fields.insert("mcp_servers".to_string());
     }
-    // Native resource owners retain their admitted source policy; swapping the
-    // inference table cannot grant or revoke skills on those owners.
-    if serialized_values_differ(&current.skills, &candidate.skills) {
-        fields.insert("skills".to_string());
-    }
     if server_tools_changed(current, candidate) {
         fields.insert("server_tools".to_string());
-    }
-    if agents_changed(current, candidate) {
-        fields.insert("agents".to_string());
     }
     if current.upstream.fallback_backoff_ms != candidate.upstream.fallback_backoff_ms {
         fields.insert("upstream.fallback_backoff_ms".to_string());
@@ -885,16 +880,6 @@ fn mcp_servers_changed(current: &crate::config::Config, candidate: &crate::confi
         })
 }
 
-fn agents_changed(current: &crate::config::Config, candidate: &crate::config::Config) -> bool {
-    current.agents.len() != candidate.agents.len()
-        || current.agents.iter().any(|(id, current_agent)| {
-            candidate.agents.get(id).is_none_or(|candidate_agent| {
-                current_agent.name != candidate_agent.name
-                    || current_agent.transport != candidate_agent.transport
-            })
-        })
-}
-
 fn server_tools_changed(
     current: &crate::config::Config,
     candidate: &crate::config::Config,
@@ -1075,12 +1060,11 @@ fn fixed_top_level_field(name: &str) -> &'static str {
         "models" => "models",
         "routers" => "routers",
         "checkers" => "checkers",
-        "plugins" => "plugins",
+        "telemetry" => "telemetry",
+        "access_policy" => "access_policy",
         "mcp" => "mcp",
         "mcp_servers" => "mcp_servers",
-        "skills" => "skills",
         "server_tools" => "server_tools",
-        "agents" => "agents",
         "inherit_defaults" => "inherit_defaults",
         "registry" => "registry",
         "policy" => "policy",
@@ -1135,12 +1119,11 @@ fn fixed_restart_field(path: &str) -> String {
         | "continuation"
         | "routers"
         | "checkers"
-        | "plugins"
+        | "telemetry"
+        | "access_policy"
         | "mcp"
         | "mcp_servers"
-        | "skills"
         | "server_tools"
-        | "agents"
         | "upstream.fallback_backoff_ms"
         | "providers.*.models.*.pricing"
         | "configuration_source" => path.to_string(),
@@ -3082,7 +3065,10 @@ policies:
                 } else {
                     "beta:m"
                 };
-            let policy = fixture.policy_store.effective_for(&["operator"]);
+            let policy = fixture
+                .policy_store
+                .effective_for(&["operator"])
+                .ok_or_else(|| anyhow::anyhow!("operator policy is not loaded"))?;
             assert!(
                 policy
                     .check_model(expected_access_model, &Default::default())
@@ -3198,7 +3184,10 @@ policies:
                 .as_str(),
             "https://beta.example.com/v1"
         );
-        let policy = fixture.policy_store.effective_for(&["operator"]);
+        let policy = fixture
+            .policy_store
+            .effective_for(&["operator"])
+            .ok_or_else(|| anyhow::anyhow!("operator policy is not loaded"))?;
         assert!(policy.check_model("beta:m", &Default::default()).is_ok());
         assert!(policy.check_model("alpha:m", &Default::default()).is_err());
         assert_eq!(

@@ -71,7 +71,7 @@ impl Fixture {
         .await?;
         let config = crate::config::parse_with(
             &format!(
-                "inherit_defaults: false\ndatabase:\n  url: 'sqlite::memory:'\ntrajectory:\n  enabled: true\nplugins:\n  bitrouter-policy:\n    policy_dir: '{}'\nproviders:\n  vendor:\n    api_base: 'http://{upstream}'\n    api_key: provider-fixture\n    api_protocol: [{{'*': chat_completions}}]\n    models: [{{id: economy}}]\n",
+                "inherit_defaults: false\ndatabase:\n  url: 'sqlite::memory:'\ntrajectory:\n  enabled: true\naccess_policy:\n  dir: '{}'\nproviders:\n  vendor:\n    api_base: 'http://{upstream}'\n    api_key: provider-fixture\n    api_protocol: [{{'*': chat_completions}}]\n    models: [{{id: economy}}]\n",
                 policy_dir.display()
             ),
             |_| None,

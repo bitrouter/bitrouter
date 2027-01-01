@@ -75,7 +75,6 @@ async fn rich_request_uses_classification_policy_and_settlement() -> Result<()> 
         model: "fixture-semantic".into(),
         executor: semantic.clone(),
         policy: Default::default(),
-        pricing: None,
     };
     let policy = Arc::new(SemanticPolicy(Mutex::new(Vec::new())));
     let settlement = SemanticSettlement::default();
@@ -128,7 +127,6 @@ async fn rejected_entry_never_calls_the_semantic_backend() -> Result<()> {
             model: "fixture-semantic".into(),
             executor: semantic.clone(),
             policy: Default::default(),
-            pricing: None,
         })
         .language_model(|builder| {
             builder

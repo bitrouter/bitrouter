@@ -26,7 +26,6 @@ use bitrouter_ai::control::reload::OperationReport;
 use bitrouter_ai::control::requests::RequestsReport;
 use {crate::actions::requests::RequestsAction, bitrouter_ai::control::requests::RequestFilters};
 use {
-    bitrouter_ai::control::administration::AgentsReport,
     bitrouter_ai::control::administration::ObserveReport,
     bitrouter_ai::control::administration::PolicyInput,
     bitrouter_ai::control::administration::PolicyReport,
@@ -171,16 +170,6 @@ impl InspectionTarget {
                 other => unexpected_inspection("providers", other),
             },
             Self::Remote { client, .. } => client.providers().await,
-        }
-    }
-
-    pub async fn agents(&self) -> Result<AgentsReport> {
-        match self {
-            Self::Local { .. } => match self.inspect(DaemonInspection::Agents).await? {
-                DaemonInspectionReport::Agents(report) => Ok(report),
-                other => unexpected_inspection("agents", other),
-            },
-            Self::Remote { client, .. } => client.agents().await,
         }
     }
 

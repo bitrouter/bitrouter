@@ -34,6 +34,4 @@ pub struct DecisionRuntime {
     pub executor: Arc<dyn DecisionExecutor>,
     /// Host bounds for evidence selection, frozen by each admitted intent.
     pub policy: crate::config::decision::DecisionPolicy,
-    /// Optional declared prices used only for token estimates.
-    pub pricing: Option<crate::config::decision::DecisionPricing>,
 }
