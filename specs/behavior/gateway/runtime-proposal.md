@@ -19,6 +19,7 @@
 - **放宽 fxEngine 的两条限制。** `yield` 和 handoff 不要求 journal；对话可以从停在 turn 中途的历史打开。无状态请求靠它们工作。
 - **线协议以官方 Multi-agent 指南为唯一基线。** 不以任何未发布的实现为依据。官方没有规定的部分由本文决定，见[第 8.1 节](#81-从公开历史重建)。
 - **跨响应的 turn 里，每个调用的结果都随输出携带。** 公开的 item 带不下完整结果时，用加密内容携带。
+- **Chat Completions 保留整轮交还。** 它没有表达路由自有调用的形式。混合轮的新行为只用于 Responses 和 Messages。见[第 5.8 节](#58-调用方执行的工具)。
 
 本文中“fxEngine 的功能”指它的对话控制语义：turn、事件流、工具排序、steer、follow-up、取消、yield、journal、恢复和 checkpoint。
 不包括它捆绑的 provider 传输、登录、模型目录、图片缩放和标题生成，这些在 BitRouter 属于 pipeline。
@@ -37,7 +38,7 @@
 | --- | --- |
 | [非流式控制器](../../../apps/bitrouter/src/gateway/pipeline/server_tools/loop_controller.rs)和[流式拼接器](../../../apps/bitrouter/src/gateway/pipeline/server_tools/stream.rs)各自实现一遍循环 | 只有一个 engine；非流式结果由收集同一条事件流得到 |
 | 循环随请求结束，没有日志，不能恢复 | 可选的 journal；另一个进程可以继续同一个 turn |
-| 一轮里只要出现调用方工具，[整轮交还](../../../apps/bitrouter/src/gateway/pipeline/server_tools/classify.rs)，路由自有的调用也不执行 | 自有调用照常执行；调用方的调用由代理工具等待结果，网关放下 turn 并结束响应 |
+| 一轮里只要出现调用方工具，[整轮交还](../../../apps/bitrouter/src/gateway/pipeline/server_tools/classify.rs)，路由自有的调用也不执行 | 在 Responses 和 Messages 上，自有调用照常执行；调用方的调用由代理工具等待结果，网关放下 turn 并结束响应。Chat Completions 不变 |
 | 工具顺序执行，状态按轮聚合 | 按 `idempotent` 和 `writes` 排序和并行；每个调用有自己的结果 |
 | [审批接缝](../../../apps/bitrouter/src/gateway/pipeline/server_tools/approval.rs)只有全部放行一种实现 | 删除接缝；授权在工具内部完成 |
 | [上限](../../../apps/bitrouter/src/gateway/pipeline/server_tools/config.rs)：10 轮、每个工具 30 秒、总预算 120 秒、连续 3 轮错误 | 保留模型步数上限；总预算改为 `yield_at`；其余由工具自身负责 |
@@ -219,7 +220,16 @@ runtime 不区分工具归谁。调用方定义的函数由网关登记为一个
 - 等待期间到达的 steer 排队，随结果之后的模型请求进入对话。
 - 连接保持打开时（WebSocket），代理一直等到结果被注入，turn 不需要放下。
 - 等待外部事件的托管动作（`wait_agent`）是同一种工具。
-- 无状态请求里，同一个 turn 中已经执行的调用必须能随输出回到下一个请求。做不到的线协议见[第 11 节](#11-review-决策清单)的 R15。
+
+无状态请求里，同一个 turn 中已经执行的调用必须能随输出回到下一个请求。这要求线协议有表达路由自有调用和结果的形式：
+
+| 线协议 | 形式 | 混合轮 |
+| --- | --- | --- |
+| Responses | `mcp_call` | 自有调用执行 |
+| Messages | `mcp_tool_use` 和 `mcp_tool_result` | 自有调用执行 |
+| Chat Completions | 没有；[codec](../../../crates/bitrouter-ai/src/conversion/protocol/chat_completions.rs) 丢弃路由执行的调用 | 整轮交还，与现在相同 |
+
+整轮交还不需要 runtime 的新功能。网关的 `Model` 实现先看到模型的整个回复。在 Chat Completions 上，一个 step 同时含有两种调用时，网关让这个 step 里路由自有的工具也按代理工具执行：不运行，等调用方的结果。
 
 ### 5.9 Journal
 
@@ -346,7 +356,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 
 | 现有行为 | 处理 |
 | --- | --- |
-| 混合轮整轮交还 | 删除。自有调用执行，调用方的调用由代理等待 |
+| 混合轮整轮交还 | 在 Responses 和 Messages 上删除：自有调用执行，调用方的调用由代理等待。Chat Completions 保留 |
 | `ApprovalPolicy` | 删除。授权在工具内部 |
 | 每个工具 30 秒超时 | 从循环删除。工具自己限时，并响应取消信号 |
 | 总预算 120 秒 | 改为 `yield_at`：到时后不再发起新的模型请求 |
@@ -413,7 +423,7 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 ## 9. 兼容、迁移与流程
 
 - **现有的内联 server tool。** 普通的 Chat、Messages 和 Responses 请求继续支持 MCP、web search、web fetch、advisor、subagent 和 fusion。它们成为无 journal engine 上的宿主工具，配置格式不变。
-- **可观察的变化。** 混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
+- **可观察的变化。** Responses 和 Messages 上混合轮不再整轮交还；截断的终止原因改变；同一响应里的只读工具并行执行。这些改动 [协议 codec](protocol-codecs.md) 和本项目的其它页面，需要各自的兼容说明。
 - **包策略。** 新的 crates.io 包需要按 [Cargo 包规则](../../repository/README.md#cargo-packages)先合并一个单独的策略 PR。移除 `bitrouter-bro` 不等于授权替换。BRO 退役后网关是唯一的消费者，策略 PR 需要说明为什么应用内模块不能满足需要。
 - **BRO 退役。** 它是一个独立的变更：移除应用、[BRO 行为规范](../bro/README.md)、发布配置、更新通道和 skill 里的引用。本文只声明 runtime 不承接 BRO 的本地功能。
 - **顺序。** 先取代现有循环并保持无状态行为，再加无状态的 Multi-agent，最后加 journal 和 `store: true`。每一步都带着自己的规范修改和测试，每项功能与它的消费者在同一个变更里落地。
@@ -431,6 +441,8 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 - [流式工具循环](../streaming-tool-loop/README.md)的行为套件保持通过。
 - Multi-agent 带端到端的行为测试，使用官方 SDK 作为客户端。
 - 重建的向量：给定公开历史，期望的 agent 树、每个 agent 的对话和开放的 turn；[第 8.1 节](#81-从公开历史重建)列出的每种被拒绝的历史各有一例。
+- Chat Completions 的混合轮：没有路由自有的调用被执行，所有调用的结果都来自调用方。
+- Responses 和 Messages 的混合轮：已执行的自有调用随输出往返一次之后，模型看到的结果不变。
 - 加密携带的结果：重放后模型看到的结果与首次执行时相同；密文缺失、被改动或换到另一个调用上时请求被拒绝，工具不重跑。
 
 ## 11. Review 决策清单
@@ -451,4 +463,3 @@ runtime 通过一个宿主提供的回调报告语义事件：turn、模型调�
 | R12 | 加密的结果放在哪种 item 里。类型化的官方 SDK 在重放时可能丢掉不认识的字段。 | 用官方 SDK 已经会原样重放的 item 类型，紧跟在调用之后，带同样的归属。候选是带 `encrypted_content` 的 `reasoning`。需要用官方 SDK 的端到端测试确认。 |
 | R13 | 加密内容的信封。官方只给出不透明的 `enc_…`。 | 用现有的[部署密钥](../../../apps/bitrouter/src/runtime_crypto.rs)，绑定所有者；`agent_message` 另外绑定作者和接收方。 |
 | R14 | 公开的调用 ID。不同 agent 的模型给出的调用 ID 可能相互冲突。 | `Model` 的实现在调用进入 runtime 之前换成网关签发的 ID，它同时是 execution ID，重跑和重放之间不变。需要验证各 provider 接受改写后的 ID。 |
-| R15 | Chat Completions 没有表达路由自有调用的形式，现有 [codec](../../../crates/bitrouter-ai/src/conversion/protocol/chat_completions.rs) 直接丢弃它们。混合轮里已执行的结果带不过这次往返。 | 在没有载体的线协议上保留整轮交还，自有调用不执行。混合轮的新行为只用于 Responses 和 Messages。Messages 的载体需要单独确认。 |
