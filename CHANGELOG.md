@@ -67,6 +67,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
   every member instead of only `category` and `explanation`. Complete responses
   now always include both fields, null when there is nothing to report.
+- Messages requests with Anthropic's `thread` field now fail with HTTP 400 and
+  `thread_unsupported_request` before any provider is called. Previously the
+  field was forwarded or dropped. A continued thread then failed with HTTP 502,
+  or was answered from its last message alone after a fallback or on another
+  protocol. Tool runners in the official SDKs, which use threads by default,
+  recover by sending the full conversation.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 
