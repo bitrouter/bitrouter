@@ -89,6 +89,20 @@ client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 
 > **Note the missing `/v1`.** The Anthropic SDK appends `/v1/messages` itself. The OpenAI SDK, by contrast, expects the base to end in `/v1` — that's why the two SDKs use different BitRouter base URLs.
 
+## Message threads
+
+BitRouter does not support Anthropic's message threads. `POST /v1/messages` with
+`thread` returns HTTP 400 and calls no provider. `error.details.error_code` is
+`thread_unsupported_request`.
+
+- Tool runner (`beta.messages.toolRunner` / `tool_runner`): works unchanged. It
+  tries a thread once, then sends the full history. Pass `thread: false`
+  (Python: `thread=False`) to skip the first attempt.
+- Thread helper (`beta.messages.thread`): create it with
+  `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
+  `unsupported_request_behavior="continue_unthreaded"`).
+- Raw requests: omit `thread` and send the whole conversation every turn.
+
 ## Cross-protocol bonus
 
 Once you're proxying through BitRouter, the same daemon can serve the **OpenAI** SDK against the **Anthropic** provider (and vice versa) — BitRouter cross-protocol-routes. So you can keep the Anthropic SDK in code that already uses it, and use the OpenAI SDK against `model="anthropic/claude-sonnet-4-5"` in code that wants one client.

@@ -1406,6 +1406,19 @@ async fn handle_input(
     .await
 }
 
+/// Anthropic's public refusal of a message thread. Its SDKs recognize the code
+/// and send the full conversation instead. A continued thread carries only its
+/// new messages, so routing one would silently drop the earlier conversation.
+fn message_threads_unsupported() -> BitrouterError {
+    BitrouterError::UpstreamBadRequest {
+        error: serde_json::json!({
+            "type": "invalid_request_error",
+            "message": "Message threads are not supported by this gateway. Send the full conversation without `thread`.",
+            "details": { "error_code": "thread_unsupported_request" },
+        }),
+    }
+}
+
 /// Validate the original protocol document before shared admission. Configurable
 /// prompt transforms and route/default expansion run only after that boundary.
 pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Result<PipelineInput> {
@@ -1418,6 +1431,11 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
         && (body.get("bitrouter").is_some() || body["multi_agent"]["enabled"] == true)
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
+    }
+    if *inbound == ApiProtocol::Messages
+        && body.get("thread").is_some_and(|thread| !thread.is_null())
+    {
+        return Err(message_threads_unsupported());
     }
     if *inbound == ApiProtocol::Decisions {
         DecisionsCodec::parse_request(body)
@@ -2795,6 +2813,45 @@ pub(crate) mod tests {
                     )
                     .await?;
                 assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+            }
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn message_threads_are_refused_before_routing() -> anyhow::Result<()> {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let app = build_router(test_state_with_executor(Arc::new(CountingExecutor {
+            calls: calls.clone(),
+            inner: MockExecutor::always_text("must not execute"),
+        })));
+        let send = |thread: serde_json::Value, stream: bool| -> anyhow::Result<_> {
+            let body = serde_json::json!({
+                "model": "gpt-5.5", "max_tokens": 16, "stream": stream, "thread": thread,
+                "messages": [{"role": "user", "content": "hi"}],
+            });
+            let request = Request::post("/v1/messages")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))?;
+            Ok(app.clone().oneshot(request))
+        };
+        for thread in [
+            serde_json::json!({"type": "create"}),
+            serde_json::json!({"type": "continue", "previous_message_id": "msg_1"}),
+            serde_json::json!("malformed"),
+        ] {
+            for stream in [false, true] {
+                let response = send(thread.clone(), stream)?.await?;
+                assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+                let body: serde_json::Value =
+                    serde_json::from_slice(&to_bytes(response.into_body(), 64 * 1024).await?)?;
+                let error = &body["error"];
+                assert_eq!(error["type"], "invalid_request_error");
+                assert_eq!(
+                    error["details"],
+                    serde_json::json!({"error_code": "thread_unsupported_request"})
+                );
             }
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
