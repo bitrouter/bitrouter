@@ -1916,6 +1916,21 @@ pub enum ToolCallBoundary {
     },
 }
 
+/// What a Messages stream reports about a paused or resumed turn.
+/// <https://platform.claude.com/docs/en/build-with-claude/resumption-responses#stream-events>
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum MessagesResumptionMark {
+    /// Whether the paused response already returned the deltas that follow,
+    /// until the next such mark.
+    Replayed {
+        /// The native `replayed` value.
+        replayed: bool,
+    },
+    /// The turn paused inside the block that the next part closes.
+    Incomplete,
+}
+
 /// A complete non-streaming generation result.
 ///
 /// **Relationship to the Vercel AI SDK V3 `LanguageModelV3GenerateResult`.** This
@@ -2258,6 +2273,12 @@ pub enum StreamPart {
     ResponseMetadata {
         /// The provider-namespaced fields.
         provider_metadata: ProviderMetadata,
+    },
+    /// A Messages resumption mark for the parts that follow it. Only a
+    /// Messages upstream emits it, and only the Messages encoder renders it.
+    MessagesResumption {
+        /// What the mark says.
+        mark: MessagesResumptionMark,
     },
     /// The terminal part: generation finished.
     Finish {

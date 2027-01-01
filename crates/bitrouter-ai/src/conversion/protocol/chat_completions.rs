@@ -2440,7 +2440,7 @@ impl StreamEncoder for ChatStreamEncoder {
                 // content chunk even when `ResponseStarted` arrives first.
             }
             // Response-level provider data of another wire has no Chat field.
-            StreamPart::ResponseMetadata { .. } => {}
+            StreamPart::ResponseMetadata { .. } | StreamPart::MessagesResumption { .. } => {}
             StreamPart::Finish { reason } => {
                 let delta = self.open_delta();
                 let reason_str = finish_reason_str(reason);
