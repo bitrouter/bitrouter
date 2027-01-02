@@ -10875,83 +10875,832 @@ fn messages_encoder_treats_empty_name_delta_as_continuation()
 
 // ===== server-side tool loop: ServerToolCall / ServerToolResult rendering =====
 
+fn server_call(id: &str, arguments: &str) -> StreamPart {
+    StreamPart::ServerToolCall {
+        id: id.into(),
+        name: "docs__search".into(),
+        arguments: arguments.into(),
+        server_name: Some("docs".into()),
+        dynamic: true,
+        provider_metadata: Default::default(),
+    }
+}
+
+fn server_result(id: &str, output: ToolResultOutput) -> StreamPart {
+    StreamPart::ServerToolResult {
+        call_id: id.into(),
+        tool_name: Some("docs__search".into()),
+        output,
+        dynamic: true,
+        provider_metadata: Default::default(),
+    }
+}
+
+fn text_output(value: &str) -> ToolResultOutput {
+    ToolResultOutput::Text {
+        value: value.into(),
+    }
+}
+
 fn server_tool_call_parts() -> [StreamPart; 2] {
     [
-        StreamPart::ServerToolCall {
-            id: "c1".into(),
-            name: "mcp__docs__search".into(),
-            arguments: "{\"q\":\"rust\"}".into(),
-            server_name: Some("docs".into()),
-            dynamic: true,
-            provider_metadata: Default::default(),
-        },
-        StreamPart::ServerToolResult {
-            call_id: "c1".into(),
-            tool_name: Some("mcp__docs__search".into()),
-            output: ToolResultOutput::Text {
-                value: "found it".into(),
-            },
-            dynamic: true,
-            provider_metadata: Default::default(),
-        },
+        server_call("c1", "{\"q\":\"rust\"}"),
+        server_result("c1", text_output("found it")),
     ]
+}
+
+fn client_call_start(id: &str) -> StreamPart {
+    StreamPart::ToolCallDelta {
+        id: id.into(),
+        name: Some("get_weather".into()),
+        arguments: "{}".into(),
+        provider_metadata: Default::default(),
+    }
+}
+
+fn client_call_end(id: &str) -> StreamPart {
+    StreamPart::ToolCallEnd {
+        id: id.into(),
+        boundary: ToolCallBoundary::Turn { complete: true },
+    }
+}
+
+fn text_delta(text: &str) -> StreamPart {
+    StreamPart::TextDelta { text: text.into() }
+}
+
+/// `parts` followed by the usage and the finish that every complete stream has.
+fn finished(parts: impl IntoIterator<Item = StreamPart>, reason: FinishReason) -> Vec<StreamPart> {
+    parts
+        .into_iter()
+        .chain([
+            StreamPart::Usage {
+                usage: Usage {
+                    prompt_tokens: 1,
+                    completion_tokens: 1,
+                    ..Default::default()
+                },
+            },
+            StreamPart::Finish { reason },
+        ])
+        .collect()
+}
+
+/// Render the non-streaming response that holds what `parts` stream.
+fn render_collected(
+    protocol: ApiProtocol,
+    parts: &[StreamPart],
+) -> crate::gateway::model::error::Result<serde_json::Value> {
+    let result =
+        futures::executor::block_on(crate::gateway::model::stream::collect::collect_generate(
+            futures::stream::iter(parts.iter().cloned().map(Ok::<_, ModelError>)),
+        ))?;
+    adapter_for(protocol)?.render_response(&result, &sample_prompt(), "resp_m")
+}
+
+/// The Responses output items without the message IDs, which only a stream has.
+fn responses_output(response: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut items = response["output"].as_array().cloned().unwrap_or_default();
+    for item in &mut items {
+        if item["type"] != "mcp_call"
+            && let Some(fields) = item.as_object_mut()
+        {
+            fields.remove("id");
+            fields.remove("status");
+        }
+    }
+    items
+}
+
+fn terminal_response(events: &[(String, serde_json::Value)]) -> serde_json::Value {
+    events
+        .last()
+        .map(|(_, data)| data["response"].clone())
+        .unwrap_or_default()
+}
+
+/// Each event as `<name without "response."> #<output_index>`, from the first
+/// output item on and without the terminal.
+fn responses_item_events(events: &[(String, serde_json::Value)]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|(name, data)| {
+            let index = data["output_index"].as_u64()?;
+            Some(format!("{} #{index}", name.trim_start_matches("response.")))
+        })
+        .collect()
+}
+
+/// The started content blocks of a Messages stream as `(index, block)`.
+fn messages_blocks(events: &[(String, serde_json::Value)]) -> Vec<(u64, serde_json::Value)> {
+    events
+        .iter()
+        .filter(|(name, _)| name == "content_block_start")
+        .map(|(_, data)| {
+            (
+                data["index"].as_u64().unwrap_or(u64::MAX),
+                data["content_block"].clone(),
+            )
+        })
+        .collect()
 }
 
 #[test]
 fn messages_encodes_server_tool_call_and_result_blocks() -> crate::gateway::model::error::Result<()>
 {
-    let events = encode_stream_events(ApiProtocol::Messages, &server_tool_call_parts())?;
-    // An `mcp_tool_use` content block carrying the server_name.
-    assert!(
-        events.iter().any(|(ev, d)| ev == "content_block_start"
-            && d.pointer("/content_block/type").and_then(|v| v.as_str()) == Some("mcp_tool_use")
-            && d.pointer("/content_block/server_name")
-                .and_then(|v| v.as_str())
-                == Some("docs")),
-        "expected an mcp_tool_use block with server_name: {events:?}"
+    let parts = finished(server_tool_call_parts(), FinishReason::Stop);
+    let events = encode_stream_events(ApiProtocol::Messages, &parts)?;
+    let expected = [
+        serde_json::json!({
+            "type": "mcp_tool_use", "id": "c1", "name": "docs__search",
+            "server_name": "docs", "input": {"q": "rust"},
+        }),
+        serde_json::json!({
+            "type": "mcp_tool_result", "tool_use_id": "c1", "is_error": false,
+            "content": [{"type": "text", "text": "found it"}],
+        }),
+    ];
+    assert_eq!(
+        messages_blocks(&events),
+        [(0, expected[0].clone()), (1, expected[1].clone())]
     );
-    // The arguments stream as an input_json_delta.
+    // A client whose SDK ignores input deltas of this block still has the input.
     assert!(
-        events.iter().any(|(ev, d)| ev == "content_block_delta"
-            && d.pointer("/delta/type").and_then(|v| v.as_str()) == Some("input_json_delta")),
-        "expected an input_json_delta: {events:?}"
+        events.iter().all(|(name, _)| name != "content_block_delta"),
+        "the input must stand in the opening block only: {events:?}"
     );
-    // An `mcp_tool_result` block referencing the call, carrying the output.
-    assert!(
-        events.iter().any(|(ev, d)| ev == "content_block_start"
-            && d.pointer("/content_block/type").and_then(|v| v.as_str())
-                == Some("mcp_tool_result")
-            && d.pointer("/content_block/tool_use_id")
-                .and_then(|v| v.as_str())
-                == Some("c1")),
-        "expected an mcp_tool_result block: {events:?}"
+    let response = render_collected(ApiProtocol::Messages, &parts)?;
+    assert_eq!(response["content"], serde_json::json!(expected));
+    Ok(())
+}
+
+#[test]
+fn messages_server_tool_results_have_one_form_in_stream_and_response()
+-> crate::gateway::model::error::Result<()> {
+    for (output, is_error, text) in [
+        (text_output("hit"), false, "hit"),
+        (
+            ToolResultOutput::ErrorText {
+                value: "boom".into(),
+            },
+            true,
+            "boom",
+        ),
+        (
+            ToolResultOutput::ExecutionDenied {
+                reason: Some("no".into()),
+            },
+            true,
+            "execution denied: no",
+        ),
+    ] {
+        let parts = finished(
+            [server_call("c1", "{}"), server_result("c1", output)],
+            FinishReason::Stop,
+        );
+        let expected = serde_json::json!({
+            "type": "mcp_tool_result", "tool_use_id": "c1", "is_error": is_error,
+            "content": [{"type": "text", "text": text}],
+        });
+        let events = encode_stream_events(ApiProtocol::Messages, &parts)?;
+        assert_eq!(messages_blocks(&events)[1].1, expected);
+        let response = render_collected(ApiProtocol::Messages, &parts)?;
+        assert_eq!(response["content"][1], expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn messages_server_tool_arguments_follow_the_block_type() -> crate::gateway::model::error::Result<()>
+{
+    // `input` is an object on this wire. A model that calls a tool without
+    // parameters can write something else.
+    for arguments in ["", "{broken", "null", "[]", "\"x\""] {
+        let parts = finished(
+            [
+                server_call("c1", arguments),
+                server_result("c1", text_output("hit")),
+            ],
+            FinishReason::Stop,
+        );
+        let events = encode_stream_events(ApiProtocol::Messages, &parts)?;
+        let opened = messages_blocks(&events)[0].1.clone();
+        assert_eq!(opened["input"], serde_json::json!({}), "{arguments}");
+        let response = render_collected(ApiProtocol::Messages, &parts)?;
+        assert_eq!(response["content"][0], opened, "{arguments}");
+    }
+
+    // `server_tool_use` keeps the framing of Anthropic's own server tools.
+    let events = encode_stream_events(
+        ApiProtocol::Messages,
+        &[StreamPart::ServerToolCall {
+            id: "s1".into(),
+            name: "web_search".into(),
+            arguments: "{\"query\":\"rust\"}".into(),
+            server_name: None,
+            dynamic: false,
+            provider_metadata: Default::default(),
+        }],
+    )?;
+    assert_eq!(
+        messages_blocks(&events)[0].1,
+        serde_json::json!({
+            "type": "server_tool_use", "id": "s1", "name": "web_search", "input": {},
+        })
+    );
+    assert!(events.iter().any(|(name, data)| {
+        name == "content_block_delta"
+            && data["delta"]
+                == serde_json::json!({
+                    "type": "input_json_delta", "partial_json": "{\"query\":\"rust\"}",
+                })
+    }));
+    Ok(())
+}
+
+#[test]
+fn messages_server_tools_overlap_each_other_and_wait_for_a_client_call()
+-> crate::gateway::model::error::Result<()> {
+    let kinds = |events: &[(String, serde_json::Value)]| -> Vec<(u64, String, String)> {
+        messages_blocks(events)
+            .into_iter()
+            .map(|(index, block)| {
+                let id = block["id"].as_str().or(block["tool_use_id"].as_str());
+                (
+                    index,
+                    block["type"].as_str().unwrap_or_default().to_string(),
+                    id.unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    };
+    let block = |index: u64, kind: &str, id: &str| (index, kind.to_string(), id.to_string());
+
+    let parallel = [
+        server_call("c0", "{}"),
+        server_call("c1", "{}"),
+        server_result("c1", text_output("second")),
+        server_result("c0", text_output("first")),
+    ];
+    assert_eq!(
+        kinds(&encode_stream_events(ApiProtocol::Messages, &parallel)?),
+        [
+            block(0, "mcp_tool_use", "c0"),
+            block(1, "mcp_tool_use", "c1"),
+            block(2, "mcp_tool_result", "c1"),
+            block(3, "mcp_tool_result", "c0"),
+        ]
+    );
+
+    let mixed = finished(
+        [
+            client_call_start("w"),
+            server_call("c1", "{}"),
+            server_result("c1", text_output("hit")),
+            client_call_end("w"),
+        ],
+        FinishReason::ToolCalls,
+    );
+    let events = encode_stream_events(ApiProtocol::Messages, &mixed)?;
+    assert_eq!(
+        kinds(&events),
+        [
+            block(0, "tool_use", "w"),
+            block(1, "mcp_tool_use", "c1"),
+            block(2, "mcp_tool_result", "c1"),
+        ]
+    );
+    let stop = events.iter().find(|(name, _)| name == "message_delta");
+    assert_eq!(
+        stop.map(|(_, data)| &data["delta"]["stop_reason"]),
+        Some(&serde_json::json!("tool_use"))
     );
     Ok(())
 }
 
 #[test]
-fn responses_encodes_mcp_call_output_item() -> crate::gateway::model::error::Result<()> {
-    let events = encode_stream_events(ApiProtocol::Responses, &server_tool_call_parts())?;
-    let item = events
+fn responses_announces_an_mcp_call_before_its_result() -> crate::gateway::model::error::Result<()> {
+    let arguments = "{\"q\":\"rust\"}";
+    let parts = finished(
+        server_tool_call_parts()
+            .into_iter()
+            .chain([text_delta("done")]),
+        FinishReason::Stop,
+    );
+    let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
+    let done = serde_json::json!({
+        "type": "mcp_call", "id": "c1", "name": "docs__search", "server_label": "docs",
+        "arguments": arguments, "output": "found it", "error": null, "status": "completed",
+    });
+    let item_events: Vec<_> = events
         .iter()
-        .find(|(ev, d)| {
-            ev == "response.output_item.done"
-                && d.pointer("/item/type").and_then(|v| v.as_str()) == Some("mcp_call")
+        .filter(|(_, data)| data["output_index"] == 0)
+        .map(|(name, data)| {
+            let mut data = data.clone();
+            if let Some(fields) = data.as_object_mut() {
+                fields.remove("sequence_number");
+                fields.remove("type");
+                fields.remove("output_index");
+            }
+            (name.as_str(), data)
         })
-        .map(|(_, d)| d)
-        .expect("expected an mcp_call output item");
+        .collect();
     assert_eq!(
-        item.pointer("/item/name").and_then(|v| v.as_str()),
-        Some("mcp__docs__search")
+        item_events,
+        [
+            (
+                "response.output_item.added",
+                serde_json::json!({"item": {
+                    "type": "mcp_call", "id": "c1", "name": "docs__search",
+                    "server_label": "docs", "arguments": "", "status": "in_progress",
+                }})
+            ),
+            (
+                "response.mcp_call.in_progress",
+                serde_json::json!({"item_id": "c1"})
+            ),
+            (
+                "response.mcp_call_arguments.delta",
+                serde_json::json!({"item_id": "c1", "delta": arguments})
+            ),
+            (
+                "response.mcp_call_arguments.done",
+                serde_json::json!({"item_id": "c1", "arguments": arguments})
+            ),
+            (
+                "response.mcp_call.completed",
+                serde_json::json!({"item_id": "c1"})
+            ),
+            (
+                "response.output_item.done",
+                serde_json::json!({"item": done})
+            ),
+        ]
     );
+    let streamed = responses_output(&terminal_response(&events));
+    assert_eq!(streamed[0], done);
+    assert_eq!(streamed[1]["content"][0]["text"], "done");
+    let response = render_collected(ApiProtocol::Responses, &parts)?;
+    assert_eq!(responses_output(&response), streamed);
+
+    // The call is visible while its tool still runs.
+    let events = encode_stream_events(ApiProtocol::Responses, &[server_call("c1", "")])?;
     assert_eq!(
-        item.pointer("/item/output").and_then(|v| v.as_str()),
-        Some("found it")
+        responses_item_events(&events),
+        [
+            "output_item.added #0",
+            "mcp_call.in_progress #0",
+            "mcp_call_arguments.done #0",
+        ]
     );
+    Ok(())
+}
+
+#[test]
+fn responses_mcp_call_outcomes_have_one_form_in_stream_and_response()
+-> crate::gateway::model::error::Result<()> {
+    let error = |text: &str| {
+        serde_json::json!({
+            "type": "mcp_tool_execution_error", "content": [{"type": "text", "text": text}],
+        })
+    };
+    let null = serde_json::Value::Null;
+    let failed = Some("response.mcp_call.failed");
+    let completed = Some("response.mcp_call.completed");
+    for (output, recorded, status, text, error, event) in [
+        (
+            text_output("hit"),
+            None,
+            "completed",
+            serde_json::json!("hit"),
+            null.clone(),
+            completed,
+        ),
+        (
+            ToolResultOutput::Json {
+                value: serde_json::json!({"a": 1}),
+            },
+            None,
+            "completed",
+            serde_json::json!("{\"a\":1}"),
+            null.clone(),
+            completed,
+        ),
+        (
+            ToolResultOutput::ErrorText {
+                value: "boom".into(),
+            },
+            None,
+            "failed",
+            null.clone(),
+            error("boom"),
+            failed,
+        ),
+        (
+            ToolResultOutput::ErrorJson {
+                value: serde_json::json!({"code": 7}),
+            },
+            None,
+            "failed",
+            null.clone(),
+            error("{\"code\":7}"),
+            failed,
+        ),
+        (
+            ToolResultOutput::ExecutionDenied { reason: None },
+            None,
+            "failed",
+            null.clone(),
+            error("execution denied: "),
+            failed,
+        ),
+        // A call that did not run has neither an outcome event nor an error.
+        (
+            text_output("marker"),
+            Some("incomplete"),
+            "incomplete",
+            serde_json::json!("marker"),
+            null.clone(),
+            None,
+        ),
+        (
+            ToolResultOutput::ErrorText {
+                value: "marker".into(),
+            },
+            Some("incomplete"),
+            "incomplete",
+            serde_json::json!("marker"),
+            null.clone(),
+            None,
+        ),
+    ] {
+        let mut metadata = ProviderMetadata::new();
+        if let Some(recorded) = recorded {
+            set_provider_metadata(&mut metadata, "openai", "status", recorded.into());
+        }
+        let parts = finished(
+            [
+                server_call("c1", "{}"),
+                StreamPart::ServerToolResult {
+                    call_id: "c1".into(),
+                    tool_name: None,
+                    output,
+                    dynamic: true,
+                    provider_metadata: metadata,
+                },
+            ],
+            FinishReason::Stop,
+        );
+        let expected = serde_json::json!({
+            "type": "mcp_call", "id": "c1", "name": "docs__search", "server_label": "docs",
+            "arguments": "{}", "output": text, "error": error, "status": status,
+        });
+        let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
+        let outcomes: Vec<_> = events
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .filter(|name| {
+                name.starts_with("response.mcp_call.") && !name.ends_with(".in_progress")
+            })
+            .collect();
+        assert_eq!(outcomes, event.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            terminal_response(&events)["output"],
+            serde_json::json!([expected])
+        );
+        let response = render_collected(ApiProtocol::Responses, &parts)?;
+        assert_eq!(response["output"], serde_json::json!([expected]));
+
+        // The item comes back as input with everything a later request needs.
+        let replayed = adapter_for(ApiProtocol::Responses)?.parse_request(
+            serde_json::json!({"model": "m", "input": response["output"].clone()}),
+        )?;
+        let body = replayed
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .find_map(|content| match content {
+                Content::ToolResult {
+                    output: ToolResultOutput::Json { value },
+                    ..
+                } => Some(value.clone()),
+                _ => None,
+            });
+        let mut expected_body = serde_json::json!({
+            "type": "call", "serverLabel": "docs", "name": "docs__search", "arguments": "{}",
+        });
+        let field = if text.is_null() { "error" } else { "output" };
+        expected_body[field] = expected[field].clone();
+        assert_eq!(body, Some(expected_body));
+    }
+    Ok(())
+}
+
+#[test]
+fn responses_parallel_mcp_calls_finish_in_any_order() -> crate::gateway::model::error::Result<()> {
+    let parts = finished(
+        [
+            server_call("c0", ""),
+            server_call("c1", ""),
+            server_result("c1", text_output("second")),
+            server_result("c0", text_output("first")),
+        ],
+        FinishReason::Stop,
+    );
+    let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
     assert_eq!(
-        item.pointer("/item/server_label").and_then(|v| v.as_str()),
-        Some("docs")
+        responses_item_events(&events),
+        [
+            "output_item.added #0",
+            "mcp_call.in_progress #0",
+            "mcp_call_arguments.done #0",
+            "output_item.added #1",
+            "mcp_call.in_progress #1",
+            "mcp_call_arguments.done #1",
+            "mcp_call.completed #1",
+            "output_item.done #1",
+            "mcp_call.completed #0",
+            "output_item.done #0",
+        ]
     );
+    let streamed = responses_output(&terminal_response(&events));
+    let results: Vec<_> = streamed
+        .iter()
+        .map(|item| (item["id"].as_str(), item["output"].as_str()))
+        .collect();
+    assert_eq!(
+        results,
+        [(Some("c0"), Some("first")), (Some("c1"), Some("second"))]
+    );
+    let response = render_collected(ApiProtocol::Responses, &parts)?;
+    assert_eq!(responses_output(&response), streamed);
+    Ok(())
+}
+
+#[test]
+fn responses_mcp_call_separates_the_text_around_it() -> crate::gateway::model::error::Result<()> {
+    let parts = finished(
+        [
+            text_delta("before"),
+            server_call("c1", ""),
+            text_delta("same step"),
+            server_result("c1", text_output("hit")),
+            text_delta("next step"),
+        ],
+        FinishReason::Stop,
+    );
+    let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
+    let message = |text: &str| {
+        serde_json::json!({
+            "type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": text}],
+        })
+    };
+    let call = serde_json::json!({
+        "type": "mcp_call", "id": "c1", "name": "docs__search", "server_label": "docs",
+        "arguments": "", "output": "hit", "error": null, "status": "completed",
+    });
+    let expected = [
+        message("before"),
+        call,
+        message("same step"),
+        message("next step"),
+    ];
+    assert_eq!(responses_output(&terminal_response(&events)), expected);
+
+    let text = |text: &str| Content::Text {
+        text: text.into(),
+        provider_metadata: Default::default(),
+    };
+    let mut metadata = ProviderMetadata::new();
+    set_provider_metadata(&mut metadata, "anthropic", "type", "mcp-tool-use".into());
+    set_provider_metadata(&mut metadata, "anthropic", "serverName", "docs".into());
+    let result = GenerateResult {
+        content: vec![
+            text("before"),
+            Content::ToolCall {
+                id: "c1".into(),
+                name: "docs__search".into(),
+                arguments: String::new(),
+                provider_executed: true,
+                dynamic: true,
+                provider_metadata: metadata,
+            },
+            text("same step"),
+            Content::ToolResult {
+                call_id: "c1".into(),
+                tool_name: None,
+                output: text_output("hit"),
+                dynamic: true,
+                provider_metadata: Default::default(),
+            },
+            text("next step"),
+        ],
+        usage: None,
+        finish_reason: Some(FinishReason::Stop),
+        response_id: None,
+        stop_details: None,
+        provider_metadata: Default::default(),
+    };
+    let response = adapter_for(ApiProtocol::Responses)?.render_response(
+        &result,
+        &sample_prompt(),
+        "resp_m",
+    )?;
+    assert_eq!(responses_output(&response), expected);
+    Ok(())
+}
+
+#[test]
+fn responses_mcp_call_runs_beside_an_open_client_call() -> crate::gateway::model::error::Result<()>
+{
+    let parts = finished(
+        [
+            client_call_start("w"),
+            server_call("c1", ""),
+            server_result("c1", text_output("hit")),
+            client_call_end("w"),
+        ],
+        FinishReason::ToolCalls,
+    );
+    let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
+    assert_eq!(
+        responses_item_events(&events),
+        [
+            "output_item.added #0",
+            "function_call_arguments.delta #0",
+            "output_item.added #1",
+            "mcp_call.in_progress #1",
+            "mcp_call_arguments.done #1",
+            "mcp_call.completed #1",
+            "output_item.done #1",
+            "function_call_arguments.done #0",
+            "output_item.done #0",
+        ]
+    );
+    let response = terminal_response(&events);
+    assert_eq!(response["status"], "completed");
+    let streamed = responses_output(&response);
+    assert_eq!(streamed[0]["type"], "function_call");
+    assert_eq!(streamed[0]["call_id"], "w");
+    assert_eq!(streamed[1]["type"], "mcp_call");
+    assert_eq!(streamed[1]["status"], "completed");
+    let collected = render_collected(ApiProtocol::Responses, &parts)?;
+    assert_eq!(responses_output(&collected), streamed);
+    Ok(())
+}
+
+#[test]
+fn responses_refuses_an_mcp_call_and_result_that_do_not_pair()
+-> crate::gateway::model::error::Result<()> {
+    let usage = StreamPart::Usage {
+        usage: Default::default(),
+    };
+    for reason in [FinishReason::Stop, FinishReason::Length] {
+        let adapter = adapter_for(ApiProtocol::Responses)?;
+        let mut encoder = adapter.stream_encoder("resp_m", "test-model");
+        encoder.encode(&server_call("c0", ""))?;
+        encoder.encode(&server_call("c1", "{\"q\":1}"))?;
+        encoder.encode(&server_result("c0", text_output("hit")))?;
+        encoder.encode(&usage)?;
+        assert!(encoder.encode(&StreamPart::Finish { reason }).is_err());
+        // The failure that follows shows the call as interrupted, not as done.
+        let frames = encoder.encode_error("server tool call has no result");
+        let Some(SseFrame::Event { data, .. }) = frames.last() else {
+            panic!("a failed terminal")
+        };
+        let data: serde_json::Value = serde_json::from_str(data).unwrap();
+        assert_eq!(data["type"], "response.failed");
+        assert_eq!(data["response"]["output"][0]["status"], "completed");
+        assert_eq!(
+            data["response"]["output"][1],
+            serde_json::json!({
+                "type": "mcp_call", "id": "c1", "name": "docs__search", "server_label": "docs",
+                "arguments": "{\"q\":1}", "status": "incomplete",
+            })
+        );
+    }
+
+    let adapter = adapter_for(ApiProtocol::Responses)?;
+    let mut encoder = adapter.stream_encoder("resp_m", "test-model");
+    let result = server_result("c1", text_output("hit"));
+    assert!(encoder.encode(&result).is_err());
+    encoder.encode(&server_call("c1", ""))?;
+    assert!(encoder.encode(&server_call("c1", "")).is_err());
+    encoder.encode(&result)?;
+    assert!(encoder.encode(&result).is_err());
+
+    // A native item cannot be placed while a call waits for its result.
+    let native = StreamPart::ResponsesItem {
+        item: serde_json::json!({"type": "clock_call", "id": "clock", "call_id": "k"}),
+    };
+    encoder.encode(&server_call("c2", ""))?;
+    assert!(encoder.encode(&native).is_err());
+    encoder.encode(&server_result("c2", text_output("hit")))?;
+    encoder.encode(&native)?;
+    Ok(())
+}
+
+#[test]
+fn responses_unlabeled_server_tool_appears_with_its_result()
+-> crate::gateway::model::error::Result<()> {
+    let call = StreamPart::ServerToolCall {
+        id: "c1".into(),
+        name: "fetch".into(),
+        arguments: "{}".into(),
+        server_name: None,
+        dynamic: true,
+        provider_metadata: Default::default(),
+    };
+    let parts = finished(
+        [call, server_result("c1", text_output("page"))],
+        FinishReason::Stop,
+    );
+    let events = encode_stream_events(ApiProtocol::Responses, &parts)?;
+    assert_eq!(
+        responses_item_events(&events),
+        ["output_item.added #0", "output_item.done #0"]
+    );
+    let expected = serde_json::json!([{
+        "type": "mcp_call", "id": "c1", "name": "fetch", "arguments": "{}",
+        "output": "page", "error": null, "status": "completed",
+    }]);
+    assert_eq!(terminal_response(&events)["output"], expected);
+    // The call ran, so it is not handed to the client as a `function_call`.
+    let response = render_collected(ApiProtocol::Responses, &parts)?;
+    assert_eq!(response["output"], expected);
+    Ok(())
+}
+
+// ===== stable order of unmodelled members =====
+
+/// Two parses of one request hold their unmodelled members in maps with
+/// different random orders. The rendered bytes must not depend on them, or a
+/// provider's prompt cache and a replayed history would see another request.
+#[test]
+fn unmodelled_members_render_in_a_stable_order() -> crate::gateway::model::error::Result<()> {
+    let members = |body: &mut serde_json::Value| {
+        for index in (0..16).rev() {
+            body[format!("member_{index:02}")] = index.into();
+        }
+    };
+    for protocol in all_protocols() {
+        let mut body = minimal_request(protocol.clone())?;
+        members(&mut body);
+        match protocol {
+            ApiProtocol::Responses => {
+                body["reasoning"] = serde_json::json!({"effort": "low"});
+                members(&mut body["reasoning"]);
+                body["text"] = serde_json::json!({"format": {"type": "text"}});
+                members(&mut body["text"]);
+                body["tools"] = serde_json::json!([{"type": "web_search"}]);
+                members(&mut body["tools"][0]);
+            }
+            ApiProtocol::Messages => {
+                body["output_config"] = serde_json::json!({"effort": "low"});
+                members(&mut body["output_config"]);
+                body["tools"] = serde_json::json!([
+                    {"type": "web_search_20250305", "name": "web_search"},
+                    {"name": "f", "input_schema": {"type": "object"}},
+                ]);
+                members(&mut body["tools"][0]);
+                members(&mut body["tools"][1]);
+            }
+            _ => {}
+        }
+        let adapter = adapter_for(protocol.clone())?;
+        let render = || -> crate::gateway::model::error::Result<serde_json::Value> {
+            let mut prompt = adapter.parse_request(body.clone())?;
+            for index in 0..16 {
+                prompt
+                    .params
+                    .supplemental_extra
+                    .insert(format!("member_{index:02}_default"), true.into());
+            }
+            // A server default does not replace what the caller sent.
+            prompt
+                .params
+                .supplemental_extra
+                .insert("member_03".into(), "default".into());
+            adapter.render_request(&prompt)
+        };
+        let first = render()?;
+        assert_eq!(first["member_03"], 3);
+        assert_eq!(first["member_03_default"], true);
+        assert_eq!(first.to_string(), render()?.to_string(), "{protocol:?}");
+    }
+
+    // The same when the text format is the canonical JSON schema.
+    let mut body = minimal_request(ApiProtocol::Responses)?;
+    body["text"] = serde_json::json!({
+        "format": {"type": "json_schema", "name": "n", "schema": {"type": "object"}},
+    });
+    members(&mut body["text"]);
+    let adapter = adapter_for(ApiProtocol::Responses)?;
+    let first = adapter.render_request(&adapter.parse_request(body.clone())?)?;
+    let second = adapter.render_request(&adapter.parse_request(body)?)?;
+    assert_eq!(first["text"]["member_15"], 15);
+    assert_eq!(first.to_string(), second.to_string());
     Ok(())
 }
 

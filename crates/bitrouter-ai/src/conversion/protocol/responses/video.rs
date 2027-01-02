@@ -1292,21 +1292,7 @@ impl super::ResponsesStreamEncoder {
         let value = serde_json::to_value(video)
             .map_err(|_| invalid("cannot serialize video observation"))?;
         let fresh = !self.video_items.videos.contains_key(&index);
-        if fresh
-            && (self.output_items.contains_key(&index)
-                || self
-                    .text_item
-                    .as_ref()
-                    .is_some_and(|item| item.output_index == index)
-                || self
-                    .reasoning_item
-                    .as_ref()
-                    .is_some_and(|item| item.output_index == index)
-                || self
-                    .tool_items
-                    .values()
-                    .any(|item| item.output_index == index))
-        {
+        if fresh && self.output_index_occupied(index) {
             return Err(invalid("video overlaps another native output position"));
         }
         if let Some(previous) = self.video_items.videos.get(&index)

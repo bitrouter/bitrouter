@@ -18,6 +18,14 @@ prompt content. Output and stream encoding retain their output checks.
 Same-protocol full-response rendering retains the codec's raw finish-reason
 stash when canonical mapping loses its original spelling.
 
+Request fields that the codecs retain without a typed slot are rendered in name
+order: top-level fields and those inside Responses `reasoning`, `text` and
+tools. Those inside Messages `output_config` and tools keep the order of the
+caller, which [Resumable Messages](resumable-messages.md) depends on. Parsing
+and rendering a request again therefore gives the same bytes for them, which a
+provider's prompt cache depends on. A field that the caller sent still wins over
+a server default of the same name.
+
 Chat message `prefix` is typed optional state on both `ChatMessage` and canonical
 `Message`. Native Chat parse/render retains absence, false and true. True requires
 the final assistant message and cannot project to Messages or Responses.
@@ -322,9 +330,60 @@ rejects every native tool type (`tools[].type` accepts only `function` and
 `custom`), so a native tool declaration still excludes every Chat Completions
 target. This adds
 no computer, patch or program execution, container affinity or safety-check
-policy. `mcp_list_tools`, streamed `mcp_call` and `compaction` items are not
-covered. Verification:
+policy. `mcp_list_tools`, `mcp_call` streamed by an upstream and `compaction`
+items are not covered. Verification:
 [native item roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_native_items.rs).
+
+### Server tools run by the gateway
+
+The call of a tool that the gateway runs itself is canonically a dynamic,
+provider-executed call, followed by its dynamic result with text or an error
+text. JSON and SSE show the pair in the same form. Responses and Messages never
+show it as a `function_call` or `tool_use`, which the client would run again.
+
+On Responses the pair is one `mcp_call` item whose `id` is the call ID:
+
+| Result | `status` | `output` | `error` |
+| --- | --- | --- | --- |
+| success | `completed` | the text | `null` |
+| error | `failed` | `null` | `{"type":"mcp_tool_execution_error","content":[{"type":"text","text":…}]}` |
+| any, with a status recorded in `provider_metadata["openai"]["status"]` | that status | the text | `null` |
+
+The recorded status is `incomplete` for a call that did not run. A JSON result
+of another producer is shown as its JSON encoding, a denied execution as an error.
+
+SSE announces the item as soon as the call arrives: `response.output_item.added`
+with `status: "in_progress"` and empty `arguments`, `response.mcp_call.in_progress`,
+`response.mcp_call_arguments.delta` unless the arguments are empty, and
+`response.mcp_call_arguments.done`. The result adds `response.mcp_call.completed`
+or `response.mcp_call.failed`, neither for another status, and then
+`response.output_item.done`. Several calls can be open at once, also beside open
+client calls. Each keeps the `output_index` it was announced with, and results
+may arrive in any order. A call without a server label has no `server_label` and
+appears in SSE together with its result.
+
+Call and result both end the message before them, so the text of two model
+requests never forms one message. A result without its call, a repeated call ID
+and a completed or incomplete terminal while an announced call has no result are
+encoding errors. The failed response that follows lists such a call as
+`incomplete`, without `output` and `error`. An `mcp_call` of a Responses upstream
+keeps its `id`, `server_label`, `name` and `arguments`, and `output` and
+`error` as the upstream wrote them unless they are `null`. Its `status` and
+`approval_request_id` are not retained. A request accepts `error` as a string or
+an object.
+
+On Messages the pair is an `mcp_tool_use` block with the server label as
+`server_name` and an `mcp_tool_result` block whose `content` is one text block,
+with `is_error`. Results may follow in any order, each in its own block. In SSE
+`content_block_start` of `mcp_tool_use` has the complete `input` and no
+`input_json_delta` follows: the stable `MessageStream` of Anthropic's TypeScript
+SDK ignores input deltas of this block type, and its final message, which the
+client sends back, would have an empty input. Arguments that are not a JSON
+object become `{}`. `server_tool_use` keeps streaming its input as deltas.
+Blocks that arrive behind an open client `tool_use` wait until it ends. Chat
+Completions streams have no form for these parts and omit them. Verification:
+the server tool cases of the
+[Core conversion matrix](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs).
 
 ### Anthropic server tool results, block attributes and containers
 

@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Environment variables do not change. `bitrouter config validate` no longer
   returns `ignored_config`. Rust hosts use `Config::telemetry` and
   `Config::access_policy` in place of `Config::plugins`.
+- Responses streams announce the call of a gateway tool when it starts, with
+  `response.mcp_call.in_progress` and its argument events, and end it with
+  `response.mcp_call.completed` or `.failed`. The `mcp_call` item has the ID of
+  the call.
+- A failed gateway tool call on Responses has `status: "failed"`, `output: null`
+  and a structured `error` object. It used to have `status: "completed"` and an
+  error string.
+- `mcp_tool_use` blocks in Messages streams have their complete input in
+  `content_block_start`, so the stable `MessageStream` of Anthropic's TypeScript
+  SDK keeps it.
 
 ### Removed
 
@@ -73,6 +83,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or was answered from its last message alone after a fallback or on another
   protocol. Tool runners in the official SDKs, which use threads by default,
   recover by sending the full conversation.
+- Complete Responses and Messages answers show gateway tool calls together with
+  their results, in the same form as streams. A call could appear as a
+  `function_call`, which the client would run again, or lose its result.
+- Responses streams accept several open gateway tool calls, whose results can
+  arrive in any order.
+- Request members that the gateway does not model are forwarded in a stable
+  order. The order used to change between identical requests, which could miss
+  the prompt cache.
 - A gateway whose configuration directory is read-only can use an existing
   `continuation.key`. Loading it no longer needs the lock that creates it.
 - A streamed request with gateway tools that fails at every provider is recorded

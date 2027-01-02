@@ -1,5 +1,7 @@
 //! Shared projections between model values and provider wire fields.
 
+use std::collections::HashMap;
+
 use crate::types::{
     ApiProtocol, DataContent, GenerationParams, ToolResultContentPart, ToolResultOutput,
 };
@@ -121,8 +123,21 @@ pub fn synthesize_source_id(url: &str, index: usize) -> String {
     format!("{url}#{index}")
 }
 
-/// Select source-owned extras only for their original protocol, followed by
-/// server defaults. Preserve iteration order for the existing renderers.
+/// Build a JSON object from unordered wire members. The names are sorted
+/// because map order is random: two renderings of one request would otherwise
+/// differ in their bytes.
+pub(crate) fn sorted_object(
+    members: HashMap<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut object: serde_json::Map<_, _> = members.into_iter().collect();
+    object.sort_keys();
+    object
+}
+
+/// Select source-owned extras only for their original protocol, together with
+/// server defaults, sorted by name so that every rendering has the same bytes.
+/// A server default follows the source value of the same name, which wins in
+/// the renderers.
 pub fn extras_for_protocol<'a>(
     params: &'a GenerationParams,
     protocol: &'a ApiProtocol,
@@ -131,11 +146,14 @@ pub fn extras_for_protocol<'a>(
         .extra_protocol
         .as_ref()
         .is_some_and(|source| source == protocol);
-    params
+    let mut extras: Vec<_> = params
         .extra
         .iter()
-        .filter(move |_| source_matches)
-        .chain(params.supplemental_extra.iter())
+        .filter(|_| source_matches)
+        .chain(&params.supplemental_extra)
+        .collect();
+    extras.sort_by_key(|(name, _)| *name);
+    extras.into_iter()
 }
 
 /// Read one outbound field, preferring source-wire data over server defaults.

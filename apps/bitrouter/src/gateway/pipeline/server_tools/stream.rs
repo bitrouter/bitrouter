@@ -8,7 +8,7 @@
 
 #[cfg(test)]
 use bitrouter_ai::conversion::protocol::SseEvent;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -154,6 +154,7 @@ impl ServerToolLoop {
             let start = Instant::now();
             let mut rounds = 0u32;
             let mut consecutive_errors = 0u32;
+            let mut shown_ids = HashSet::new();
 
             loop {
                 let mut upstream_stream = match first_upstream_stream.take() {
@@ -388,8 +389,16 @@ impl ServerToolLoop {
                 let mut round_error = false;
                 for call in &router {
                     let server_name = loop_.server_name_for(&call.name);
+                    // Some providers number their calls anew in every reply, but
+                    // the merged stream is one reply, whose items need distinct
+                    // IDs. The provider keeps reading its own ID below.
+                    let shown_id = if shown_ids.insert(call.id.clone()) {
+                        call.id.clone()
+                    } else {
+                        format!("mcp_{}", uuid::Uuid::new_v4())
+                    };
                     yield Ok(StreamPart::ServerToolCall {
-                        id: call.id.clone(),
+                        id: shown_id.clone(),
                         name: call.name.clone(),
                         arguments: call.arguments.clone(),
                         server_name,
@@ -399,7 +408,7 @@ impl ServerToolLoop {
                     let (output, err) = loop_.call_one(call, &ctx).await;
                     round_error |= err;
                     yield Ok(StreamPart::ServerToolResult {
-                        call_id: call.id.clone(),
+                        call_id: shown_id,
                         tool_name: Some(call.name.clone()),
                         output: output.clone(),
                         dynamic: true,
@@ -1330,6 +1339,101 @@ mod tests {
             })
             .collect();
         assert_eq!(text, "searching answer");
+    }
+
+    struct RecordingStream {
+        upstream: ScriptedStream,
+        prompts: Mutex<Vec<Prompt>>,
+    }
+
+    #[async_trait]
+    impl UpstreamStream for RecordingStream {
+        async fn run(
+            &self,
+            prompt: &Prompt,
+            router_tools: &BTreeSet<String>,
+        ) -> Result<StreamPartStream> {
+            self.prompts.lock().unwrap().push(prompt.clone());
+            self.upstream.run(prompt, router_tools).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_id_reused_in_a_later_reply_is_shown_as_a_new_call() -> anyhow::Result<()> {
+        let call = vec![
+            StreamPart::ToolCallDelta {
+                id: "call_0".into(),
+                name: Some("search".into()),
+                arguments: "{}".into(),
+                provider_metadata: Default::default(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::ToolCalls,
+            },
+        ];
+        let answer = vec![
+            StreamPart::TextDelta {
+                text: "done".into(),
+            },
+            StreamPart::Usage {
+                usage: Usage::default(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ];
+        let upstream = Arc::new(RecordingStream {
+            upstream: ScriptedStream {
+                scripts: Mutex::new(VecDeque::from([call.clone(), call, answer])),
+            },
+            prompts: Mutex::new(Vec::new()),
+        });
+        let parts = collect(
+            loop_()
+                .run_stream(&base_prompt(), &tool_ctx(), upstream.clone())
+                .await?,
+        )
+        .await;
+
+        let shown: Vec<_> = parts
+            .iter()
+            .filter_map(|part| match part {
+                StreamPart::ServerToolCall { id, .. }
+                | StreamPart::ServerToolResult { call_id: id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let [first_call, first_result, second_call, second_result] = shown[..] else {
+            anyhow::bail!("two calls with their results: {shown:?}");
+        };
+        assert_eq!((first_call, first_result), ("call_0", "call_0"));
+        assert_eq!(second_call, second_result);
+        assert_ne!(second_call, "call_0");
+
+        // The provider reads back the IDs that it wrote.
+        let prompts = upstream.prompts.lock().unwrap();
+        let read: Vec<_> = prompts
+            .last()
+            .into_iter()
+            .flat_map(|prompt| &prompt.messages)
+            .flat_map(|message| &message.content)
+            .filter_map(|content| match content {
+                Content::ToolCall { id, .. } | Content::ToolResult { call_id: id, .. } => {
+                    Some(id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read, ["call_0"; 4]);
+
+        // A Responses stream refuses two items with one ID.
+        let adapter = crate::gateway::model::protocol::inbound_adapter_for(&ApiProtocol::Responses)
+            .ok_or_else(|| anyhow::anyhow!("no Responses adapter"))?;
+        let mut encoder = adapter.stream_encoder("resp_1", "m");
+        for part in &parts {
+            encoder.encode(part)?;
+        }
+        Ok(())
     }
 
     #[tokio::test]

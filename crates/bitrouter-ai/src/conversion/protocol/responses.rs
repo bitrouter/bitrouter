@@ -23,7 +23,7 @@ mod shell;
 use crate::conversion::admission::{ReasoningReplay, ReportAdmission};
 use crate::conversion::protocol::values::{
     data_from_url, data_to_url, extra_value_for_protocol, extras_for_protocol,
-    media_type_from_path, parse_untyped_tool_result, render_tool_result_output,
+    media_type_from_path, parse_untyped_tool_result, render_tool_result_output, sorted_object,
     synthesize_source_id,
 };
 use crate::protocol::responses::{
@@ -3228,7 +3228,7 @@ impl InboundAdapter for ResponsesAdapter {
             if !reasoning_extra.is_empty() {
                 extra.insert(
                     "reasoning".to_string(),
-                    serde_json::Value::Object(reasoning_extra.into_iter().collect()),
+                    serde_json::Value::Object(sorted_object(reasoning_extra)),
                 );
             }
             effort
@@ -3247,7 +3247,7 @@ impl InboundAdapter for ResponsesAdapter {
                     if !text_extra.is_empty() {
                         extra.insert(
                             "text".to_string(),
-                            serde_json::Value::Object(text_extra.into_iter().collect()),
+                            serde_json::Value::Object(sorted_object(text_extra)),
                         );
                     }
                     Some(ResponseFormat::JsonSchema {
@@ -3258,8 +3258,7 @@ impl InboundAdapter for ResponsesAdapter {
                     })
                 }
                 other => {
-                    let mut text_map: serde_json::Map<String, serde_json::Value> =
-                        text_extra.into_iter().collect();
+                    let mut text_map = sorted_object(text_extra);
                     if let Some(f) = other
                         && let Ok(v) = serde_json::to_value(&f)
                     {
@@ -3527,7 +3526,7 @@ impl ResponsesAdapter {
             output_items: BTreeMap::new(),
             output_ids: HashSet::new(),
             annotation_index: 0,
-            pending_mcp_call: None,
+            mcp_calls: HashMap::new(),
             pending_usage: None,
             usage_unavailable: false,
             video_items: video::VideoWireState::default(),
@@ -3902,7 +3901,7 @@ fn parse_responses_tool(t: ResponsesTool) -> Option<Tool> {
     // config keys live in `extra`. A few server tools (`file_search`) accept a
     // distinct `name`; default to the kind when absent.
     let kind = t.kind?;
-    let mut args: serde_json::Map<String, serde_json::Value> = t.extra.into_iter().collect();
+    let mut args = sorted_object(t.extra);
     if let Some(description) = t.description {
         args.insert("description".into(), description.into());
     }
@@ -4725,33 +4724,41 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                     ..
                 } = c
                 {
-                    // A `dynamic` provider-executed MCP call recombines with its inline
-                    // result — the same-id `ToolResult` carrying the `{type:'call', …}`
-                    // body — back into ONE `mcp_call` item, so the inline output/error
-                    // round-trips. If no such paired result is present (e.g. an upstream
-                    // truncated the response after the call but before its inline result,
-                    // or the call was routed in from a non-Responses wire), the call is
+                    // A `dynamic` provider-executed MCP call recombines with its
+                    // same-id result into ONE `mcp_call` item: a `{type:'call', …}`
+                    // body restores the item of a Responses upstream, any other
+                    // result renders as in the stream. Without a result (e.g. an
+                    // upstream truncated the response after the call) the call is
                     // degraded to a plain `function_call` below — it must NOT fall into
                     // the `{name}_call` server-tool branch, which would emit an invalid
-                    // `mcp.<name>_call` item the Responses API does not define.
+                    // `mcp.<name>_call` item the Responses API does not define. A call
+                    // that has its result never becomes a `function_call`: the client
+                    // would run it again.
                     if *dynamic
                         && *provider_executed
-                        && let Some(item) = result
-                            .content
-                            .iter()
-                            .filter_map(|r| match r {
-                                Content::ToolResult {
-                                    call_id,
-                                    output,
-                                    dynamic: result_dynamic,
-                                    provider_metadata,
-                                    ..
-                                } if *result_dynamic && call_id == id => {
-                                    render_mcp_call_item(call_id, provider_metadata, output)
-                                }
-                                _ => None,
-                            })
-                            .next()
+                        && let Some(item) = result.content.iter().find_map(|r| match r {
+                            Content::ToolResult {
+                                call_id,
+                                output,
+                                dynamic: true,
+                                provider_metadata: result_metadata,
+                                ..
+                            } if call_id == id => Some(
+                                render_mcp_call_item(call_id, result_metadata, output)
+                                    .unwrap_or_else(|| {
+                                        mcp_call_item(
+                                            id,
+                                            name,
+                                            arguments,
+                                            super::messages::mcp_server_name(provider_metadata)
+                                                .as_deref(),
+                                            output,
+                                            result_metadata,
+                                        )
+                                    }),
+                            ),
+                            _ => None,
+                        })
                     {
                         items.push(item);
                         continue;
@@ -4863,9 +4870,12 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                     }));
                 }
             }
-            Content::ToolResult { .. }
-            | Content::ToolApprovalResponse { .. }
-            | Content::ToolAddition { .. } => {}
+            // The result itself stands on its call's item, but it ends the text
+            // before it, as in the stream.
+            Content::ToolResult { .. } => {
+                flush_output_text(&mut items, &mut text, &mut annotations);
+            }
+            Content::ToolApprovalResponse { .. } | Content::ToolAddition { .. } => {}
         }
     }
     flush_output_text(&mut items, &mut text, &mut annotations);
@@ -6220,30 +6230,83 @@ struct ResponsesStreamEncoder {
     /// supplying the monotonically increasing `annotation_index` each event
     /// carries.
     annotation_index: u64,
-    /// A buffered [`StreamPart::ServerToolCall`] awaiting its result, so the
-    /// pair emits as one `mcp_call` output item (OpenAI carries arguments +
-    /// output on a single item).
-    pending_mcp_call: Option<PendingMcpCall>,
+    /// Server tool calls by ID that still await their result. OpenAI carries
+    /// call and result on a single `mcp_call` item, and tools that run in
+    /// parallel can finish in any order.
+    mcp_calls: HashMap<String, McpCall>,
     pending_usage: Option<Usage>,
     usage_unavailable: bool,
 }
 
-/// A buffered router tool call awaiting its [`StreamPart::ServerToolResult`].
-struct PendingMcpCall {
-    id: String,
+/// A server tool call awaiting its [`StreamPart::ServerToolResult`].
+struct McpCall {
+    /// The position its `output_item.added` was sent with. `None` for a call
+    /// without a server label, whose item appears together with its result.
+    output_index: Option<u64>,
     name: String,
     arguments: String,
     server_name: Option<String>,
 }
 
-/// Map a router tool-result output to an OpenAI `mcp_call` `output` string and
-/// optional `error` string.
-fn mcp_call_output(output: &ToolResultOutput) -> (String, Option<String>) {
+/// An `mcp_call` item without a result.
+fn open_mcp_call_item(
+    id: &str,
+    name: &str,
+    arguments: &str,
+    server_label: Option<&str>,
+    status: &str,
+) -> serde_json::Value {
+    let mut item = serde_json::json!({
+        "type": "mcp_call", "id": id, "name": name, "arguments": arguments, "status": status,
+    });
+    if let Some(label) = server_label {
+        item["server_label"] = label.into();
+    }
+    item
+}
+
+/// Render a server tool call and its result as one `mcp_call` item. An error
+/// stands only in `error`, in the form that typed OpenAI clients read. The
+/// result of a call that did not run records the item status under
+/// `provider_metadata["openai"]["status"]`; its text is no error of the tool.
+/// <https://platform.openai.com/docs/api-reference/responses/object>
+fn mcp_call_item(
+    id: &str,
+    name: &str,
+    arguments: &str,
+    server_label: Option<&str>,
+    output: &ToolResultOutput,
+    metadata: &ProviderMetadata,
+) -> serde_json::Value {
+    let recorded_status = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("status"))
+        .and_then(serde_json::Value::as_str);
+    let (text, is_error) = mcp_call_output(output);
+    let (status, output, error) = match recorded_status {
+        Some(status) => (status, text.into(), serde_json::Value::Null),
+        None if is_error => (
+            "failed",
+            serde_json::Value::Null,
+            serde_json::json!({
+                "type": "mcp_tool_execution_error",
+                "content": [{"type": "text", "text": text}],
+            }),
+        ),
+        None => ("completed", text.into(), serde_json::Value::Null),
+    };
+    let mut item = open_mcp_call_item(id, name, arguments, server_label, status);
+    item["output"] = output;
+    item["error"] = error;
+    item
+}
+
+/// The text of a tool result on an `mcp_call` item, and whether it is an error.
+fn mcp_call_output(output: &ToolResultOutput) -> (String, bool) {
     match output {
-        ToolResultOutput::Text { value } => (value.clone(), None),
-        ToolResultOutput::ErrorText { value } => (String::new(), Some(value.clone())),
-        ToolResultOutput::Json { value } => (value.to_string(), None),
-        ToolResultOutput::ErrorJson { value } => (String::new(), Some(value.to_string())),
+        ToolResultOutput::Text { value } => (value.clone(), false),
+        ToolResultOutput::ErrorText { value } => (value.clone(), true),
+        ToolResultOutput::Json { value } => (value.to_string(), false),
+        ToolResultOutput::ErrorJson { value } => (value.to_string(), true),
         ToolResultOutput::Content { value } => {
             let text = value
                 .iter()
@@ -6253,14 +6316,11 @@ fn mcp_call_output(output: &ToolResultOutput) -> (String, Option<String>) {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            (text, None)
+            (text, false)
         }
         ToolResultOutput::ExecutionDenied { reason } => (
-            String::new(),
-            Some(format!(
-                "execution denied: {}",
-                reason.as_deref().unwrap_or("")
-            )),
+            format!("execution denied: {}", reason.as_deref().unwrap_or("")),
+            true,
         ),
     }
 }
@@ -6397,20 +6457,7 @@ impl ResponsesStreamEncoder {
             .video_items
             .take_pending()
             .unwrap_or(self.next_output_index);
-        if self.output_items.contains_key(&idx)
-            || self
-                .text_item
-                .as_ref()
-                .is_some_and(|item| item.output_index == idx)
-            || self
-                .reasoning_item
-                .as_ref()
-                .is_some_and(|item| item.output_index == idx)
-            || self
-                .tool_items
-                .values()
-                .any(|item| item.output_index == idx)
-        {
+        if self.output_index_occupied(idx) {
             return Err(video::invalid(
                 "native output reservation is already occupied",
             ));
@@ -6420,6 +6467,27 @@ impl ResponsesStreamEncoder {
                 .ok_or_else(|| video::invalid("native output index overflow"))?,
         );
         Ok(idx)
+    }
+
+    /// Whether a finished or open item already holds this position.
+    fn output_index_occupied(&self, index: u64) -> bool {
+        self.output_items.contains_key(&index)
+            || self
+                .text_item
+                .as_ref()
+                .is_some_and(|item| item.output_index == index)
+            || self
+                .reasoning_item
+                .as_ref()
+                .is_some_and(|item| item.output_index == index)
+            || self
+                .tool_items
+                .values()
+                .any(|item| item.output_index == index)
+            || self
+                .mcp_calls
+                .values()
+                .any(|call| call.output_index == Some(index))
     }
 
     /// Open a reasoning item: `output_item.added` (type=reasoning) +
@@ -6758,6 +6826,47 @@ impl ResponsesStreamEncoder {
         Ok(())
     }
 
+    /// Announce a server tool call before its tool runs, so that a slow tool is
+    /// visible. Open client calls stay open: items overlap by their ID.
+    fn open_mcp_call(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        id: &str,
+        name: &str,
+        arguments: &str,
+        server_label: &str,
+    ) -> Result<u64> {
+        self.close_reasoning_item(frames);
+        self.close_text_item(frames);
+        let output_index = self.allocate_output_index()?;
+        frames.push(self.ev(
+            "response.output_item.added",
+            serde_json::json!({
+                "output_index": output_index,
+                "item": open_mcp_call_item(id, name, "", Some(server_label), "in_progress"),
+            }),
+        ));
+        frames.push(self.ev(
+            "response.mcp_call.in_progress",
+            serde_json::json!({"item_id": id, "output_index": output_index}),
+        ));
+        if !arguments.is_empty() {
+            frames.push(self.ev(
+                "response.mcp_call_arguments.delta",
+                serde_json::json!({
+                    "item_id": id, "output_index": output_index, "delta": arguments,
+                }),
+            ));
+        }
+        frames.push(self.ev(
+            "response.mcp_call_arguments.done",
+            serde_json::json!({
+                "item_id": id, "output_index": output_index, "arguments": arguments,
+            }),
+        ));
+        Ok(output_index)
+    }
+
     fn finish_tool_item(
         &mut self,
         frames: &mut Vec<SseFrame>,
@@ -6877,6 +6986,14 @@ impl ResponsesStreamEncoder {
     ) -> Result<()> {
         if matches!(status, "completed" | "incomplete") {
             self.video_items.require_supported_family()?;
+            // The client has seen the item start and would never see it end.
+            if self
+                .mcp_calls
+                .values()
+                .any(|call| call.output_index.is_some())
+            {
+                return Err(invalid_responses_tool("server tool call has no result"));
+            }
         }
         self.finalize_output_items(frames, status == "completed");
         if matches!(status, "completed" | "incomplete")
@@ -6902,6 +7019,20 @@ impl ResponsesStreamEncoder {
         tools.sort_unstable_by_key(|(_, state)| state.output_index);
         for (call_id, state) in tools {
             self.finish_projected_tool(frames, &call_id, state, complete);
+        }
+        // A call announced without a result leaves only a failed response here;
+        // `emit_terminal` refuses the other terminals.
+        for (id, call) in self.mcp_calls.drain() {
+            if let Some(index) = call.output_index {
+                let item = open_mcp_call_item(
+                    &id,
+                    &call.name,
+                    &call.arguments,
+                    call.server_name.as_deref(),
+                    "incomplete",
+                );
+                self.output_items.insert(index, item);
+            }
         }
     }
 
@@ -6982,7 +7113,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
             }
             StreamPart::ResponsesItem { item } => {
                 extensions::validate(item, true)?;
-                if !self.tool_items.is_empty() || self.pending_mcp_call.is_some() {
+                if !self.tool_items.is_empty() || !self.mcp_calls.is_empty() {
                     return Err(invalid_responses_tool(
                         "native extension overlaps an open tool",
                     ));
@@ -7174,8 +7305,8 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 }
             }
             StreamPart::ToolCallEnd { id, boundary } => self.end_tool(&mut frames, id, boundary)?,
-            // Buffer a router-executed call; the matching result completes it
-            // into one `mcp_call` output item.
+            // Announce a router-executed call; the matching result completes its
+            // `mcp_call` output item.
             StreamPart::ServerToolCall {
                 id,
                 name,
@@ -7220,15 +7351,24 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
-                self.pending_mcp_call = Some(PendingMcpCall {
-                    id: id.clone(),
-                    name: name.clone(),
-                    arguments: arguments.clone(),
-                    server_name: server_name.clone(),
-                });
+                extensions::record_id(&mut self.output_ids, id)?;
+                let output_index = match server_name {
+                    Some(server) if *dynamic => {
+                        Some(self.open_mcp_call(&mut frames, id, name, arguments, server)?)
+                    }
+                    _ => None,
+                };
+                self.mcp_calls.insert(
+                    id.clone(),
+                    McpCall {
+                        output_index,
+                        name: name.clone(),
+                        arguments: arguments.clone(),
+                        server_name: server_name.clone(),
+                    },
+                );
             }
-            // Emit the complete `mcp_call` output item (arguments + output on one
-            // item), pairing it with the buffered call.
+            // Complete the `mcp_call` output item of the matching call.
             StreamPart::ServerToolResult {
                 call_id,
                 output,
@@ -7270,41 +7410,49 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
-                let item_id = format!("mcp_{}", uuid::Uuid::new_v4());
-                extensions::record_id(&mut self.output_ids, &item_id)?;
+                let call = self.mcp_calls.remove(call_id).ok_or_else(|| {
+                    invalid_responses_tool("server tool result has no matching call")
+                })?;
+                let item = mcp_call_item(
+                    call_id,
+                    &call.name,
+                    &call.arguments,
+                    call.server_name.as_deref(),
+                    output,
+                    provider_metadata,
+                );
+                // The text after a result belongs to the next model request and
+                // must not join the text before it.
                 self.close_reasoning_item(&mut frames);
                 self.close_text_item(&mut frames);
-                let pending = self.pending_mcp_call.take();
-                let pending = pending.filter(|p| &p.id == call_id);
-                let name = pending.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-                let arguments = pending
-                    .as_ref()
-                    .map(|p| p.arguments.clone())
-                    .unwrap_or_default();
-                let server_label = pending.as_ref().and_then(|p| p.server_name.clone());
-                let (out_str, err) = mcp_call_output(output);
-                let output_index = self.allocate_output_index()?;
-                let mut item = serde_json::json!({
-                    "type": "mcp_call",
-                    "id": item_id,
-                    "name": name,
-                    "arguments": arguments,
-                    "output": out_str,
-                    "status": "completed",
-                });
-                if let Some(server) = &server_label {
-                    item["server_label"] = serde_json::Value::String(server.clone());
-                }
-                if let Some(e) = &err {
-                    item["error"] = serde_json::Value::String(e.clone());
-                }
-                frames.push(self.ev(
-                    "response.output_item.added",
-                    serde_json::json!({ "output_index": output_index, "item": item.clone() }),
-                ));
+                let output_index = match call.output_index {
+                    Some(output_index) => {
+                        let event = match item["status"].as_str() {
+                            Some("completed") => Some("response.mcp_call.completed"),
+                            Some("failed") => Some("response.mcp_call.failed"),
+                            // A call that did not run has no outcome to report.
+                            _ => None,
+                        };
+                        if let Some(event) = event {
+                            frames.push(self.ev(
+                                event,
+                                serde_json::json!({"item_id": call_id, "output_index": output_index}),
+                            ));
+                        }
+                        output_index
+                    }
+                    None => {
+                        let output_index = self.allocate_output_index()?;
+                        frames.push(self.ev(
+                            "response.output_item.added",
+                            serde_json::json!({"output_index": output_index, "item": item}),
+                        ));
+                        output_index
+                    }
+                };
                 frames.push(self.ev(
                     "response.output_item.done",
-                    serde_json::json!({ "output_index": output_index, "item": item.clone() }),
+                    serde_json::json!({"output_index": output_index, "item": item}),
                 ));
                 self.output_items.insert(output_index, item);
             }

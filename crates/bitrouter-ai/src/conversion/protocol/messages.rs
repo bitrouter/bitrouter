@@ -2416,8 +2416,6 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
             dynamic,
             provider_metadata,
         } => {
-            let input: serde_json::Value =
-                serde_json::from_str(arguments).unwrap_or(serde_json::json!({}));
             // A `dynamic` provider-executed MCP call that carries an Anthropic
             // `server_name` (the `mcp-tool-use` metadata marker) reproduces its
             // native `mcp_tool_use` block, restoring the load-bearing server id.
@@ -2435,7 +2433,7 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
                     "type": "mcp_tool_use",
                     "id": id,
                     "name": name,
-                    "input": input,
+                    "input": mcp_tool_input(arguments),
                     "server_name": server_name,
                 });
                 apply_cache_control(&mut block, provider_metadata);
@@ -2452,6 +2450,8 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
             } else {
                 "tool_use"
             };
+            let input: serde_json::Value =
+                serde_json::from_str(arguments).unwrap_or(serde_json::json!({}));
             let mut block = serde_json::json!({
                 "type": block_type, "id": id, "name": name, "input": input,
             });
@@ -2471,13 +2471,10 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         }
         // A `dynamic` MCP tool result is part of the assistant turn — it follows
         // its `mcp_tool_use` call as an `mcp_tool_result` block (rather than a
-        // request-side `tool_result`). Re-emit that block, carrying the raw MCP
-        // `content` back from the structured output and the `is_error` flag. The
-        // AI SDK reference only round-trips a JSON-bodied MCP result, so a
-        // non-`Json`/`ErrorJson` output (only reachable from a hand-built value or
-        // a cross-protocol route) has no faithful `mcp_tool_result` form and is
-        // dropped here — exactly as the reference warns-and-skips it.
-        // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
+        // request-side `tool_result`). A parsed block kept its raw MCP `content`
+        // as JSON, which goes back unchanged. Any other output is the result of a
+        // tool that ran elsewhere and renders as in the stream; dropping it would
+        // leave the call without its result.
         Content::ToolResult {
             call_id,
             output,
@@ -2488,7 +2485,7 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
             let (value, is_error) = match output {
                 ToolResultOutput::Json { value } => (value.clone(), false),
                 ToolResultOutput::ErrorJson { value } => (value.clone(), true),
-                _ => return None,
+                other => server_tool_result_content(other),
             };
             let mut block = serde_json::json!({
                 "type": "mcp_tool_result",
@@ -3619,9 +3616,15 @@ enum EncoderBlockKind {
     ToolUse,
 }
 
+/// The `input` of an `mcp_tool_use` block, which the wire defines as an object.
+/// A model can write something else, for example `null` for a tool without
+/// parameters. Such arguments become an empty object.
+fn mcp_tool_input(arguments: &str) -> serde_json::Map<String, serde_json::Value> {
+    serde_json::from_str(arguments).unwrap_or_default()
+}
+
 /// Map a router tool-result output to an Anthropic `mcp_tool_result`
-/// `content` value (an array of content blocks, or a raw JSON body) plus the
-/// `is_error` flag. Mirrors the non-streaming `mcp_tool_result` render.
+/// `content` value (an array of content blocks) plus the `is_error` flag.
 fn server_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, bool) {
     match output {
         ToolResultOutput::Text { value } => (
@@ -4277,6 +4280,14 @@ impl MessagesStreamEncoder {
             // the generic `server_tool_use`. Either marks the call
             // provider-executed, so the client never re-runs it. Opened and
             // closed as one block, mirroring `flush_pending_sources`.
+            //
+            // A `server_tool_use` opens with an empty input and streams its
+            // arguments as an `input_json_delta`, as Anthropic frames it. An
+            // `mcp_tool_use` has its whole input in the opening block: the stable
+            // `MessageStream` of Anthropic's TypeScript SDK (1.24.0) collects input
+            // deltas of `tool_use` and `server_tool_use` blocks only, so its final
+            // message, which the client sends back, would have an empty input.
+            // <https://github.com/anthropics/anthropic-sdk-typescript/blob/main/src/lib/MessageStream.ts>
             StreamPart::ServerToolCall {
                 id,
                 name,
@@ -4286,20 +4297,20 @@ impl MessagesStreamEncoder {
                 provider_metadata,
             } => {
                 self.close_block(frames);
-                // Open with an empty input; the arguments stream as an
-                // `input_json_delta`, matching how Anthropic frames a tool_use
-                // block (the client builds `input` from the deltas).
-                let content_block = match server_name {
-                    Some(server) if *dynamic => serde_json::json!({
-                        "type": "mcp_tool_use",
-                        "id": id, "name": name, "server_name": server, "input": {},
-                    }),
+                let (content_block, input_delta) = match server_name {
+                    Some(server) if *dynamic => {
+                        let block = serde_json::json!({
+                            "type": "mcp_tool_use", "id": id, "name": name,
+                            "server_name": server, "input": mcp_tool_input(arguments),
+                        });
+                        (block, "")
+                    }
                     _ => {
                         let mut block = serde_json::json!({
                             "type": "server_tool_use", "id": id, "name": name, "input": {},
                         });
                         native_blocks::apply_extra(&mut block, provider_metadata);
-                        block
+                        (block, arguments.as_str())
                     }
                 };
                 frames.push(Self::ev(
@@ -4310,13 +4321,13 @@ impl MessagesStreamEncoder {
                         "content_block": content_block,
                     }),
                 ));
-                if !arguments.is_empty() {
+                if !input_delta.is_empty() {
                     frames.push(Self::ev(
                         "content_block_delta",
                         serde_json::json!({
                             "type": "content_block_delta",
                             "index": self.block_index,
-                            "delta": { "type": "input_json_delta", "partial_json": arguments },
+                            "delta": { "type": "input_json_delta", "partial_json": input_delta },
                         }),
                     ));
                 }
