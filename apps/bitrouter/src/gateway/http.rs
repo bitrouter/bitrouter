@@ -1406,19 +1406,6 @@ async fn handle_input(
     .await
 }
 
-/// Anthropic's public refusal of a message thread. Its SDKs recognize the code
-/// and send the full conversation instead. A continued thread carries only its
-/// new messages, so routing one would silently drop the earlier conversation.
-fn message_threads_unsupported() -> BitrouterError {
-    BitrouterError::UpstreamBadRequest {
-        error: serde_json::json!({
-            "type": "invalid_request_error",
-            "message": "Message threads are not supported by this gateway. Send the full conversation without `thread`.",
-            "details": { "error_code": "thread_unsupported_request" },
-        }),
-    }
-}
-
 /// Validate the original protocol document before shared admission. Configurable
 /// prompt transforms and route/default expansion run only after that boundary.
 pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Result<PipelineInput> {
@@ -1431,11 +1418,6 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
         && (body.get("bitrouter").is_some() || body["multi_agent"]["enabled"] == true)
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
-    }
-    if *inbound == ApiProtocol::Messages
-        && body.get("thread").is_some_and(|thread| !thread.is_null())
-    {
-        return Err(message_threads_unsupported());
     }
     if *inbound == ApiProtocol::Decisions {
         DecisionsCodec::parse_request(body)
@@ -2002,12 +1984,12 @@ async fn prepare_http_response(
                                 )
                             })
                             .and_then(|(result, adapter)| {
+                                let message_id = match (&prepared.thread, &result.response_id) {
+                                    (Some(thread), Some(native)) => thread.public(native)?,
+                                    _ => prepared.response.request_id.clone(),
+                                };
                                 adapter
-                                    .render_response(
-                                        result,
-                                        &response_prompt,
-                                        &prepared.response.request_id,
-                                    )
+                                    .render_response(result, &response_prompt, &message_id)
                                     .map_err(BitrouterError::from)
                             })
                     }
@@ -2170,14 +2152,32 @@ async fn stream_response(
     } else {
         adapter
     };
+    let mut parts = prepared.parts;
+    let mut message_id = request_id;
+    if let Some(thread) = prepared.thread {
+        // A thread continues from the id in `message_start`, which the upstream
+        // names first.
+        let first = parts.next().await;
+        if let Some(Ok(crate::gateway::pipeline::execution::PreparedStreamPart {
+            part: bitrouter_ai::types::StreamPart::ResponseStarted { id, .. },
+            ..
+        })) = &first
+        {
+            message_id = match thread.public(id) {
+                Ok(id) => id,
+                Err(error) => return error.into_response(),
+            };
+        }
+        parts = Box::pin(futures::stream::iter(first).chain(parts));
+    }
     let encoder = response_stream_encoder(
         adapter.as_ref(),
         &inbound,
-        &request_id,
+        &message_id,
         &prepared.model_id,
         emit_usage,
     );
-    let frame_stream = wire_frames(encoder, prepared.parts, |frame| {
+    let frame_stream = wire_frames(encoder, parts, |frame| {
         frame.to_wire().map(String::into_bytes)
     });
     let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
@@ -2392,6 +2392,12 @@ fn wire_frames<T: Send + 'static>(
 fn error_object(error: &BitrouterError) -> serde_json::Value {
     match error {
         BitrouterError::UpstreamBadRequest { error } => error.clone(),
+        BitrouterError::ThreadNotFound => serde_json::json!({
+            "message": error.public_message(),
+            "type": error.error_type(),
+            "code": error.error_code(),
+            "details": {"error_code": error.error_code()},
+        }),
         error => serde_json::json!({
             "message": error.public_message(),
             "type": error.error_type(),
@@ -2820,7 +2826,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn message_threads_are_refused_before_routing() -> anyhow::Result<()> {
+    async fn message_threads_need_a_provider_that_keeps_them() -> anyhow::Result<()> {
         let calls = Arc::new(AtomicUsize::new(0));
         let app = build_router(test_state_with_executor(Arc::new(CountingExecutor {
             calls: calls.clone(),
@@ -2839,7 +2845,6 @@ pub(crate) mod tests {
         for thread in [
             serde_json::json!({"type": "create"}),
             serde_json::json!({"type": "continue", "previous_message_id": "msg_1"}),
-            serde_json::json!("malformed"),
         ] {
             for stream in [false, true] {
                 let response = send(thread.clone(), stream)?.await?;
@@ -2853,6 +2858,16 @@ pub(crate) mod tests {
                     serde_json::json!({"error_code": "thread_unsupported_request"})
                 );
             }
+        }
+        for malformed in [
+            serde_json::json!("create"),
+            serde_json::json!({"type": "continue"}),
+        ] {
+            let response = send(malformed, false)?.await?;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 64 * 1024).await?)?;
+            assert_eq!(body["error"]["details"], serde_json::Value::Null);
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         Ok(())

@@ -91,17 +91,28 @@ client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 
 ## Message threads
 
-BitRouter does not support Anthropic's message threads. `POST /v1/messages` with
-`thread` returns HTTP 400 and calls no provider. `error.details.error_code` is
-`thread_unsupported_request`.
+BitRouter relays Anthropic's message threads only to a provider with
+`message_threads: true`. The default is false. Set it for a provider whose
+Messages endpoint supports the beta, such as `anthropic`:
 
-- Tool runner (`beta.messages.toolRunner` / `tool_runner`): works unchanged. It
-  tries a thread once, then sends the full history. Pass `thread: false`
-  (Python: `thread=False`) to skip the first attempt.
-- Thread helper (`beta.messages.thread`): create it with
-  `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
-  `unsupported_request_behavior="continue_unthreaded"`).
-- Raw requests: omit `thread` and send the whole conversation every turn.
+```yaml
+providers:
+  anthropic: { message_threads: true }
+```
+
+- Message ids in a thread are BitRouter's own (`msg_…`, over 60 characters).
+  Each works only for the same caller and the same `model` string.
+- HTTP 404 `thread_not_found`: send the whole conversation with
+  `thread: {"type": "create"}`. SDK thread clients do this themselves.
+- HTTP 400 `thread_unsupported_request`: the first provider for the model does not
+  keep threads, or the request comes from a tenant, uses a policy router or
+  uses router tools. No provider was called. Send the whole conversation
+  without `thread`.
+  - Tool runner (`beta.messages.toolRunner` / `tool_runner`): does this itself
+    after one attempt. Pass `thread: false` (Python: `thread=False`) to skip it.
+  - Thread helper (`beta.messages.thread`): create it with
+    `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
+    `unsupported_request_behavior="continue_unthreaded"`).
 
 ## Cross-protocol bonus
 

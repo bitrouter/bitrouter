@@ -51,6 +51,7 @@ const KEY_ID_DOMAIN: &[u8] = b"bitrouter.continuation.key-id.v1";
 const AEAD_AAD_DOMAIN: &[u8] = b"bitrouter.continuation.aead.v1";
 const CIPHER_VERSION: i32 = 1;
 const NONCE_BYTES: usize = 12;
+const ENCODED_NONCE_BYTES: usize = 16;
 const PUBLICATION_GENERATION_BYTES: usize = 16;
 const PUBLICATION_INSTANCE_BYTES: usize = 16;
 const PUBLICATION_LEASE_SECONDS: i64 = 30;
@@ -158,6 +159,18 @@ impl ContinuationKey {
         })
     }
 
+    /// Seal `plaintext` for the exact `aad` as one URL-safe token.
+    pub(crate) fn seal(&self, plaintext: &[u8], aad: &[u8]) -> Result<String> {
+        let (ciphertext, nonce) = encrypt(self, plaintext, aad)?;
+        Ok(nonce + &ciphertext)
+    }
+
+    /// The plaintext of a token sealed for `aad`, or `None` for anything else.
+    pub(crate) fn open(&self, token: &str, aad: &[u8]) -> Option<Vec<u8>> {
+        let (nonce, ciphertext) = token.split_at_checked(ENCODED_NONCE_BYTES)?;
+        decrypt(self, ciphertext, nonce, aad).ok()
+    }
+
     fn owner_identity(&self, owner_user_id: &str) -> Result<String> {
         let digest = hmac_bytes(&self.secret, OWNER_IDENTITY_DOMAIN, &[owner_user_id])?;
         Ok(format!("continuation-owner-{}", hex::encode(digest)))
@@ -241,7 +254,7 @@ impl ContinuationKeySource {
         }))
     }
 
-    fn load(&self) -> Result<ContinuationKey> {
+    pub(crate) fn load(&self) -> Result<ContinuationKey> {
         match self.0.as_ref() {
             ContinuationKeySourceInner::Unavailable => {
                 anyhow::bail!("operator continuation key unavailable in the tenant registry")
@@ -2800,6 +2813,10 @@ fn decrypt_authenticated(
         .nonce
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("continuation has expired"))?;
+    decrypt(key, ciphertext, nonce, aad)
+}
+
+fn decrypt(key: &ContinuationKey, ciphertext: &str, nonce: &str, aad: &[u8]) -> Result<Vec<u8>> {
     let mut ciphertext = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(ciphertext)
         .context("continuation ciphertext is not valid base64")?;

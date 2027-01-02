@@ -225,7 +225,14 @@ fn parse_native_input(
         .map_err(|_| invalid());
     }
     let body = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    crate::gateway::http::parse_input(protocol, body)
+    let input = crate::gateway::http::parse_input(protocol, body)?;
+    if input
+        .generation_prompt()
+        .is_some_and(crate::gateway::pipeline::threads::requested)
+    {
+        return Err(crate::gateway::pipeline::threads::unsupported());
+    }
+    Ok(input)
 }
 
 pub(crate) fn router(service: Service, operators: ControlAuth) -> Router {

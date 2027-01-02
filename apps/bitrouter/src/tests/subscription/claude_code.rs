@@ -366,6 +366,16 @@ async fn prepare_body_adds_agent_identity_without_losing_client_system() -> Test
     let before = genuine.clone();
     applier.prepare_body(&mut genuine, &cc_target(None)).await?;
     assert_eq!(genuine, before, "genuine Claude Code must stay idempotent");
+
+    let mut continued = serde_json::json!({
+        "thread": { "type": "continue", "previous_message_id": "msg_1" },
+        "messages": []
+    });
+    let before = continued.clone();
+    applier
+        .prepare_body(&mut continued, &cc_target(None))
+        .await?;
+    assert_eq!(continued, before, "a continued thread accepts no system");
     Ok(())
 }
 

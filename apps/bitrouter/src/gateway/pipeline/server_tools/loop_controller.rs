@@ -114,6 +114,10 @@ impl ServerToolLoop {
             return Ok((base.clone(), Default::default()));
         }
         let (injected, owned) = self.registry.list_all(ctx).await?;
+        // The client never sees the turns the loop would add to its thread.
+        if !injected.is_empty() && crate::gateway::pipeline::threads::requested(base) {
+            return Err(crate::gateway::pipeline::threads::unsupported());
+        }
         let mut working = base.clone();
         working.tools.retain(|t| {
             !(matches!(t, Tool::ProviderDefined { .. }) && owned.contains(tool_tail(t.name())))
@@ -712,6 +716,27 @@ mod tests {
                 .first(),
             Some(Content::ToolCall { .. })
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn router_tools_cannot_join_a_message_thread() -> Result<()> {
+        let mut base = base_prompt();
+        base.params.extra_protocol = Some(bitrouter_ai::types::ApiProtocol::Messages);
+        base.params
+            .extra
+            .insert("thread".into(), serde_json::json!({"type": "create"}));
+        let result = loop_with(&["search"], false, ServerToolLoopConfig::default())
+            .inject(&base, &tool_ctx())
+            .await;
+        assert!(matches!(
+            result,
+            Err(BitrouterError::UpstreamBadRequest { .. })
+        ));
+        // A gateway with no router tools for this request leaves the thread alone.
+        loop_with(&[], false, ServerToolLoopConfig::default())
+            .inject(&base, &tool_ctx())
+            .await?;
         Ok(())
     }
 

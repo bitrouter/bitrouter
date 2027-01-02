@@ -207,7 +207,8 @@ pub(crate) fn normalize_owned_body(body: &mut serde_json::Value) -> Result<()> {
     // current SDK identity only on the explicit claude-code route, retain
     // every client system block, and do nothing for genuine/legacy Claude
     // Code bodies that already carry an identity.
-    if system_has_agent_identity(body) {
+    // A continued thread already holds it and accepts no `system`.
+    if system_has_agent_identity(body) || crate::gateway::pipeline::threads::body_continues(body) {
         return Ok(());
     }
     let object = body.as_object_mut().ok_or_else(|| {

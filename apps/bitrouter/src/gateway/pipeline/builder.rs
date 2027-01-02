@@ -55,6 +55,7 @@ pub struct PipelineBuilder {
     server_tool_loop: Option<Arc<ServerToolLoop>>,
     fallback_backoff: Vec<Duration>,
     request_checker_runner: Option<Arc<dyn RequestCheckerRunner>>,
+    thread_keys: Option<crate::continuation::ContinuationKeySource>,
     served_operations: OperationScope,
     requirements: Vec<HookRequirement>,
     owned_drain: bool,
@@ -91,6 +92,7 @@ impl PipelineBuilder {
             server_tool_loop: None,
             fallback_backoff: Vec::new(),
             request_checker_runner: None,
+            thread_keys: None,
             served_operations: OperationScope::Generation,
             requirements: Vec::new(),
             owned_drain: false,
@@ -143,6 +145,16 @@ impl PipelineBuilder {
     #[cfg(feature = "server-tools")]
     pub fn server_tool_loop(&mut self, server_loop: Arc<ServerToolLoop>) -> &mut Self {
         self.server_tool_loop = Some(server_loop);
+        self
+    }
+
+    /// Relay message threads to the providers that keep them, sealing message
+    /// ids with this key. Without it, every thread is refused.
+    pub fn message_threads(
+        &mut self,
+        keys: crate::continuation::ContinuationKeySource,
+    ) -> &mut Self {
+        self.thread_keys = Some(keys);
         self
     }
 
@@ -442,6 +454,7 @@ impl PipelineBuilder {
             },
             detached_executions: tokio_util::task::TaskTracker::new(),
             request_checker_runner: self.request_checker_runner,
+            thread_keys: self.thread_keys,
             served_operations: self.served_operations,
         })
     }

@@ -265,27 +265,6 @@ Other protocols retain their native usage behavior on their respective side.
 These policies do not change nonstreaming output or the separate
 [named Executions contract](../../protocol/executions/README.md).
 
-## Message threads
-
-Anthropic's [message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
-keep a conversation at the upstream, and a continued request carries only its new
-messages. The gateway does not support them. Another account, model or protocol
-would answer without the earlier conversation.
-
-`POST /v1/messages`, including for tenants, refuses any `thread` other than null
-before routing. Nothing is sent upstream or charged. The reply is HTTP 400, also
-for `stream: true`, with Anthropic's public error:
-
-```json
-{"error": {"type": "invalid_request_error", "message": "…", "details": {"error_code": "thread_unsupported_request"}}}
-```
-
-`details.unsupported` is absent, because changing another field would not help.
-The tool runners of the official SDKs recognize the code and send the full
-conversation without `thread`. Input counting and the
-[named Executions contract](../../protocol/executions/README.md) refuse `thread`
-with their own errors for unsupported members.
-
 ## Responses WebSocket mode
 
 The gateway implements the `response.create` part of OpenAI's
@@ -611,6 +590,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
 - [Resumable Messages](resumable-messages.md)
+- [Message threads](message-threads.md)
 - [Managed file resources](managed-files.md) — persisted originals, native inline inputs and tenant Executions.
 - [Managed files design proposal](managed-files-proposal.md) — design decisions and acceptance scope.
 - [Configuration-state comparison](configuration-state.md)

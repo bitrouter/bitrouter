@@ -117,6 +117,11 @@ provider inherits its parent's explicit scheme; otherwise Messages defaults to
 to configured account slots and selects one credential header. Other transport
 authentication retains its existing behavior. Unsupported values are rejected.
 
+`providers.<id>.message_threads` is a boolean, false by default, that declares a
+Messages endpoint which keeps Anthropic [message threads](../../behavior/gateway/message-threads.md).
+A provider also keeps them when the one it derives from does. Older readers
+ignore the key and refuse or mishandle `thread` as they did before.
+
 Model pricing can specify `cache_write_1h_micro_usd_per_token` in the
 base and in `context_tiers`. A tier inherits the base one-hour price when
 omitted or null. Any one-hour rate requires a base

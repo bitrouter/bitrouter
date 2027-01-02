@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a thinking block still delivers its token. A request with a resumption token
   goes to one model, provider and account without fallback, or is refused.
   `POST /v1/messages/count_tokens` accepts `resumption`.
+- Anthropic message threads work through the gateway for a provider with
+  `message_threads: true`. A continued thread goes only to the account that
+  holds it. When that account fails or lost the thread, the client is told to
+  send the full conversation, which can fall back. The setting is off by
+  default.
 
 ### Changed
 
@@ -68,7 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every member instead of only `category` and `explanation`. Complete responses
   now always include both fields, null when there is nothing to report.
 - Messages requests with Anthropic's `thread` field now fail with HTTP 400 and
-  `thread_unsupported_request` before any provider is called. Previously the
+  `thread_unsupported_request` before any provider is called, unless the
+  provider has `message_threads: true`. Previously the
   field was forwarded or dropped. A continued thread then failed with HTTP 502,
   or was answered from its last message alone after a fallback or on another
   protocol. Tool runners in the official SDKs, which use threads by default,

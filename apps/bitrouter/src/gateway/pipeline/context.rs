@@ -96,7 +96,8 @@ pub(crate) fn apply_prompt_defaults(
     prompt: &mut Prompt,
     overrides: &crate::gateway::pipeline::routing::PromptOverrides,
 ) {
-    if prompt.system.is_none() {
+    // A continued thread already holds its system prompt and accepts no other.
+    if prompt.system.is_none() && !super::threads::continues(prompt) {
         prompt.system.clone_from(&overrides.system_prompt);
     }
     apply_parameter_defaults(&mut prompt.params, overrides.params.iter());

@@ -249,6 +249,10 @@ and both default and named account slots use that scheme. It selects one
 credential header, not both. Other protocol transports retain their own auth
 behavior; do not infer their wire headers from this setting.
 
+`providers.<id>.message_threads: true` relays Anthropic message threads to a
+Messages endpoint that supports them. It is false by default and inherited
+through `derives`. See [message threads](migrate-from-anthropic-compatible.md#message-threads).
+
 ## Multi-account (failover or balance)
 
 When you hold two subscriptions to the same upstream, expand the provider into accounts:

@@ -369,6 +369,9 @@ pub(crate) fn classify_upstream_error(
             detail: bounded_upstream_detail(body),
         };
     }
+    if status == 404 && super::threads::upstream_lost(body) {
+        return BitrouterError::ThreadNotFound;
+    }
     BitrouterError::Upstream {
         status,
         message: truncate_upstream_message(body),
@@ -512,6 +515,7 @@ impl UpstreamErrorScrubber {
             }
             error @ (BitrouterError::FileInput { .. }
             | BitrouterError::Incompatible { .. }
+            | BitrouterError::ThreadNotFound
             | BitrouterError::UpstreamTimeout
             | BitrouterError::UpstreamUnavailable
             | BitrouterError::Cancelled) => error,
@@ -524,6 +528,17 @@ fn apply_provider_continuation(
     target: &RoutingTarget,
     ctx: &PipelineContext,
 ) -> Result<Option<ProviderContinuationSubstitution>> {
+    if let Some(turn) = ctx.extension::<super::threads::ThreadTurn>() {
+        return Ok(turn
+            .prepare_body(body, target)
+            .map(
+                |(native, public_or_redacted)| ProviderContinuationSubstitution {
+                    native,
+                    public_or_redacted,
+                },
+            ));
+    }
+
     if let Some(runtime) = ctx.extension::<crate::continuation::tenant::runtime::Runtime>() {
         return runtime.substitute(body, target, ctx).map(|value| {
             value.map(

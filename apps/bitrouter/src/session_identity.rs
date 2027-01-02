@@ -574,8 +574,12 @@ fn session_signal(
     }
     use bitrouter_ai::types::{Content, Role};
     use sha2::{Digest, Sha256};
-    let text = ctx
-        .generation_prompt()?
+    let prompt = ctx.generation_prompt()?;
+    // The first message of a continued thread is not the first of its session.
+    if crate::gateway::pipeline::threads::continues(prompt) {
+        return None;
+    }
+    let text = prompt
         .messages
         .iter()
         .find(|message| message.role == Role::User)?
@@ -763,6 +767,19 @@ mod tests {
             rebuilt.insert_extension(frozen);
         }
         rebuilt
+    }
+
+    #[tokio::test]
+    async fn a_continued_message_thread_infers_no_session() {
+        let thread = |kind: &str| {
+            let thread = serde_json::json!({"type": kind, "previous_message_id": "msg_1"});
+            serde_json::Map::from_iter([("thread".to_owned(), thread)])
+        };
+        for (kind, inferred) in [("create", true), ("continue", false)] {
+            let context = context("claude", ApiProtocol::Messages, &[], thread(kind), None);
+            let signal = super::session_signal(&context, &Default::default());
+            assert_eq!(signal.is_some(), inferred, "{kind}");
+        }
     }
 
     #[tokio::test]
