@@ -26,6 +26,8 @@ use crate::gateway::pipeline::routing::ModelSelector;
 use crate::gateway::pipeline::routing::RoutingTable;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::request_mcp::RequestMcp;
 use crate::gateway::pipeline::settlement::RequiredFinalizer;
 use crate::gateway::pipeline::settlement::SettlementRecorder;
 use bitrouter_ai::types::ModelOperation;
@@ -53,6 +55,8 @@ pub struct PipelineBuilder {
     executor: Option<Arc<dyn Executor>>,
     #[cfg(feature = "server-tools")]
     server_tool_loop: Option<Arc<ServerToolLoop>>,
+    #[cfg(feature = "server-tools")]
+    request_mcp: Option<Arc<RequestMcp>>,
     fallback_backoff: Vec<Duration>,
     request_checker_runner: Option<Arc<dyn RequestCheckerRunner>>,
     served_operations: OperationScope,
@@ -89,6 +93,8 @@ impl PipelineBuilder {
             executor: None,
             #[cfg(feature = "server-tools")]
             server_tool_loop: None,
+            #[cfg(feature = "server-tools")]
+            request_mcp: None,
             fallback_backoff: Vec::new(),
             request_checker_runner: None,
             served_operations: OperationScope::Generation,
@@ -143,6 +149,14 @@ impl PipelineBuilder {
     #[cfg(feature = "server-tools")]
     pub fn server_tool_loop(&mut self, server_loop: Arc<ServerToolLoop>) -> &mut Self {
         self.server_tool_loop = Some(server_loop);
+        self
+    }
+
+    /// Serve the MCP servers that requests declare. Without it, such a request
+    /// is refused.
+    #[cfg(feature = "server-tools")]
+    pub(crate) fn request_mcp(&mut self, request_mcp: Arc<RequestMcp>) -> &mut Self {
+        self.request_mcp = Some(request_mcp);
         self
     }
 
@@ -430,6 +444,8 @@ impl PipelineBuilder {
             executor,
             #[cfg(feature = "server-tools")]
             server_tool_loop: self.server_tool_loop,
+            #[cfg(feature = "server-tools")]
+            request_mcp: self.request_mcp,
             keepalive_interval: DEFAULT_KEEPALIVE,
             chat_stream_usage: self.chat_stream_usage,
             fallback_backoff: self.fallback_backoff,

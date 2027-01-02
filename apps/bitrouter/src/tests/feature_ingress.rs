@@ -201,7 +201,7 @@ async fn unavailable_ingress_rejects_before_assembly_reload_or_preflight_effects
     let mut cases: Vec<(String, &str)> = Vec::new();
     if !cfg!(feature = "server-tools") {
         for selection in [
-            "  mcp_servers: [fixture]\n",
+            "  mcp_private_hosts: [fixture]\n",
             "  advisor: true\n",
             "  subagent: true\n",
             "  fusion: {}\n",

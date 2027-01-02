@@ -328,8 +328,11 @@ policy. `compaction` items are not covered. Verification:
 ### Remote MCP history
 
 History of remote MCP use survives the wire it came from, in requests, JSON
-responses and streams. This covers what a provider already did; it does not make
-BitRouter run request-declared servers.
+responses and streams. These are rules of the codecs. The standalone gateway
+[runs declared servers itself](request-mcp.md): it reads this history before a
+provider is chosen, and writes it in the client's format. The upstream then gets
+ordinary function calls, so the refusals below concern only consumers that forward
+native MCP content.
 
 | Canonical content | OpenAI Responses | Anthropic Messages |
 | --- | --- | --- |

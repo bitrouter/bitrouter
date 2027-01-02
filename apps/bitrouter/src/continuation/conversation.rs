@@ -2,12 +2,12 @@
 //!
 //! Each row holds what one turn added and names the turn before it, so a reply
 //! can be continued more than once. Content is encrypted with the continuation
-//! key and is deleted an hour after the conversation was last used.
+//! key and is deleted some time after the conversation was last used.
 
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{ConnectionTrait, DatabaseConnection, TransactionTrait};
 
@@ -16,12 +16,12 @@ use crate::db::migration::conversation_turns::TABLE;
 
 const IDENTITY_DOMAIN: &[u8] = b"bitrouter.conversation.turn.v1";
 const AAD_DOMAIN: &[u8] = b"bitrouter.conversation.aead.v1";
-const RETENTION_SECONDS: i64 = 60 * 60;
 
 #[derive(Clone)]
 pub(crate) struct Conversations {
     db: DatabaseConnection,
     keys: ContinuationKeySource,
+    retention: TimeDelta,
 }
 
 /// The stored turn that a new turn follows.
@@ -58,10 +58,10 @@ fn aad(turn: &str, root: &str, parent: Option<&str>) -> Vec<u8> {
 }
 
 /// Every turn of a conversation expires together.
-async fn keep(db: &impl ConnectionTrait, root: &str, now: DateTime<Utc>) -> Result<()> {
+async fn keep(db: &impl ConnectionTrait, root: &str, until: i64) -> Result<()> {
     let update = Query::update()
         .table(column(TABLE))
-        .value(column("expires_at"), now.timestamp() + RETENTION_SECONDS)
+        .value(column("expires_at"), until)
         .and_where(Expr::col(column("root_identity")).eq(root))
         .to_owned();
     db.execute(db.get_database_backend().build(&update)).await?;
@@ -69,12 +69,24 @@ async fn keep(db: &impl ConnectionTrait, root: &str, now: DateTime<Utc>) -> Resu
 }
 
 impl Conversations {
-    pub(crate) fn new(db: DatabaseConnection, keys: ContinuationKeySource) -> Self {
-        Self { db, keys }
+    pub(crate) fn new(
+        db: DatabaseConnection,
+        keys: ContinuationKeySource,
+        retention: TimeDelta,
+    ) -> Self {
+        Self {
+            db,
+            keys,
+            retention,
+        }
+    }
+
+    fn expiry(&self, now: DateTime<Utc>) -> i64 {
+        now.timestamp() + self.retention.num_seconds()
     }
 
     /// The conversation that ends with reply `id`, or `None` if `owner` has no
-    /// such reply or it has expired. Reading it starts its hour again.
+    /// such reply or it has expired. Reading it starts its time again.
     pub(crate) async fn load(
         &self,
         owner: &str,
@@ -94,7 +106,7 @@ impl Conversations {
             return Ok(None);
         };
         let root: String = row.try_get("", "root_identity")?;
-        keep(&self.db, &root, now).await?;
+        keep(&self.db, &root, self.expiry(now)).await?;
 
         // Another branch of the same conversation can be large. Find the path
         // to this reply before reading any content.
@@ -189,12 +201,12 @@ impl Conversations {
                 parent.map(ToOwned::to_owned).into(),
                 nonce.into(),
                 ciphertext.into(),
-                (now.timestamp() + RETENTION_SECONDS).into(),
+                self.expiry(now).into(),
             ])?
             .to_owned();
         let tx = self.db.begin().await?;
         tx.execute(tx.get_database_backend().build(&insert)).await?;
-        keep(&tx, root, now).await?;
+        keep(&tx, root, self.expiry(now)).await?;
         tx.commit().await?;
         Ok(())
     }

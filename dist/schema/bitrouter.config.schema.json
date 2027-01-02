@@ -2658,7 +2658,7 @@
       "type": "object"
     },
     "ServerToolsConfig": {
-      "description": "The OSS `server_tools` config section. Names the MCP servers whose tools\nBitRouter attaches to LLM requests and executes inside the loop, with an\noptional override of the loop's iteration cap. An empty `mcp_servers`\nleaves the pipeline strictly single-shot.",
+      "description": "The OSS `server_tools` config section: tools that BitRouter executes inside\nan LLM request. A request declares the ones it wants, MCP servers included.",
       "properties": {
         "advisor": {
           "default": false,
@@ -2686,9 +2686,9 @@
             "null"
           ]
         },
-        "mcp_servers": {
+        "mcp_private_hosts": {
           "default": [],
-          "description": "MCP server names (keys of `mcp_servers`) whose tools are injected into\nLLM requests and executed by the loop.",
+          "description": "Hostnames or IP addresses of MCP servers that a request may declare even\nwhen they resolve to private, loopback or link-local addresses. Plain\n`http://` URLs are accepted for these hosts only. Every other declared\nserver must use HTTPS and resolve only to public addresses.",
           "items": {
             "type": "string"
           },

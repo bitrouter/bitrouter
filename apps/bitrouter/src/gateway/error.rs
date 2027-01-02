@@ -101,6 +101,13 @@ pub enum BitrouterError {
         error: serde_json::Value,
     },
 
+    /// 424 — an MCP server the request declared could not list its tools.
+    #[error("{message}")]
+    ToolServer {
+        /// Names the server and the kind of failure, never what it answered.
+        message: String,
+    },
+
     /// 403 — an upstream provider declined the request under its content policy.
     #[error("upstream policy violation: {message}")]
     UpstreamPolicyViolation {
@@ -225,6 +232,7 @@ impl BitrouterError {
             Self::RateLimited { .. } => 429,
             Self::UpstreamRateLimited { .. } => 429,
             Self::UpstreamBadRequest { .. } => 400,
+            Self::ToolServer { .. } => 424,
             Self::UpstreamPolicyViolation { .. } => 403,
             Self::Upstream { .. } => 502,
             Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => 502,
@@ -256,6 +264,7 @@ impl BitrouterError {
             Self::RateLimited { .. } => "rate_limit_error",
             Self::UpstreamRateLimited { .. } => "rate_limit_error",
             Self::UpstreamBadRequest { .. } => "invalid_request_error",
+            Self::ToolServer { .. } => "external_connector_error",
             Self::UpstreamPolicyViolation { .. } => "permission_error",
             Self::Upstream { .. }
             | Self::UpstreamInvalidResponse { .. }
@@ -283,6 +292,7 @@ impl BitrouterError {
             Self::RateLimited { .. } => "rate_limit_exceeded",
             Self::UpstreamRateLimited { .. } => "upstream_rate_limited",
             Self::UpstreamBadRequest { .. } => "invalid_request",
+            Self::ToolServer { .. } => "http_error",
             Self::UpstreamPolicyViolation { .. } => "upstream_policy_violation",
             Self::Upstream { .. } => "upstream_bad_gateway",
             Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => {
@@ -344,6 +354,7 @@ impl BitrouterError {
             Self::RateLimited { .. } => ErrorKind::RateLimited,
             Self::UpstreamRateLimited { .. } => ErrorKind::UpstreamRateLimited,
             Self::UpstreamBadRequest { .. } => ErrorKind::BadRequest,
+            Self::ToolServer { .. } => ErrorKind::Upstream,
             Self::UpstreamPolicyViolation { .. } => ErrorKind::Forbidden,
             Self::Upstream { .. } => ErrorKind::Upstream,
             Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => {
@@ -365,7 +376,7 @@ impl BitrouterError {
         let message = match self {
             Self::Incompatible { .. } => "model conversion incompatible".to_string(),
             Self::FileInput { code, .. } => code.to_string(),
-            Self::BadRequest { message } => message.clone(),
+            Self::BadRequest { message } | Self::ToolServer { message } => message.clone(),
             Self::Unauthorized(m)
             | Self::PaymentRequired(m)
             | Self::Forbidden(m)

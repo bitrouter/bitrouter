@@ -18,6 +18,8 @@ use crate::gateway::pipeline::context::PipelineContext;
 use crate::gateway::pipeline::executor::{Executor, MockExecutor, MockResponse, StreamPartStream};
 use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
 
+const BETA_HEADER: &str = "anthropic-beta";
+
 async fn database() -> Result<DatabaseConnection> {
     let db = crate::db::connect("sqlite::memory:").await?;
     crate::db::run_migrations(&db).await?;

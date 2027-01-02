@@ -671,6 +671,8 @@ export type NativeRouting = {
   providers: Record<string, unknown>;
   models?: Record<string, unknown>;
   files?: { enabled: boolean };
+  mcp_servers?: Record<string, unknown>;
+  server_tools?: Record<string, unknown>;
 };
 export type NativeRequest = {
   sequence: number;

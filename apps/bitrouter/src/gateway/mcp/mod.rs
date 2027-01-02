@@ -44,6 +44,8 @@ use crate::gateway::pipeline::hooks::HookDecision;
 pub mod client;
 #[cfg(feature = "mcp")]
 mod process;
+#[cfg(feature = "server-tools")]
+pub(crate) mod request;
 
 #[cfg(any(feature = "mcp", test))]
 pub mod aggregating_executor;

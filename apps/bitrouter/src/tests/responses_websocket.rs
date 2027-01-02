@@ -86,6 +86,11 @@ fn output(id: &str, text: &str) -> Vec<Value> {
             json!({"id": format!("rs_{id}"), "type": "reasoning", "summary": [], "encrypted_content": format!("sealed {id}")}),
             message,
         ],
+        "search the docs" => vec![
+            json!({"id": format!("rs_{id}"), "type": "reasoning", "summary": [], "encrypted_content": format!("sealed {id}")}),
+            json!({"id": format!("fc_{id}"), "type": "function_call", "status": "completed",
+                "call_id": format!("call_{id}"), "name": "mcp__docs__search", "arguments": "{\"q\": 1}"}),
+        ],
         "think privately" => vec![
             json!({"id": format!("rs_{id}"), "type": "reasoning", "summary": []}),
             message,
@@ -188,6 +193,27 @@ async fn provider_chat(
     ([("content-type", "text/event-stream")], body).into_response()
 }
 
+/// An MCP server with one tool.
+async fn mcp_server(Json(request): Json<Value>) -> Response {
+    let result = match request["method"].as_str() {
+        Some("initialize") => {
+            json!({"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+            "serverInfo": {"name": "docs", "version": "1"}})
+        }
+        Some("tools/list") => {
+            json!({"tools": [{"name": "search", "inputSchema": {"type": "object"}}]})
+        }
+        Some("tools/call") => json!({"content": [{"type": "text", "text": "found"}]}),
+        _ if request.get("id").is_none() => return StatusCode::ACCEPTED.into_response(),
+        _ => {
+            return Json(json!({"jsonrpc": "2.0", "id": request["id"],
+                "error": {"code": -32601, "message": "Method not found"}}))
+            .into_response();
+        }
+    };
+    Json(json!({"jsonrpc": "2.0", "id": request["id"], "result": result})).into_response()
+}
+
 async fn provider_upgrade(
     State(provider): State<Arc<Provider>>,
     headers: HeaderMap,
@@ -275,6 +301,8 @@ async fn provider_session(
 
 struct Gateway {
     address: std::net::SocketAddr,
+    #[cfg(feature = "server-tools")]
+    upstream: std::net::SocketAddr,
     provider: Arc<Provider>,
     database: sea_orm::DatabaseConnection,
     _home: tempfile::TempDir,
@@ -294,9 +322,10 @@ impl Gateway {
         let router = Router::new()
             .route("/responses", get(provider_upgrade).post(provider_http))
             .route("/chat/completions", axum::routing::post(provider_chat))
+            .route("/mcp", axum::routing::post(mcp_server))
             .with_state(provider.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
-        let config = crate::config::parse(&format!(
+        let mut config = crate::config::parse(&format!(
             r#"inherit_defaults: false
 server:
   skip_auth: true
@@ -318,6 +347,9 @@ providers:
       - id: chat-model
 "#
         ))?;
+        if cfg!(feature = "server-tools") {
+            config.server_tools.mcp_private_hosts = vec!["127.0.0.1".into()];
+        }
         let home = tempfile::tempdir()?;
         let path = home.path().join("bitrouter.yaml");
         let assembled = crate::assemble::build_app_with_path(&config, Some(&path)).await?;
@@ -335,6 +367,8 @@ providers:
         });
         Ok(Self {
             address,
+            #[cfg(feature = "server-tools")]
+            upstream,
             provider,
             database,
             _home: home,
@@ -859,6 +893,83 @@ async fn cross_site_pages_cannot_open_a_session() -> Result<()> {
             }
             Err(error) => return Err(error.into()),
         }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "server-tools")]
+#[tokio::test]
+async fn mcp_tools_run_within_a_turn_and_the_conversation_outlives_its_connection() -> Result<()> {
+    for websocket in [false, true] {
+        let gateway = Gateway::start(Handshake::Accept, websocket).await?;
+        let mut client = gateway.connect().await?;
+        client
+            .send(json!({
+                "type": "response.create", "model": NATIVE, "input": "search the docs",
+                "tools": [{
+                    "type": "mcp", "server_label": "docs", "require_approval": "never",
+                    "server_url": format!("http://{}/mcp", gateway.upstream),
+                }],
+            }))
+            .await?;
+        let event = client.terminal().await?;
+        ensure!(event["type"] == "response.completed", "{event}");
+        let output = event["response"]["output"].as_array().context("output")?;
+        let kinds: Vec<&str> = output
+            .iter()
+            .filter_map(|item| item["type"].as_str())
+            .collect();
+        ensure!(
+            kinds == ["mcp_list_tools", "reasoning", "mcp_call", "message"],
+            "{event}"
+        );
+        drop(client);
+        let mut client = gateway.connect().await?;
+        client
+            .ask(json!({
+                "type": "response.create", "model": NATIVE, "input": "and then?",
+                "previous_response_id": event["response"]["id"],
+            }))
+            .await?;
+
+        let requests = gateway.provider.requests();
+        let inputs: Vec<(Option<usize>, &Value, Vec<&str>)> = requests
+            .iter()
+            .map(|(connection, request)| {
+                let kinds = request["input"].as_array().into_iter().flatten();
+                (
+                    *connection,
+                    &request["previous_response_id"],
+                    kinds.filter_map(|item| item["type"].as_str()).collect(),
+                )
+            })
+            .collect();
+        let connection = |number| websocket.then_some(number);
+        let whole = vec![
+            "message",
+            "reasoning",
+            "function_call",
+            "function_call_output",
+        ];
+        // The provider's connection still has what it generated.
+        let second = if websocket {
+            (connection(1), json!("resp_1"), whole[3..].to_vec())
+        } else {
+            (None, Value::Null, whole.clone())
+        };
+        let mut third = whole.clone();
+        third.extend(["message", "message"]);
+        ensure!(
+            inputs
+                == [
+                    (connection(1), &Value::Null, whole[..1].to_vec()),
+                    (second.0, &second.1, second.2),
+                    (connection(2), &Value::Null, third),
+                ],
+            "{inputs:?}"
+        );
+        ensure!(requests[2].1["input"][1]["encrypted_content"] == "sealed resp_1");
+        ensure!(gateway.settled().await? == 2);
     }
     Ok(())
 }

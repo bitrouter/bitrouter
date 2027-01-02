@@ -172,14 +172,8 @@ impl TenancyConfig {
             "tenancy egress private hosts require tenancy.enabled"
         );
         for host in &self.egress_private_hosts {
-            let bare = host.trim_start_matches('[').trim_end_matches(']');
-            let is_ip = bare.parse::<std::net::IpAddr>().is_ok();
-            let is_name = !bare.is_empty()
-                && bare.len() <= 253
-                && !bare.contains(['/', ':', '@', ' ', '\\'])
-                && url::Host::parse(bare).is_ok();
             ensure!(
-                is_ip || is_name,
+                crate::config::server_tools::is_bare_host(host),
                 "tenancy egress private host must be a bare hostname or IP address"
             );
         }

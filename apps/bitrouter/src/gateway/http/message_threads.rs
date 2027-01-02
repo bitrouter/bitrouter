@@ -6,33 +6,25 @@
 //! <https://platform.claude.com/docs/en/build-with-claude/message-threads>
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Json;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::ApiProtocol;
-use chrono::Utc;
-use futures::{Stream, StreamExt};
+use chrono::TimeDelta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{AppState, MAX_INFERENCE_BODY_BYTES, handle_input, parse_input};
-use crate::auth::AuthHook;
+use super::conversations::{self, Place, Store};
+use super::{AppState, handle_input, parse_input};
 use crate::continuation::ContinuationKeySource;
-use crate::continuation::conversation::{Conversation, Conversations, Position};
+use crate::gateway::betas;
 use crate::gateway::error::BitrouterError;
 
-const BETA_HEADER: &str = "anthropic-beta";
 const BETA: &str = "message-threads-2026-08-12";
-const PRUNE_INTERVAL: Duration = Duration::from_secs(60);
+const RETENTION: TimeDelta = TimeDelta::hours(1);
 
-pub(crate) struct Service {
-    conversations: Conversations,
-    auth: AuthHook,
-    local: bool,
-}
+pub(crate) struct Service(Arc<Store>);
 
 /// What one request and its reply add to a conversation.
 #[derive(Default, Serialize, Deserialize)]
@@ -45,13 +37,8 @@ struct Turn {
     messages: Vec<Value>,
 }
 
-/// Stores a conversation once its reply is complete.
 pub(super) struct Recorder {
-    conversations: Conversations,
-    owner: String,
-    after: Option<Position>,
-    /// Size of the turns before this one.
-    stored_bytes: usize,
+    place: Place,
     system: Option<Value>,
     tools: Option<Value>,
     messages: Vec<Value>,
@@ -104,23 +91,9 @@ impl Service {
         keys: ContinuationKeySource,
         local: bool,
     ) -> Arc<Self> {
-        let service = Arc::new(Self {
-            conversations: Conversations::new(db.clone(), keys),
-            auth: AuthHook::new(db),
-            local,
-        });
-        let weak = Arc::downgrade(&service);
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(PRUNE_INTERVAL);
-            loop {
-                ticks.tick().await;
-                let Some(service) = weak.upgrade() else { break };
-                if let Err(error) = service.conversations.prune(Utc::now()).await {
-                    tracing::warn!(%error, "could not delete expired conversations");
-                }
-            }
-        });
-        service
+        let store = Arc::new(Store::new(db, keys, local, RETENTION));
+        store.prune();
+        Arc::new(Self(store))
     }
 
     pub(super) async fn respond(
@@ -133,14 +106,15 @@ impl Service {
             Ok(prepared) => prepared,
             Err(refusal) => return refusal.into_response(),
         };
-        remove_beta(&mut headers);
+        // The thread ends at the gateway.
+        betas::take(&mut headers, |beta| beta == BETA);
         let input = parse_input(&ApiProtocol::Messages, body);
         handle_input(
             state,
             headers,
             ApiProtocol::Messages,
             input,
-            Some(Arc::new(recorder)),
+            Some(Arc::new(conversations::Recorder::Thread(recorder))),
         )
         .await
     }
@@ -152,8 +126,8 @@ impl Service {
         body: Value,
     ) -> Result<(Value, Recorder), Refusal> {
         let owner = self
-            .auth
-            .resource_owner(headers, self.local)
+            .0
+            .owner(headers)
             .await?
             .ok_or_else(|| BitrouterError::Unauthorized("invalid API key".into()))?;
         let Value::Object(mut body) = body else {
@@ -181,10 +155,7 @@ impl Service {
         };
 
         let mut recorder = Recorder {
-            conversations: self.conversations.clone(),
-            owner,
-            after: None,
-            stored_bytes: 0,
+            place: self.0.start(owner.clone()),
             system: None,
             tools: None,
             messages: messages.clone(),
@@ -214,12 +185,12 @@ impl Service {
                         "the thread already has its replies; `messages` must start with a new message",
                     ));
                 }
-                let (conversation, turns) = self
-                    .load(&recorder.owner, &previous_message_id)
+                let (turns, place) = self
+                    .0
+                    .open::<Turn>(&owner, &previous_message_id)
                     .await
                     .ok_or(Refusal::NotFound)?;
-                recorder.stored_bytes = conversation.turns.iter().map(Vec::len).sum();
-                recorder.after = Some(conversation.end);
+                recorder.place = place;
                 let mut whole = Vec::new();
                 for turn in turns {
                     for (field, value) in [("system", turn.system), ("tools", turn.tools)] {
@@ -236,57 +207,10 @@ impl Service {
         body.insert("messages".into(), messages.into());
         Ok((body.into(), recorder))
     }
-
-    /// A conversation that cannot be read is a lost one: the client has its own
-    /// copy and sends it again.
-    async fn load(&self, owner: &str, id: &str) -> Option<(Conversation, Vec<Turn>)> {
-        let loaded = self.conversations.load(owner, id, Utc::now()).await;
-        let conversation = match loaded {
-            Ok(conversation) => conversation?,
-            Err(error) => {
-                tracing::warn!(%error, "could not read a stored conversation");
-                return None;
-            }
-        };
-        match conversation
-            .turns
-            .iter()
-            .map(|turn| serde_json::from_slice(turn))
-            .collect()
-        {
-            Ok(turns) => Some((conversation, turns)),
-            Err(error) => {
-                tracing::warn!(%error, "a stored conversation has an unknown format");
-                None
-            }
-        }
-    }
 }
 
 fn invalid(message: &str) -> Refusal {
     BitrouterError::bad_request(message).into()
-}
-
-/// The thread ends at the gateway, and some upstreams refuse unknown betas.
-fn remove_beta(headers: &mut HeaderMap) {
-    let values: Vec<HeaderValue> = headers.get_all(BETA_HEADER).iter().cloned().collect();
-    headers.remove(BETA_HEADER);
-    for value in values {
-        let Ok(text) = value.to_str() else {
-            headers.append(BETA_HEADER, value);
-            continue;
-        };
-        let kept: Vec<&str> = text
-            .split(',')
-            .map(str::trim)
-            .filter(|beta| !beta.is_empty() && *beta != BETA)
-            .collect();
-        if let Ok(value) = HeaderValue::from_str(&kept.join(","))
-            && !kept.is_empty()
-        {
-            headers.append(BETA_HEADER, value);
-        }
-    }
 }
 
 /// Cache markers belong to the request that sent them. Kept, they would exceed
@@ -327,67 +251,22 @@ impl Recorder {
             turn.messages
                 .push(json!({"role": "assistant", "content": content}));
         }
-        let content = match serde_json::to_vec(&turn) {
-            Ok(content) => content,
-            Err(error) => {
-                tracing::warn!(%error, "could not encode a conversation");
-                return;
-            }
-        };
-        if self.stored_bytes + content.len() > MAX_INFERENCE_BODY_BYTES {
-            tracing::warn!("a conversation is too large to store");
-            return;
-        }
-        if let Err(error) = self
-            .conversations
-            .save(&self.owner, id, self.after.as_ref(), &content, Utc::now())
-            .await
-        {
-            tracing::warn!(%error, "could not store a conversation");
-        }
-    }
-}
-
-/// Pass encoded frames through, and store the reply before its last event tells
-/// the client that it can continue.
-pub(super) fn record<E: Send + 'static>(
-    frames: impl Stream<Item = Result<(SseFrame, Vec<u8>), E>> + Send + 'static,
-    recorder: Option<Arc<Recorder>>,
-) -> impl Stream<Item = Result<Vec<u8>, E>> + Send {
-    async_stream::try_stream! {
-        let mut recording = recorder.map(|recorder| (recorder, StreamedReply::default()));
-        let mut frames = std::pin::pin!(frames);
-        while let Some(frame) = frames.next().await {
-            let (frame, bytes) = frame?;
-            if let SseFrame::Event { data, .. } = &frame
-                && let Some((recorder, reply)) = &mut recording
-            {
-                match reply.apply(data) {
-                    Some(false) => {}
-                    Some(true) => recorder.save(&reply.message).await,
-                    None => {
-                        tracing::warn!("a streamed reply could not be stored");
-                        recording = None;
-                    }
-                }
-            }
-            yield bytes;
-        }
+        self.place.save(id, &turn).await;
     }
 }
 
 /// The message that a client assembles from a stream.
 /// <https://platform.claude.com/docs/en/build-with-claude/streaming>
 #[derive(Default)]
-struct StreamedReply {
-    message: Value,
+pub(super) struct StreamedReply {
+    pub(super) message: Value,
     tool_input: String,
 }
 
 impl StreamedReply {
     /// Apply one event. `Some(true)` is the end of the message, and `None` an
     /// event that this version cannot apply.
-    fn apply(&mut self, data: &str) -> Option<bool> {
+    pub(super) fn apply(&mut self, data: &str) -> Option<bool> {
         let mut event: Value = serde_json::from_str(data).ok()?;
         match event["type"].as_str()? {
             "message_start" => self.message = event["message"].take(),

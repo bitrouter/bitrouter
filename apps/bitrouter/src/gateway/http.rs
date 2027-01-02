@@ -11,8 +11,12 @@
 //! pipeline, and renders the result back in the **same** inbound protocol —
 //! the outbound (provider) protocol is chosen per routing target.
 
+pub(crate) mod conversations;
+#[cfg(all(test, feature = "server-tools"))]
+mod mcp_tests;
 pub(crate) mod message_threads;
 mod responses_ws;
+pub(crate) mod stored_responses;
 mod tenant_receipts;
 
 use std::convert::Infallible;
@@ -1345,13 +1349,17 @@ async fn chat_completions(
 
 async fn responses(
     State(state): State<AppState>,
+    stored: Option<Extension<Arc<stored_responses::Service>>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     if headers.contains_key("bitrouter-beta") {
         return BitrouterError::bad_request("unsupported Responses header").into_response();
     }
-    handle(state, headers, ApiProtocol::Responses, body).await
+    match stored {
+        Some(Extension(stored)) => stored.respond(state, headers, body).await,
+        None => handle(state, headers, ApiProtocol::Responses, body).await,
+    }
 }
 
 async fn decisions(
@@ -1382,7 +1390,7 @@ async fn handle_input(
     mut headers: HeaderMap,
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
-    thread: Option<Arc<message_threads::Recorder>>,
+    recorder: Option<Arc<conversations::Recorder>>,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1410,7 +1418,7 @@ async fn handle_input(
         input,
         request_id,
         client_request_id,
-        thread,
+        recorder,
     )
     .await
 }
@@ -1477,7 +1485,7 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
-    thread: Option<Arc<message_threads::Recorder>>,
+    recorder: Option<Arc<conversations::Recorder>>,
 ) -> Response {
     let (mut req, input) = pipeline_request(
         &state,
@@ -1487,8 +1495,11 @@ async fn execute_input(
         &request_id,
         client_request_id,
     );
-    if let Some(thread) = thread {
-        req.extensions.insert(thread);
+    if let Some(recorder) = recorder {
+        if let conversations::Recorder::Response(response) = recorder.as_ref() {
+            req.extensions.insert(Arc::clone(&response.origins));
+        }
+        req.extensions.insert(recorder);
     }
     render_execution(state.language_model, req, inbound, input, request_id).await
 }
@@ -1979,9 +1990,13 @@ async fn prepare_http_response(
         .is_some();
     let remote = Arc::new(super::pipeline::executor::executions::RemoteExecutionId::default());
     req.extensions.insert(remote.clone());
-    let thread = req
+    #[cfg(feature = "server-tools")]
+    let called = Arc::new(super::pipeline::server_tools::request_mcp::Called::default());
+    #[cfg(feature = "server-tools")]
+    req.extensions.insert(Arc::clone(&called));
+    let recorder = req
         .extensions
-        .get::<Arc<message_threads::Recorder>>()
+        .get::<Arc<conversations::Recorder>>()
         .cloned();
     let mut delivery = None;
     let mut response = if input.stream() {
@@ -2040,8 +2055,8 @@ async fn prepare_http_response(
                                 .map_err(BitrouterError::from)
                         }),
                 };
-                if let (Some(thread), Ok(reply)) = (&thread, &rendered) {
-                    thread.save(reply).await;
+                if let (Some(recorder), Ok(reply)) = (&recorder, &rendered) {
+                    recorder.save(reply).await;
                 }
                 let rendered = rendered.and_then(|json| {
                     if tenant {
@@ -2064,6 +2079,13 @@ async fn prepare_http_response(
             Err(e) => e.into_response(),
         }
     };
+    #[cfg(feature = "server-tools")]
+    if !response.status().is_success() && called.get() {
+        response.headers_mut().insert(
+            header::HeaderName::from_static("x-should-retry"),
+            HeaderValue::from_static("false"),
+        );
+    }
     // Every admitted pipeline result, including a pre-request rejection,
     // exposes the caller-visible correlation ID.
     if let Ok(value) = HeaderValue::from_str(&request_id) {
@@ -2147,9 +2169,9 @@ async fn stream_response(
         .extensions
         .get::<Arc<crate::tenancy::execution::lifecycle::Registration>>()
         .cloned();
-    let thread = req
+    let recorder = req
         .extensions
-        .get::<Arc<message_threads::Recorder>>()
+        .get::<Arc<conversations::Recorder>>()
         .cloned();
     let keepalive = pipeline.keepalive_interval();
     let emit_usage = req
@@ -2205,7 +2227,7 @@ async fn stream_response(
         let bytes = frame.to_wire()?.into_bytes();
         Ok((frame, bytes))
     });
-    let frame_stream = Box::pin(message_threads::record(frames, thread));
+    let frame_stream = Box::pin(conversations::record(frames, recorder));
     let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
         SseFrame::Comment("keepalive".into())
             .to_wire()
@@ -2885,16 +2907,27 @@ pub(crate) mod tests {
     }
 
     pub(super) fn test_state_with_executor(executor: Arc<dyn Executor>) -> AppState {
-        test_state_with_executor_and_server_tools(
-            executor,
-            #[cfg(feature = "server-tools")]
-            false,
-        )
+        test_state_with(executor, |_| {})
     }
 
-    fn test_state_with_executor_and_server_tools(
+    #[cfg(feature = "server-tools")]
+    fn test_state_with_server_tools(executor: Arc<dyn Executor>) -> AppState {
+        use crate::gateway::pipeline::server_tools::{
+            approval::AllowAll, config::ServerToolLoopConfig, loop_controller::ServerToolLoop,
+            toolset::ToolsetRegistry,
+        };
+        test_state_with(executor, |builder| {
+            builder.server_tool_loop(Arc::new(ServerToolLoop::new(
+                ToolsetRegistry::new(Vec::new()),
+                ServerToolLoopConfig::default(),
+                Arc::new(AllowAll),
+            )));
+        })
+    }
+
+    pub(super) fn test_state_with(
         executor: Arc<dyn Executor>,
-        #[cfg(feature = "server-tools")] enable_server_tools: bool,
+        configure: impl FnOnce(&mut PipelineBuilder),
     ) -> AppState {
         let table = StaticRoutingTable::new();
         table.insert(
@@ -2923,18 +2956,7 @@ pub(crate) mod tests {
         );
         let mut builder = PipelineBuilder::new();
         builder.routing_table(Arc::new(table)).executor(executor);
-        #[cfg(feature = "server-tools")]
-        if enable_server_tools {
-            builder.server_tool_loop(Arc::new(
-                crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                    crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(
-                        Vec::new(),
-                    ),
-                    crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig::default(),
-                    Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
-                ),
-            ));
-        }
+        configure(&mut builder);
         let pipeline = builder.build().unwrap();
         AppState {
             language_model: Arc::new(pipeline),
@@ -3716,15 +3738,13 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn streaming_preflight_rate_limit_with_server_tools_keeps_http_429()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let state = test_state_with_executor_and_server_tools(
-            Arc::new(MockExecutor::new(vec![MockResponse::Error(
+        let state =
+            test_state_with_server_tools(Arc::new(MockExecutor::new(vec![MockResponse::Error(
                 BitrouterError::UpstreamRateLimited {
                     retry_after: Some(7),
                     detail: None,
                 },
-            )])),
-            true,
-        );
+            )])));
         let request = Request::builder()
             .method("POST")
             .uri("/v1/chat/completions")

@@ -215,8 +215,8 @@ The [frozen study dataset](https://huggingface.co/datasets/BitRouterAI/benchmark
 
 ## Optional integrations
 
-- **Server tools** — configure upstream MCP servers through `bitrouter mcp`.
-  Tools run only on routes configured to expose them.
+- **MCP servers** — declare them in a [Responses or Messages request](docs/clients.md#mcp-servers).
+  The gateway runs the tools for every model. Configure local servers through `bitrouter mcp`.
 - **BRO** — a separate local harness for workspace tools, headless tasks,
   local agent delegation, thread history, and supported external ACP adapters.
   It connects with a gateway endpoint and client credential; it is not required

@@ -145,7 +145,7 @@ fn residual(metadata: &ProviderMetadata) -> Map<String, Value> {
 
 /// Lift an MCP item into canonical content. `None` means the item lacks an
 /// identity or a field its kind requires.
-pub(super) fn parse(item: &Value) -> Option<Vec<Content>> {
+pub fn parse(item: &Value) -> Option<Vec<Content>> {
     match item["type"].as_str()? {
         LISTING => parse_listing(item).map(|content| vec![content]),
         CALL => parse_call(item),
@@ -481,6 +481,16 @@ pub(super) fn render(content: &Content, turn: &[Content]) -> Result<Option<Rende
         }
         _ => None,
     })
+}
+
+/// The item of canonical MCP content, the inverse of [`parse`]. `turn` is the
+/// message that holds `content`. `None` means the content is not an MCP item,
+/// or a result that the item of its call carries.
+pub fn item(content: &Content, turn: &[Content]) -> Option<Value> {
+    match render(content, turn) {
+        Ok(Some(Rendered::Item(item))) => Some(item),
+        _ => None,
+    }
 }
 
 pub(super) fn render_listing(

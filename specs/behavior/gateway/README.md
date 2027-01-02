@@ -14,7 +14,8 @@
 | GET `/v1/models` | Available only when model listing is enabled |
 | GET `/health`, `/metrics` | Host health and metrics; not inference protocols |
 
-MCP endpoints are described in the [MCP gateway profile](README.md#mcp-adaptation).
+MCP endpoints are described in the [MCP gateway profile](README.md#mcp-adaptation),
+and MCP servers that a model request declares in [their own contract](request-mcp.md).
 Provider/model configuration and auth determine which operation can actually
 run. A listed model or catalog record is not proof of adapter availability,
 authorization, pricing or support for every operation. Requests requiring an
@@ -331,8 +332,9 @@ are the SSE data objects, one per text message.
 - **Continuation.** The connection keeps each lane's latest successful response
   in memory: up to 48 MiB per lane and 128 MiB in total. A
   `previous_response_id` found there continues with any upstream protocol, also
-  with `store: false`. Otherwise a stored response uses the ordinary
-  continuation registry, and `store: false` fails with
+  with `store: false`. Otherwise a response with MCP comes from
+  [the gateway's own store](request-mcp.md#continuation), any other stored
+  response uses the ordinary continuation registry, and `store: false` fails with
   `previous_response_not_found`. A failed continuation drops its parent from the
   lane that owns it; a failed fork from another lane keeps the parent.
 - **Reasoning.** Encrypted reasoning returns only to the provider account and
@@ -628,8 +630,10 @@ handle errors.
 
 ## MCP connection ownership
 
-The gateway retains configured upstream clients, aggregation, server-side tool
-execution and skill relay; it does not ship a separate first-party local
+These rules cover `/mcp`. A model request with MCP servers has
+[connections of its own](request-mcp.md#reachable-servers).
+
+The gateway retains configured upstream clients, aggregation and skill relay; it does not ship a separate first-party local
 control-origin MCP server. Shell-capable local agents use structured CLI and the
 BitRouter skill. The upstream connection pool is keyed by configured server
 name and uses daemon-scoped credentials. Deriving per-request headers alone
@@ -647,6 +651,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
 - [Resumable Messages](resumable-messages.md)
+- [MCP servers in a request](request-mcp.md) — tool execution, approval and continuation in both APIs.
 - [Managed file resources](managed-files.md) — persisted originals, native inline inputs and tenant Executions.
 - [Managed files design proposal](managed-files-proposal.md) — design decisions and acceptance scope.
 - [Configuration-state comparison](configuration-state.md)

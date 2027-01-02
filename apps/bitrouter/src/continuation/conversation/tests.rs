@@ -25,6 +25,7 @@ fn store(db: &DatabaseConnection, key: u8) -> Result<Conversations> {
     Ok(Conversations::new(
         db.clone(),
         ContinuationKeySource::fixed(key),
+        TimeDelta::hours(1),
     ))
 }
 

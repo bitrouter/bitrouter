@@ -43,6 +43,12 @@ impl Trusted {
         }
     }
 
+    /// Whether the operator listed this normalized host itself.
+    #[cfg(feature = "server-tools")]
+    pub(crate) fn names(&self, host: &str) -> bool {
+        self.hosts.contains(host)
+    }
+
     /// Trust one exact origin taken from an operator-configured URL.
     /// Unparseable values contribute nothing.
     fn add_origin(&mut self, url: &str) {

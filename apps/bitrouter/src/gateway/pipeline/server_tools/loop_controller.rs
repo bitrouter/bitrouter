@@ -71,15 +71,6 @@ impl ServerToolLoop {
         &self.config
     }
 
-    /// The MCP server backing the toolset that owns `name`, if any — used to
-    /// label a streamed router tool call for `mcp_tool_use` rendering.
-    pub(crate) fn server_name_for(&self, name: &str) -> Option<String> {
-        self.registry
-            .resolve(name)
-            .and_then(|set| set.server_name())
-            .map(str::to_string)
-    }
-
     /// Clone `base`, advertise the registry's router tools on it (failing on a
     /// name collision with a caller tool), and return the working prompt plus
     /// the set of router-owned tool names.
@@ -394,7 +385,7 @@ fn combined_usage_origin(left: UsageOrigin, right: UsageOrigin) -> UsageOrigin {
 }
 
 /// Record provider-executed tool calls found in a turn's content.
-fn record_provider_calls(out: &mut Vec<ServerToolCall>, content: &[Content]) {
+pub(super) fn record_provider_calls(out: &mut Vec<ServerToolCall>, content: &[Content]) {
     for c in content {
         if let Content::ToolCall {
             name,

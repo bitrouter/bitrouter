@@ -5,6 +5,11 @@
 //! the same assistant turn. `mcp_tool_listing` is a
 //! [`Content::McpToolListing`], which a client sends back unchanged.
 //!
+//! `mcp_tool_confirmation` is BitRouter's own block. It answers an
+//! `mcp_tool_use` that waits for approval and becomes a
+//! [`Content::ToolApprovalResponse`]. Anthropic has no such block, so no codec
+//! renders it.
+//!
 //! The server name and block kind ride in `provider_metadata["anthropic"]`, and
 //! fields without a canonical slot in its `blockExtra`, as for other blocks.
 //! <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
@@ -20,6 +25,7 @@ use serde_json::{Value, json};
 const TOOL_USE: &str = "mcp_tool_use";
 const TOOL_RESULT: &str = "mcp_tool_result";
 const LISTING: &str = "mcp_tool_listing";
+const CONFIRMATION: &str = "mcp_tool_confirmation";
 
 /// `provider_metadata["anthropic"]` key naming what a part was. The AI SDK
 /// marks an MCP call with `"mcp-tool-use"`; results and listings use their wire
@@ -32,7 +38,7 @@ const SERVER_NAME: &str = "serverName";
 
 /// Whether `kind` is an MCP block this module owns.
 pub(super) fn is_block(kind: &str) -> bool {
-    matches!(kind, TOOL_USE | TOOL_RESULT | LISTING)
+    matches!(kind, TOOL_USE | TOOL_RESULT | LISTING | CONFIRMATION)
 }
 
 fn nonempty<'a>(block: &'a Value, key: &str) -> Option<&'a str> {
@@ -63,7 +69,7 @@ pub(crate) fn is_listing(metadata: &ProviderMetadata) -> bool {
 
 /// Lift an MCP block into canonical content. `None` means the block lacks an
 /// identity or a field its kind requires.
-pub(super) fn parse(block: &Value) -> Option<Content> {
+pub fn parse(block: &Value) -> Option<Content> {
     let metadata = |marker: &str, known: &[&str]| {
         let mut metadata = tool_block_metadata(block, known);
         set_provider_metadata(&mut metadata, PROVIDER_ID_ANTHROPIC, TYPE, marker.into());
@@ -134,8 +140,60 @@ pub(super) fn parse(block: &Value) -> Option<Content> {
                 ),
             }
         }
+        CONFIRMATION => {
+            let approved = match block["result"].as_str()? {
+                "allow" => true,
+                "deny" => false,
+                _ => return None,
+            };
+            let reason = match block.get("deny_message") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(reason)) if !approved => Some(reason.clone()),
+                Some(_) => return None,
+            };
+            Content::ToolApprovalResponse {
+                approval_id: nonempty(block, "tool_use_id")?.to_owned(),
+                approved,
+                reason,
+                provider_metadata: ProviderMetadata::new(),
+            }
+        }
         _ => return None,
     })
+}
+
+/// The block of canonical MCP content, the inverse of [`parse`]. `None` means
+/// the content is not an MCP block.
+pub fn block(content: &Content) -> Option<Value> {
+    match content {
+        Content::ToolCall {
+            id,
+            name,
+            arguments,
+            dynamic: true,
+            provider_metadata,
+            ..
+        } => Some(render_use(
+            id,
+            name,
+            server_name(provider_metadata)?,
+            serde_json::from_str(arguments).ok()?,
+            provider_metadata,
+        )),
+        Content::ToolResult {
+            call_id,
+            output,
+            dynamic: true,
+            provider_metadata,
+            ..
+        } => Some(render_result(call_id, output, provider_metadata)),
+        Content::McpToolListing {
+            server_name,
+            tools,
+            provider_metadata,
+        } => render_listing(server_name, tools, provider_metadata),
+        _ => None,
+    }
 }
 
 fn finish(mut block: Value, metadata: &ProviderMetadata) -> Value {

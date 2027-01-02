@@ -100,12 +100,13 @@ impl PolicyHook {
 
         // 3. tool-access rules — checked against the request's declared tools
         if effective.has_tool_restriction() {
-            let tools = ctx
+            let tools: Vec<String> = ctx
                 .generation_prompt()
                 .into_iter()
                 .flat_map(|prompt| &prompt.tools)
-                .map(|tool| tool.name());
-            if let Err(violation) = effective.check_tools(tools) {
+                .map(|tool| tool_name(ctx, tool.name()))
+                .collect();
+            if let Err(violation) = effective.check_tools(tools.iter().map(String::as_str)) {
                 return Ok(HookDecision::Deny(DenyReason::Forbidden(
                     violation.to_string(),
                 )));
@@ -160,6 +161,20 @@ impl PolicyHook {
     pub(crate) async fn check_input_count(&self, ctx: &PipelineContext) -> Result<HookDecision> {
         self.evaluate(ctx, ctx.model(), false).await
     }
+}
+
+/// The name that a policy has for a declared tool.
+fn tool_name(ctx: &PipelineContext, tool: &str) -> String {
+    #[cfg(feature = "server-tools")]
+    if let Some(server) = ctx
+        .extension::<crate::gateway::pipeline::server_tools::request_mcp::Session>()
+        .and_then(|session| session.policy_name(tool))
+    {
+        return server;
+    }
+    #[cfg(not(feature = "server-tools"))]
+    let _ = ctx;
+    tool.to_owned()
 }
 
 struct FrozenPolicyBinding {

@@ -193,7 +193,7 @@ streams can then report the usage reached so far. Services without this option
 may reject it.
 
 If DeepSeek answers 400 "must be passed back" to history whose tool calls came
-from another provider, set `reasoning_placeholder: true` in the model's
+from another provider, or to a continued Responses conversation, set `reasoning_placeholder: true` in the model's
 `compatibility` for the protocol it is reached through (`chat_completions`,
 `messages` or `responses`). The gateway then sends blank reasoning with tool
 calls that have none. Leave it off for other providers.
@@ -392,17 +392,28 @@ mcp_servers:
 
 Once configured, `POST /mcp/<name>` proxies JSON-RPC through. Inspect one server or all of them with `bitrouter mcp check [name]`; it reports transport, reachability, latency, capability negotiation, and advertised tool names.
 
-## Server tools (router-executed)
+## MCP servers in model requests
 
-Attach an MCP server's tools to LLM requests: BitRouter advertises them to the model, executes the model's calls to them itself, and loops until the model stops calling them — all inside one client response. The named servers must also be declared under `mcp_servers:` above.
+`POST /v1/responses` and `POST /v1/messages` accept MCP servers in the vendors' own formats. BitRouter runs the tools itself for every model; the provider never sees a server URL or token. No setting enables this. Chat Completions and tenant routes do not support it.
+
+| | Responses | Messages |
+| --- | --- | --- |
+| Declare | tool `{"type":"mcp","server_label":"docs","server_url":"…","authorization":"…"}` | `mcp_servers: [{"type":"url","name":"docs","url":"…","authorization_token":"…"}]` and tool `{"type":"mcp_toolset","mcp_server_name":"docs"}` |
+| Approval | on by default; `require_approval: "never"` turns it off | off by default; `default_config.permission_policy.type: "always_ask"` turns it on (BitRouter extension) |
+| Answer | `mcp_approval_response` with `approval_request_id`, `approve` | `mcp_tool_confirmation` with `tool_use_id`, `result: allow\|deny` |
+| Continue | `previous_response_id` or full history | `thread` or full history |
+
+Send the declaration with its token again in every request. `bitrouter:<name>` as the URL uses a server from `mcp_servers:` above, stdio included, with its configured credentials:
 
 ```yaml
 server_tools:
-  mcp_servers: [ctx7, git]   # ids from mcp_servers: above
-  max_iterations: 10         # optional; max tool rounds per request (default 10)
+  mcp_private_hosts: [mcp.lan]   # other URLs must be HTTPS with a public address
+  max_iterations: 10             # optional; max tool rounds per request (default 10)
 ```
 
-Tool names are prefixed (`<name>__<tool>`, or the server's `tool_prefix`) so they can't collide with the caller's own tools. Empty/unset leaves the pipeline single-shot. Here BitRouter is an MCP *client* consuming upstream tools inside the request loop; this is independent of whether any deployment also exposes its own origin MCP server.
+An access policy with `allowed_tools` must list `bitrouter:<name>` or the server URL. The former `server_tools.mcp_servers` (tools in every request) was removed; a configuration that has it fails to load.
+
+## Server tools (router-executed)
 
 ### Model-backed server tools (advisor / sub-agent / fusion)
 

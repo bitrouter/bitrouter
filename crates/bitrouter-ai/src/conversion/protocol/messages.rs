@@ -11,7 +11,7 @@
 //! - #422: inbound `ping` events are ignored, not treated as errors.
 
 pub mod citations;
-pub(crate) mod mcp_blocks;
+pub mod mcp_blocks;
 pub(crate) mod native_blocks;
 
 use crate::conversion::admission::ReportAdmission;
