@@ -111,6 +111,29 @@ Labs website, change DNS or stop the old hosting service. Retire old hosting
 only after the new domain is verified; commercial/legal content remains owned
 by its service, not republished as Labs policy.
 
+## Upstream API watch
+
+[The workflow](.github/workflows/upstream-api.yml) compares the OpenAI and
+Anthropic wire contracts every day and opens issues labeled `upstream-api`. It
+never pushes code or opens pull requests.
+
+1. A script compares the last handled upstream revision with the current one. It
+   covers the operations that BitRouter parses, and ignores prose and model names.
+   OpenAI's contract is its OpenAPI document. Anthropic publishes none, so the
+   types and default API version in its TypeScript SDK stand in.
+2. If something changed, an agent reads the diff, this repository and the official
+   documentation. It has no shell and no credential that can write to GitHub.
+3. A separate job checks that each finding cites existing code, skips findings that
+   already have an issue and opens the rest. It then records the handled revisions
+   in the `upstream-api-state` artifact. After a failure, the next run compares the
+   same range again.
+
+The analysis needs the `UPSTREAM_API_ANTHROPIC_API_KEY` Actions secret. A manual run
+defaults to a dry run that writes the proposed issues to its summary; `since` and
+`until` replay an earlier period. The first run on `main` only records a baseline,
+as does the first run after the artifact expires. A behavior change that leaves the
+types and the API version alone is not detected.
+
 ## Hosted inference and account boundary
 
 Standalone OSS `bitrouter` owns gateway operation and the native inference

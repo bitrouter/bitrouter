@@ -1,0 +1,137 @@
+name: Upstream API watch
+
+# Opens issues when the OpenAI or Anthropic wire contract changes in a way that
+# affects BitRouter. It never pushes code or opens pull requests.
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Write proposed issues to the run summary without opening them
+        type: boolean
+        default: true
+      since:
+        description: Compare from the upstream revision at this date, such as 2026-10-19
+        type: string
+        default: ""
+      until:
+        description: Compare up to the upstream revision at this date
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-api
+  cancel-in-progress: false
+
+env:
+  # Only a run on main may open issues or advance the recorded revisions.
+  DRY_RUN: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+
+jobs:
+  detect:
+    name: compare upstream contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - id: detect
+        name: Compare with the last handled revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ inputs.since }}
+          UNTIL: ${{ inputs.until }}
+        run: bun .github/scripts/upstream-api/watch.ts detect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-api-changes
+          path: upstream-api-changes
+          overwrite: true
+
+  # Reads upstream text, so it holds no credential that can write to GitHub.
+  analyze:
+    name: analyze the impact
+    needs: detect
+    if: needs.detect.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Install repository JavaScript tooling
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Install Claude Code's native binary
+        run: bun run install:claude-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-api-changes
+          path: upstream-api-changes
+      - name: Analyze with read-only tools
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.UPSTREAM_API_ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo '::error::Set the UPSTREAM_API_ANTHROPIC_API_KEY secret.'
+            exit 1
+          fi
+          bun .github/scripts/upstream-api/watch.ts analyze
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-api-report
+          path: upstream-api-report.json
+          overwrite: true
+
+  publish:
+    name: open issues and record progress
+    needs: [detect, analyze]
+    if: >-
+      !cancelled() && needs.detect.result == 'success' &&
+      (needs.detect.outputs.changed == 'false' || needs.analyze.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-api-changes
+          path: upstream-api-changes
+      - if: needs.detect.outputs.changed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: upstream-api-report
+      - name: Verify the report and open issues
+        if: needs.detect.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/upstream-api/watch.ts publish
+      # Runs last, so a failed run is compared again the next day.
+      - name: Record the handled revisions
+        if: env.DRY_RUN == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-api-state
+          path: upstream-api-changes/state.json
+          retention-days: 90
+          overwrite: true
