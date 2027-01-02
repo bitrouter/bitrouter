@@ -127,13 +127,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
         bitrouter_ai::control::administration::PolicyInput,
         bitrouter_ai::control::administration::PolicyReport
     ),
-    action!(
-        Agents,
-        "agents list",
-        true,
-        EmptyInput,
-        bitrouter_ai::control::administration::AgentsReport
-    ),
 ];
 
 pub fn by_cli(leaf: &str) -> Option<&'static ControlActionSpec> {

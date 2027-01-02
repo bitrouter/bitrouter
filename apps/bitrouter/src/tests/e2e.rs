@@ -629,7 +629,7 @@ async fn e2e_http_server_chat_completions_end_to_end() {
         "/metrics should render the OTLP-migration banner; got:\n{text}"
     );
     assert!(
-        text.contains("bitrouter-telemetry.otel"),
+        text.contains("telemetry.otel"),
         "/metrics banner should point at the new config key; got:\n{text}"
     );
 }
@@ -1159,9 +1159,8 @@ providers:
         pricing:
           input_micro_usd_per_token: 2.0
           output_micro_usd_per_token: 10.0
-plugins:
-  bitrouter-policy:
-    policy_dir: '{policy_path}'
+access_policy:
+  dir: '{policy_path}'
 "#,
         upstream = upstream.uri(),
         // Single-quoted YAML scalar — double quotes would interpret the

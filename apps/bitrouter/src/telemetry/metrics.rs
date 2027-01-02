@@ -21,8 +21,8 @@ use crate::gateway::pipeline::context::PipelineContext;
 use crate::gateway::pipeline::hooks::RequestOutcome;
 use bitrouter_ai::types::StreamPart;
 
+use crate::config::telemetry::otel::OtelConfig;
 use crate::telemetry::cardinality::CardinalityLimiter;
-use crate::telemetry::config::OtelConfig;
 use crate::telemetry::processor_runtime::ProcessorRuntime;
 
 /// OpenTelemetry metrics with multi-tenant attribution.
@@ -135,7 +135,7 @@ impl OtelMetrics {
 
     pub(super) fn receipt_observer(
         &self,
-        config: &super::receipt_latency::Config,
+        config: &crate::config::telemetry::ReceiptLatencyConfig,
     ) -> super::receipt_latency::Sink {
         if !config.enabled {
             return super::receipt_latency::Sink::default();
@@ -261,6 +261,7 @@ fn stream_part_type(part: &StreamPart) -> &'static str {
         StreamPart::UsageUnavailable => "usage_unavailable",
         StreamPart::ResponseStarted { .. } => "response_started",
         StreamPart::ResponseMetadata { .. } => "response_metadata",
+        StreamPart::MessagesResumption { .. } => "messages_resumption",
         StreamPart::Finish { .. } => "finish",
         StreamPart::ResponseCompleted { .. } => "response_completed",
     }

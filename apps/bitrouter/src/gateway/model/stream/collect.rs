@@ -330,6 +330,8 @@ where
                     }
                 }
             }
+            // Marks describe stream framing, which a collected result has not.
+            StreamPart::MessagesResumption { .. } => {}
             StreamPart::Finish { reason } => finish_reason = Some(reason),
             StreamPart::ResponseCompleted {
                 id,

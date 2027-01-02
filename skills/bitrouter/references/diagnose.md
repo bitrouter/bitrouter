@@ -228,11 +228,33 @@ rm -rf ~/.bitrouter
 bitrouter start
 ```
 
+## A key gets 403: its access policy is not loaded
+
+The key was signed with `--policy ID`, but no loaded policy has that `id`. Set
+`access_policy.dir` in `bitrouter.yaml` to the directory that holds `ID.yaml`,
+then restart. If the directory is already configured, add the file and run
+`bitrouter reload`. To remove the restriction, sign a new key without a policy.
+
+## Startup rejects `plugins`
+
+`plugins` was replaced by typed sections. Move the blocks:
+
+```yaml
+telemetry:
+  first_party: { enabled: true }   # was plugins.bitrouter-telemetry.telemetry
+  # otel: { endpoint: ... }        # was plugins.bitrouter-telemetry.otel
+access_policy:
+  dir: ./policies                  # was plugins.bitrouter-policy.policy_dir
+```
+
+Keep only one of an enabled `first_party` and `otel`. A relative `dir` is
+resolved from the configuration directory.
+
 ## Optional receipt latency measurement
 
-A local tenancy profile can opt into `plugins.bitrouter-telemetry.receipt_latency`
-with `enabled: true` and an optional exact `correlation_id` (at most128 bytes).
-Use an explicit `otel` block with metrics enabled and a compiled `otel-http`
+A local tenancy profile can opt into `telemetry.receipt_latency`
+with `enabled: true` and an optional exact `correlation_id` (at most 128 bytes).
+Use an explicit `telemetry.otel` block with metrics enabled and a compiled `otel-http`
 or `otel-grpc` transport. This private measurement path uses the existing OTLP
 provider and final flush; it adds no authority or request header. Disabled is the
 default. Explicit enabled measurement fails startup if unavailable, and fails the

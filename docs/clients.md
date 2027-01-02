@@ -108,7 +108,8 @@ method is `GatewayClient::count_message_tokens`, using
 `bitrouter_ai::protocol::messages::count_tokens::CountRequest`.
 
 Include native client tools, tool history, thinking blocks/signatures,
-`thinking`, `output_config` and cache-control fields used for generation.
+`thinking`, `output_config`, `resumption` and cache-control fields used for
+generation.
 Counts retain the existing Messages version rules and beta headers. Native
 system arrays retain each block's cache boundary and TTL. Omit
 generation controls such as `max_tokens`, sampling, `stream` and background
@@ -470,6 +471,44 @@ If the client omits the limit, the gateway applies configured defaults. A
 Messages upstream still lacking a limit receives the protocol fallback of
 4096 tokens. Native `bitrouter messages create` construction instead requires
 `--max-tokens`; a complete `--body` uses the gateway's request semantics.
+
+### Message threads
+
+The gateway does not support Anthropic's
+[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
+A request with `thread` fails with HTTP 400 and
+`error.details.error_code: "thread_unsupported_request"` before any provider is
+called. Send the full conversation without `thread`.
+
+The Anthropic SDK's tool runner uses threads by default. It handles this error
+itself: one extra request at the start of a run, then full history. Pass
+`thread: false` (Python: `thread=False`) to skip that request. The thread helper
+`beta.messages.thread` raises the error unless you create it with
+`unsupportedRequestBehavior: "continue_unthreaded"` (Python:
+`unsupported_request_behavior="continue_unthreaded"`).
+
+### Resume a paused turn
+
+The gateway passes through Anthropic's
+[Resumable Messages](https://platform.claude.com/docs/en/build-with-claude/resumption)
+beta when both sides speak Messages. Send the
+`anthropic-beta: resumption-2026-10-08` header and
+`"resumption": {"type": "enabled"}` as you would directly.
+
+A token works only with the model and account that issued it. For turns you
+may resume:
+
+- Use an explicit `provider:model` selector for every request of the turn.
+  Policies and routes across several models or providers are refused once a
+  request carries a token.
+- Use a provider with one account. With `account_strategy: failover` the token
+  goes to the first account, and Anthropic rejects it if another account
+  served the paused request. `balance` is refused.
+
+The gateway sends a token once, without fallback. Retry a 429 or 5xx yourself
+with the same token. It does not resume turns for you. See the
+[full contract](../specs/behavior/gateway/resumable-messages.md), including
+turns that cannot be resumed.
 
 ## Existing client and harness configuration
 

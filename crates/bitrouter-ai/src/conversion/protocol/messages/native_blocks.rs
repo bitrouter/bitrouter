@@ -36,6 +36,8 @@ pub(super) const CONTAINER: &str = "container";
 pub(super) const STOP_SEQUENCE: &str = "stopSequence";
 /// `provider_metadata["anthropic"]` key holding the native `stop_details`.
 pub(super) const STOP_DETAILS: &str = "stopDetails";
+/// `provider_metadata["anthropic"]` key holding the native `incomplete_content`.
+pub(super) const INCOMPLETE_CONTENT: &str = "incompleteContent";
 
 /// Canonical fields of a `tool_use` / `server_tool_use` block.
 pub(super) const TOOL_USE_FIELDS: [&str; 5] = ["type", "id", "name", "input", "cache_control"];

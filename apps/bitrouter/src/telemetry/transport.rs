@@ -22,9 +22,9 @@
 //! HTTP carries the headers as HTTP headers; gRPC carries them as request
 //! metadata (the wire equivalent).
 
+use crate::config::telemetry::otel::OtelConfig;
 #[cfg(feature = "otel-http")]
 use crate::telemetry::bearer::TelemetryBearer;
-use crate::telemetry::config::OtelConfig;
 
 #[cfg(all(feature = "otel-grpc", not(feature = "otel-http")))]
 mod imp {

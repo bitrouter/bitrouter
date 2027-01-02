@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 tagged_beta! {
     /// Version of the Control HTTP contract, independent of its URL and the binary version.
-    CONTROL_SPEC_VERSION = "control/1.0.0-beta.3";
+    CONTROL_SPEC_VERSION = "control/1.0.0-beta.4";
     /// Exact Control wire revision supported by this implementation.
     #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

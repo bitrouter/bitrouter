@@ -34,17 +34,10 @@ fn yaml(listen: &str, key: &str) -> String {
 
 impl RunningFixture {
     async fn start() -> Result<Self> {
-        Self::start_with_skill_source(false).await
-    }
-
-    async fn start_with_skill_source(granted: bool) -> Result<Self> {
         let directory = tempfile::tempdir()?;
         let source = directory.path().join("bitrouter.yaml");
         let socket = directory.path().join("bitrouter.sock");
-        let mut initial = yaml("127.0.0.1:14356", "old-private-api-key");
-        if granted {
-            initial.push_str(&skill_source_yaml(directory.path())?);
-        }
+        let initial = yaml("127.0.0.1:14356", "old-private-api-key");
         tokio::fs::write(&source, initial).await?;
         let baseline =
             crate::reload::load_configuration_baseline(&ConfigSource::File(source.clone())).await?;
@@ -107,44 +100,6 @@ impl RunningFixture {
     }
 }
 
-fn skill_source_yaml(workspace: &Path) -> Result<String> {
-    Ok(format!(
-        "skills:\n  mcp_sources:\n    private-skill-source:\n      workspaces: [{}]\n      local: true\n      user_ids: [private-user-id]\n",
-        serde_json::to_string(&workspace)?
-    ))
-}
-
-#[tokio::test]
-async fn native_skill_source_changes_and_revocations_require_restart() -> Result<()> {
-    for initially_granted in [false, true] {
-        let fixture = RunningFixture::start_with_skill_source(initially_granted).await?;
-        let before = configuration(&fixture.status(&fixture.source).await?)?;
-        let mut candidate = yaml("127.0.0.1:14356", "old-private-api-key");
-        if !initially_granted {
-            candidate.push_str(&skill_source_yaml(fixture.directory.path())?);
-        }
-        tokio::fs::write(&fixture.source, candidate).await?;
-        let changed = configuration(&fixture.status(&fixture.source).await?)?;
-        ensure!(changed["running"] == "restart_required", "{changed}");
-        ensure!(
-            changed["restart_required_fields"] == serde_json::json!(["skills"]),
-            "{changed}"
-        );
-        ensure!(changed["server_instance_id"] == before["server_instance_id"]);
-        ensure!(!changed.to_string().contains("private-skill-source"));
-        ensure!(!changed.to_string().contains("private-user-id"));
-        ensure!(
-            fixture.reloader.reload().await.is_err(),
-            "routing reload accepted native skill source change"
-        );
-        let refused = configuration(&fixture.status(&fixture.source).await?)?;
-        ensure!(refused["running"] == "restart_required");
-        ensure!(refused["restart_required_fields"] == serde_json::json!(["skills"]));
-        ensure!(refused["server_instance_id"] == before["server_instance_id"]);
-    }
-    Ok(())
-}
-
 fn configuration(report: &StatusReport) -> Result<Value> {
     let report = serde_json::to_value(report)?;
     let state = report
@@ -162,7 +117,7 @@ async fn unavailable_export_reload_preserves_live_configuration() -> Result<()> 
     tokio::fs::write(
         &fixture.source,
         format!(
-            "{}plugins:\n  bitrouter-telemetry:\n    telemetry: {{ enabled: true, attribution: account }}\n",
+            "{}telemetry:\n  first_party: {{ enabled: true, attribution: account }}\n",
             yaml("127.0.0.1:14356", "replacement-private-api-key")
         ),
     )
@@ -361,7 +316,7 @@ async fn unknown_field_diagnostics_do_not_disclose_dynamic_keys_or_values() -> R
     let fixture = RunningFixture::start().await?;
     for unknown in [
         "private-unrecognized-key: private-unrecognized-value\n",
-        "plugins:\n  bitrouter-guardrails: {private-unrecognized-key: private-unrecognized-value}\n",
+        "access_policy: {private-unrecognized-key: private-unrecognized-value}\n",
     ] {
         let candidate = yaml("127.0.0.1:14356", "old-private-api-key") + unknown;
         tokio::fs::write(&fixture.source, candidate).await?;
@@ -405,14 +360,8 @@ async fn unknown_configuration_is_rejected_before_cli_activation() -> Result<()>
     let path = home.join("bitrouter.yaml");
     for (unknown, field) in [
         ("unknown_startup_option: true\n", "unknown_startup_option"),
-        (
-            "plugins:\n  bitrouter-guardrails: {}\n",
-            "bitrouter-guardrails",
-        ),
-        (
-            "plugins:\n  bitrouter-guardrails: null\n",
-            "bitrouter-guardrails",
-        ),
+        ("plugins: {}\n", "plugins"),
+        ("access_policy: {policy_dir: ./policies}\n", "policy_dir"),
     ] {
         let raw = format!(
             "inherit_defaults: false\nserver:\n  listen: '127.0.0.1:0'\ndatabase:\n  url: 'sqlite://must-not-create.db?mode=rwc'\n{unknown}"

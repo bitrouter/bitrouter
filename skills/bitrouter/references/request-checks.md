@@ -9,7 +9,7 @@ Register each callback through
 The foreground host calls `bitrouter::host::serve_with_extensions`.
 Custom hosts that previously selected the `guardrails` feature must remove it
 and supply their own callbacks. The bundled regex matcher has been retired.
-The gateway continues to reject `plugins.bitrouter-guardrails`.
+The gateway rejects the retired `plugins` section.
 
 The shared entry runs inference, the local management socket and optional remote
 control with the same configuration baseline, reload and shutdown as
