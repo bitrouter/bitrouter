@@ -38,8 +38,8 @@ The optional `guardrails` Cargo feature, bundled regex matcher and example host
 have been retired. Remove the feature from builds. Supply a host-owned callback
 for each configured checker and update the revision in code and configuration
 together. Deploy both changes in one restart. Roll back the host and its
-configuration together. The gateway continues to reject the retired
-`plugins.bitrouter-guardrails` key and fails activation for missing callbacks.
+configuration together. The gateway rejects the retired `plugins` section and
+fails activation for missing callbacks.
 Existing hosts using the generic API need no configuration change.
 
 ## Request entry and checking

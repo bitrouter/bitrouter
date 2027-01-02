@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "AccessPolicyConfig": {
+      "additionalProperties": false,
+      "description": "Source of the access policies enforced for API keys. Distinct from\n[`PolicyConfig`], which selects models.",
+      "properties": {
+        "dir": {
+          "default": null,
+          "description": "Directory of policy files, one per policy. A relative path is resolved\nfrom the configuration directory. Without it no policy is loaded, and\nkeys bound to one are refused.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "AccountStrategy": {
       "description": "How a multi-account provider's per-account targets are ordered.",
       "oneOf": [
@@ -12,63 +27,6 @@
           "const": "balance",
           "description": "Accounts ordered with a process-random rotation so the primary\n(and therefore the load) spreads evenly across accounts. The\nremaining accounts still act as failover targets for that\nrequest.",
           "type": "string"
-        }
-      ]
-    },
-    "AcpAgentConfig": {
-      "description": "One configured upstream ACP agent, as written in `bitrouter.yaml` under\n`agents:`.\n\nThe same `name` is what every `bro acp` subcommand addresses an\nagent by, and what [`AcpAgentConfig::validate`] constrains.",
-      "properties": {
-        "name": {
-          "description": "Agent id. Non-empty; no `/`.",
-          "type": "string"
-        },
-        "transport": {
-          "$ref": "#/$defs/AcpTransport",
-          "description": "Wire transport."
-        }
-      },
-      "required": [
-        "name",
-        "transport"
-      ],
-      "type": "object"
-    },
-    "AcpTransport": {
-      "description": "How to dial one upstream ACP agent.\n\nv1.0 ships stdio only — the spec lists stdio as the primary transport for\nagent processes spawned by an IDE / CLI client.",
-      "oneOf": [
-        {
-          "description": "Stdio transport: launch `command` with `args` and exchange JSON-RPC\nover the child's stdin/stdout.",
-          "properties": {
-            "args": {
-              "default": [],
-              "description": "Arguments to pass to the child.",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "command": {
-              "description": "The program to spawn (resolved via `$PATH`).",
-              "type": "string"
-            },
-            "env": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "default": {},
-              "description": "Extra environment variables for the child. Inherited env is kept.",
-              "type": "object"
-            },
-            "type": {
-              "const": "stdio",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "command"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -165,6 +123,27 @@
             "integer",
             "null"
           ]
+        }
+      },
+      "type": "object"
+    },
+    "BatchConfig": {
+      "additionalProperties": false,
+      "description": "Tuning for the batch span processor that buffers finished spans and ships\nthem to the collector off the request path. The two knobs trade export\nlatency against memory and drop risk under load; spec:\n<https://opentelemetry.io/docs/specs/otel/trace/sdk/#batching-processor>.",
+      "properties": {
+        "flush_ms": {
+          "default": 5000,
+          "description": "Scheduled flush interval in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_queue_size": {
+          "default": 2048,
+          "description": "Maximum queue size before drop.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -483,6 +462,21 @@
       ],
       "description": "A request-check implementation explicitly linked by a custom host."
     },
+    "ContentCaptureMode": {
+      "description": "Whether the exporter copies prompt / response message content onto spans.\n\n`Off` (default) keeps all message bodies out of telemetry — only metadata\n(tokens, model, latency, finish reason, cloud-forwarded attributes) is\nexported. `Full` serializes the prompt messages onto `gen_ai.input.messages`\nand the response content onto `gen_ai.output.messages`. Redaction is a\ncaller policy, not done here; downstream pipelines decide whether to forward\nthe content (e.g. a collector that strips it from a third-party export).",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "Never copy message content onto spans (privacy-preserving default).",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "Serialize prompt + response message content onto the span.",
+          "type": "string"
+        }
+      ]
+    },
     "ContinuationConfig": {
       "description": "Always-active durable provider continuation lifecycle settings.",
       "properties": {
@@ -622,18 +616,6 @@
           },
           "description": "Semantic classification bounds, frozen into each request."
         },
-        "pricing": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DecisionPricing"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional operator-supplied token prices; estimates, never settled bills."
-        },
         "timeout_ms": {
           "default": 30000,
           "description": "Whole-attempt timeout, including reading and validating the response.",
@@ -665,27 +647,6 @@
           "type": "integer"
         }
       },
-      "type": "object"
-    },
-    "DecisionPricing": {
-      "additionalProperties": false,
-      "description": "Optional token prices supplied by the operator, distinct from provider bills.",
-      "properties": {
-        "input_usd_per_million": {
-          "description": "USD per million input tokens.",
-          "format": "double",
-          "type": "number"
-        },
-        "output_usd_per_million": {
-          "description": "USD per million output tokens.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "input_usd_per_million",
-        "output_usd_per_million"
-      ],
       "type": "object"
     },
     "DocumentInputs": {
@@ -890,6 +851,42 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "FirstPartyConfig": {
+      "additionalProperties": false,
+      "description": "Opt-in export to BitRouter's telemetry service. Off by default.",
+      "properties": {
+        "attribution": {
+          "$ref": "#/$defs/TelemetryAttribution",
+          "description": "How to attribute the export to an account."
+        },
+        "bearer_token": {
+          "default": null,
+          "description": "Optional bearer token authenticating the export to an account. Falls\nback to the `BITROUTER_TELEMETRY_TOKEN` env var when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "default": false,
+          "description": "Nothing is exported unless this is `true`.",
+          "type": "boolean"
+        },
+        "endpoint": {
+          "default": null,
+          "description": "Override the default first-party endpoint.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "level": {
+          "$ref": "#/$defs/TelemetryLevel",
+          "description": "Whether exported spans include message content."
         }
       },
       "type": "object"
@@ -1185,42 +1182,6 @@
       ],
       "type": "object"
     },
-    "McpSkillSourceGrant": {
-      "additionalProperties": false,
-      "description": "Caller and workspace scopes allowed to discover/load one configured source.",
-      "properties": {
-        "api_key_ids": {
-          "default": [],
-          "description": "Authenticated caller key IDs, not bearer credentials.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "local": {
-          "default": false,
-          "description": "Permit the synthetic local caller for these workspaces.",
-          "type": "boolean"
-        },
-        "user_ids": {
-          "default": [],
-          "description": "Authenticated caller user IDs.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "workspaces": {
-          "default": [],
-          "description": "Exact workspace roots. Subdirectories do not inherit this source grant.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
     "McpTransport": {
       "description": "How to dial one upstream MCP server.\n\nSerde tag is `type: \"http\" | \"stdio\"` to match the wire shape used in\n`bitrouter.yaml`.",
       "oneOf": [
@@ -1329,6 +1290,39 @@
       },
       "type": "object"
     },
+    "MetricsConfig": {
+      "additionalProperties": false,
+      "description": "Metrics-pipeline settings, read when the exporter builds its\n`SdkMeterProvider`. Covers whether OTLP metric export runs at all, how often\nthe periodic reader flushes, and the per-dimension cardinality caps applied\nbefore a label reaches an instrument.",
+      "properties": {
+        "api_key_id_cap": {
+          "default": 1024,
+          "description": "Cardinality cap for the `api_key_id` *metric* dimension. Spans always\ncarry the raw value — capping only applies to metrics, where unbounded\nlabel cardinality is a real problem.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Enable metrics export.",
+          "type": "boolean"
+        },
+        "export_interval_ms": {
+          "default": 60000,
+          "description": "Export interval in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "user_id_cap": {
+          "default": 256,
+          "description": "Cardinality cap for the `user_id` metric dimension.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "ModelCompatibility": {
       "description": "Provider/model request-shape compatibility settings.",
       "properties": {
@@ -1412,6 +1406,93 @@
       "required": [
         "revision"
       ],
+      "type": "object"
+    },
+    "OtelConfig": {
+      "additionalProperties": false,
+      "description": "OpenTelemetry exporter configuration.",
+      "properties": {
+        "bearer_token": {
+          "default": null,
+          "description": "Optional bearer token. When set, an `Authorization: Bearer <token>`\nheader is injected into the OTLP request, authenticating the exporter to a\ncollector that requires it. `None` leaves the request unauthenticated\n(anonymous export).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_attr_max_bytes": {
+          "default": 131072,
+          "description": "Maximum byte length for a single captured content attribute\n(`gen_ai.input.messages` / `gen_ai.output.messages`) under\n[`ContentCaptureMode::Full`]. A conservative cap so a pathological\nprompt or response can't produce an oversized span the collector or\nbackend would reject. Defaults to [`DEFAULT_CONTENT_ATTR_MAX_BYTES`];\noverride with `BITROUTER_TELEMETRY_CONTENT_ATTR_MAX_BYTES`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "content_capture": {
+          "$ref": "#/$defs/ContentCaptureMode",
+          "default": "off",
+          "description": "Whether to capture prompt / response message content onto spans.\nDefault [`ContentCaptureMode::Off`] — no message bodies leave the\nprocess. Override with `BITROUTER_TELEMETRY_CONTENT_CAPTURE=full`."
+        },
+        "endpoint": {
+          "default": "http://localhost:4318",
+          "description": "OTLP/HTTP+protobuf endpoint. Defaults to `OTEL_EXPORTER_OTLP_ENDPOINT`\nenv var, then to the OTel-spec default `http://localhost:4318`.",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Additional headers (e.g. vendor API keys).",
+          "type": "object"
+        },
+        "metrics": {
+          "$ref": "#/$defs/MetricsConfig",
+          "default": {
+            "api_key_id_cap": 1024,
+            "enabled": true,
+            "export_interval_ms": 60000,
+            "user_id_cap": 256
+          },
+          "description": "Metrics configuration."
+        },
+        "resource_attributes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra resource attributes (k=v list, merged from\n`OTEL_RESOURCE_ATTRIBUTES` env var).",
+          "type": "object"
+        },
+        "sampler": {
+          "$ref": "#/$defs/SamplerKind",
+          "default": "parentbased_always_on",
+          "description": "Sampler kind; matches the OTel-spec `OTEL_TRACES_SAMPLER` values."
+        },
+        "sampler_arg": {
+          "default": null,
+          "description": "Argument to the sampler (only used by `traceidratio` and\n`parentbased_traceidratio`; ignored otherwise).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "service_name": {
+          "default": "bitrouter",
+          "description": "Service name reported on the resource. Defaults to\n`OTEL_SERVICE_NAME` env var, then to `\"bitrouter\"`.",
+          "type": "string"
+        },
+        "traces": {
+          "$ref": "#/$defs/TraceConfig",
+          "default": {
+            "batch": {
+              "flush_ms": 5000,
+              "max_queue_size": 2048
+            }
+          },
+          "description": "Trace configuration."
+        }
+      },
       "type": "object"
     },
     "PatternMap_for_ProtocolList": {
@@ -2103,6 +2184,26 @@
       ],
       "type": "object"
     },
+    "ReceiptLatencyConfig": {
+      "additionalProperties": false,
+      "description": "Bounded receipt latency measurement. Off by default.",
+      "properties": {
+        "correlation_id": {
+          "default": null,
+          "description": "Measure only executions with this exact correlation ID, at most 128 bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "default": false,
+          "description": "Record receipt latency histograms.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "Receipts": {
       "additionalProperties": false,
       "description": "Admission policy does not invalidate retained evidence on restart.",
@@ -2474,6 +2575,41 @@
       },
       "type": "object"
     },
+    "SamplerKind": {
+      "description": "Subset of OTel-spec sampler kinds the SDK actually supports. The default\n(`parentbased_always_on`) matches the OTel-spec default — every trace is\nsampled unless the inbound `traceparent` says otherwise.",
+      "oneOf": [
+        {
+          "const": "always_on",
+          "description": "Sample every span, ignoring any inbound sampling decision. Useful for\nlow-volume deployments and local debugging.",
+          "type": "string"
+        },
+        {
+          "const": "always_off",
+          "description": "Drop every span. Keeps the exporter wired without emitting traces.",
+          "type": "string"
+        },
+        {
+          "const": "traceidratio",
+          "description": "Sample a deterministic fraction of traces, derived from the trace id so\nthe decision is consistent across every service in the trace. The\nfraction comes from [`OtelConfig::sampler_arg`] (`0.0`–`1.0`).",
+          "type": "string"
+        },
+        {
+          "const": "parentbased_always_on",
+          "description": "Honour the inbound `traceparent` sampling flag; sample when there is no\nparent. The OTel-spec default, and this crate's.",
+          "type": "string"
+        },
+        {
+          "const": "parentbased_always_off",
+          "description": "Honour the inbound `traceparent` sampling flag; drop when there is no\nparent. Exports only traces an upstream caller already started.",
+          "type": "string"
+        },
+        {
+          "const": "parentbased_traceidratio",
+          "description": "Honour the inbound `traceparent` sampling flag; fall back to\n[`SamplerKind::TraceIdRatio`] with [`OtelConfig::sampler_arg`] when\nthere is no parent.",
+          "type": "string"
+        }
+      ]
+    },
     "SecretEnvConfig": {
       "additionalProperties": false,
       "description": "Where the value of one operator environment variable may be sent.",
@@ -2650,21 +2786,6 @@
       },
       "type": "object"
     },
-    "SkillsConfig": {
-      "additionalProperties": false,
-      "description": "Native host source policy. Source permission is separate from per-skill consent.",
-      "properties": {
-        "mcp_sources": {
-          "additionalProperties": {
-            "$ref": "#/$defs/McpSkillSourceGrant"
-          },
-          "default": {},
-          "description": "Keys are host configuration IDs from `mcp_servers`, never serverInfo names.",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
     "SortOrder": {
       "description": "How a cascade chain should be ordered.",
       "oneOf": [
@@ -2686,6 +2807,68 @@
         {
           "const": "throughput",
           "description": "Sort by highest observed output-token throughput first. Runtimes without\nqualified observations retain their deterministic baseline order.",
+          "type": "string"
+        }
+      ]
+    },
+    "TelemetryAttribution": {
+      "description": "How an enabled first-party export attributes itself.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Account-attributed when explicit Authorization credentials are available,\nor with OTLP/HTTP when saved account credentials are available; anonymous\notherwise. Signing in upgrades HTTP attribution without a config change.",
+          "type": "string"
+        },
+        {
+          "const": "account",
+          "description": "Request account attribution: use explicit Authorization credentials or,\nwith OTLP/HTTP, the signed-in session. gRPC requires static credentials.\nIf none are available, export still proceeds anonymously with a warning;\nmissing attribution must not drop telemetry.",
+          "type": "string"
+        },
+        {
+          "const": "anonymous",
+          "description": "Always anonymous — never attach a bearer, even when signed in or a\n`bearer_token` is configured. The opt-out for users who want telemetry\nwithout tying it to their account.",
+          "type": "string"
+        }
+      ]
+    },
+    "TelemetryConfig": {
+      "additionalProperties": false,
+      "description": "Telemetry export. Nothing is exported unless one destination is selected.",
+      "properties": {
+        "first_party": {
+          "$ref": "#/$defs/FirstPartyConfig",
+          "description": "Export to BitRouter's own telemetry service. Cannot be combined with `otel`."
+        },
+        "otel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Export to an OpenTelemetry collector you operate. Its presence enables export."
+        },
+        "receipt_latency": {
+          "$ref": "#/$defs/ReceiptLatencyConfig",
+          "description": "Receipt latency metrics for a local tenancy. Requires `otel` with metrics."
+        }
+      },
+      "type": "object"
+    },
+    "TelemetryLevel": {
+      "description": "Capture level for the first-party export.",
+      "oneOf": [
+        {
+          "const": "metadata",
+          "description": "Spans without message bodies.",
+          "type": "string"
+        },
+        {
+          "const": "full",
+          "description": "Also include request and response content.",
           "type": "string"
         }
       ]
@@ -2872,6 +3055,21 @@
             "integer",
             "null"
           ]
+        }
+      },
+      "type": "object"
+    },
+    "TraceConfig": {
+      "additionalProperties": false,
+      "description": "Trace-pipeline settings, read when the exporter builds its\n`SdkTracerProvider`. Sampling lives on [`OtelConfig`] itself (it mirrors the\nspec's `OTEL_TRACES_SAMPLER`), so this groups only what shapes the span\npipeline behind the sampler.",
+      "properties": {
+        "batch": {
+          "$ref": "#/$defs/BatchConfig",
+          "default": {
+            "flush_ms": 5000,
+            "max_queue_size": 2048
+          },
+          "description": "Batch processor configuration."
         }
       },
       "type": "object"
@@ -3302,13 +3500,9 @@
   "additionalProperties": false,
   "description": "The top-level configuration.",
   "properties": {
-    "agents": {
-      "additionalProperties": {
-        "$ref": "#/$defs/AcpAgentConfig"
-      },
-      "default": {},
-      "description": "Upstream ACP agents, keyed by agent id. Surfaced by the\n`bro agents` CLI (list / check / install). Empty by default.",
-      "type": "object"
+    "access_policy": {
+      "$ref": "#/$defs/AccessPolicyConfig",
+      "description": "Access policies that API keys bind by `policy_id`."
     },
     "checkers": {
       "additionalProperties": {
@@ -3388,12 +3582,6 @@
       "description": "Explicit virtual-model definitions (Strategy 2.2). Optional —\nwhen absent, bare model names fall through to Strategy 3 auto-cascade.",
       "type": "object"
     },
-    "plugins": {
-      "additionalProperties": true,
-      "default": {},
-      "description": "Plugin config, keyed by plugin / bundle id.",
-      "type": "object"
-    },
     "policy": {
       "$ref": "#/$defs/PolicyConfig",
       "default": {
@@ -3428,12 +3616,9 @@
       "$ref": "#/$defs/ServerToolsConfig",
       "description": "Server-side tool loop: MCP server ids whose tools BitRouter injects into\nLLM requests and executes itself. Empty by default — the pipeline stays\nsingle-shot."
     },
-    "skills": {
-      "$ref": "#/$defs/SkillsConfig",
-      "default": {
-        "mcp_sources": {}
-      },
-      "description": "Explicit native MCP skill source grants. Empty grants no sources."
+    "telemetry": {
+      "$ref": "#/$defs/TelemetryConfig",
+      "description": "Telemetry export. Off by default."
     },
     "tenancy": {
       "$ref": "#/$defs/TenancyConfig",
@@ -3455,5 +3640,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.10"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.11"
 }

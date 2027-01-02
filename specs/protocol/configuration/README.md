@@ -1,6 +1,36 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.10`**.
+Status: **accepted, `configuration/1.0.0-beta.11`**.
+
+Beta.11 removes the root `skills` and `agents` mappings and
+`decision_model.pricing`. The gateway validated these keys, and listed the
+names of configured agents, but had no other use for them. It also replaces the
+untyped root `plugins` mapping with `telemetry` and `access_policy`. A beta.11
+reader rejects a document that still contains a removed key, including an empty
+mapping, with an unknown-field error. Delete or move the keys before upgrading.
+Routing, MCP relay and classifier behavior do not change. Custom ACP adapters
+belong in a separate file passed to `bro acp serve --config`.
+
+Move the contents of `plugins` as follows:
+
+| Beta.10 key under `plugins` | Beta.11 key |
+|---|---|
+| `bitrouter-telemetry.telemetry` | `telemetry.first_party` |
+| `bitrouter-telemetry.otel` | `telemetry.otel` |
+| `bitrouter-telemetry.receipt_latency` | `telemetry.receipt_latency` |
+| `bitrouter-policy.policy_dir` | `access_policy.dir` |
+| Any other key | None; earlier gateways did not read it |
+
+The fields inside each telemetry block keep their names and defaults. Unknown
+fields at any level are now errors. So is enabling `telemetry.first_party`
+together with `telemetry.otel`; earlier readers used the first-party settings
+and ignored `otel`. A relative `access_policy.dir` resolves from the
+configuration directory instead of the process working directory. Changes to
+either section require a restart. Policy files inside the directory reload.
+
+Beta.10 readers accept documents without `skills`, `agents` and
+`decision_model.pricing`. They reject `telemetry` and `access_policy`, so a
+rollback must restore the `plugins` form if the document used it.
 
 Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
 sessions. A beta.10 reader accepts beta.9 documents.

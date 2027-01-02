@@ -29,9 +29,6 @@ pub struct DecisionModelConfig {
     /// Semantic classification bounds, frozen into each request.
     #[serde(default)]
     pub policy: DecisionPolicy,
-    /// Optional operator-supplied token prices; estimates, never settled bills.
-    #[serde(default)]
-    pub pricing: Option<DecisionPricing>,
 }
 
 impl DecisionModelConfig {
@@ -75,9 +72,6 @@ impl DecisionModelConfig {
         self.policy
             .validate()
             .map_err(BitrouterError::bad_request)?;
-        if let Some(pricing) = &self.pricing {
-            pricing.validate().map_err(BitrouterError::bad_request)?;
-        }
         Ok(())
     }
 }
@@ -119,32 +113,6 @@ impl DecisionPolicy {
             || !(0.5..=1.0).contains(&self.confidence_threshold)
         {
             return Err("invalid decision_model.policy bounds or confidence threshold".into());
-        }
-        Ok(())
-    }
-}
-
-/// Optional token prices supplied by the operator, distinct from provider bills.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DecisionPricing {
-    /// USD per million input tokens.
-    pub input_usd_per_million: f64,
-    /// USD per million output tokens.
-    pub output_usd_per_million: f64,
-}
-
-impl DecisionPricing {
-    /// Reject non-finite and negative amounts.
-    ///
-    /// # Errors
-    /// Returns an error if either configured price is negative or non-finite.
-    pub fn validate(&self) -> std::result::Result<(), String> {
-        if [self.input_usd_per_million, self.output_usd_per_million]
-            .into_iter()
-            .any(|amount| !amount.is_finite() || amount < 0.0)
-        {
-            return Err("decision_model.pricing must contain finite nonnegative prices".into());
         }
         Ok(())
     }

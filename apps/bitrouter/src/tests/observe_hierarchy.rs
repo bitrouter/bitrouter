@@ -55,7 +55,7 @@ const POLL_INTERVAL_MS: u64 = 50;
 /// never passes through the `tracing` subscriber, so no filter can suppress
 /// it and the SERVER assertion below would pass whether or not the pin
 /// survived. The direct replacement is
-/// `bitrouter-telemetry`'s `tests/ingress_log_target.rs`, which asserts the
+/// `tests/telemetry_ingress_log_target.rs`, which asserts the
 /// target and level against a capturing subscriber, in its own test binary.
 ///
 /// The filter stays anyway, tightened to `warn`, to assert the *new* property
@@ -216,25 +216,24 @@ providers:
         pricing:
           input_micro_usd_per_token: 1.0
           output_micro_usd_per_token: 1.0
-plugins:
-  bitrouter-telemetry:
-    otel:
-      endpoint: {otlp}
-      traces:
-        batch:
-          # Deliberately hostile. At 1ms the batch processor exports while the
-          # request is still in flight, so spans reach the collector piecemeal
-          # as they close rather than in one batch at shutdown — the class of
-          # interleaving that made this test fail intermittently on macOS CI
-          # and pass everywhere else. (Which span closes last has since changed
-          # twice; see `asserted_spans_exported`, which is written not to care.)
-          #
-          # Holding the race open on every run turns a rare remote failure into
-          # a deterministic local one: with the old "wait for any export, then
-          # shut down" logic this configuration fails 12 times out of 12.
-          flush_ms: 1
-      metrics:
-        enabled: false
+telemetry:
+  otel:
+    endpoint: {otlp}
+    traces:
+      batch:
+        # Deliberately hostile. At 1ms the batch processor exports while the
+        # request is still in flight, so spans reach the collector piecemeal
+        # as they close rather than in one batch at shutdown — the class of
+        # interleaving that made this test fail intermittently on macOS CI
+        # and pass everywhere else. (Which span closes last has since changed
+        # twice; see `asserted_spans_exported`, which is written not to care.)
+        #
+        # Holding the race open on every run turns a rare remote failure into
+        # a deterministic local one: with the old "wait for any export, then
+        # shut down" logic this configuration fails 12 times out of 12.
+        flush_ms: 1
+    metrics:
+      enabled: false
 "#,
         upstream = upstream.uri(),
         otlp = otlp_traces,
