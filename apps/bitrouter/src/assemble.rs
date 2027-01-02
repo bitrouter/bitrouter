@@ -54,9 +54,9 @@ use crate::gateway::pipeline::server_tools::fusion::alias::FusionAliasConfig;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
-#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::nested::{NestedRunner, PipelineNestedRunner};
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::request_mcp::RequestMcp;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::sub_agent::SubAgentToolset;
 #[cfg(feature = "server-tools")]
@@ -260,7 +260,7 @@ fn validate_host_configuration_inner(config: &Config, resolve_telemetry: bool) -
     let tools = &config.server_tools;
     anyhow::ensure!(
         cfg!(feature = "server-tools")
-            || (tools.mcp_servers.is_empty()
+            || (tools.mcp_private_hosts.is_empty()
                 && !tools.advisor
                 && !tools.subagent
                 && tools.fusion.is_none()
@@ -478,8 +478,8 @@ async fn assemble_app(
             .clone()
             .context("local credential manager is unavailable")?,
     )?;
-    let (continuation_registry, continuation_runtime) = if tenancy_enabled {
-        (None, None)
+    let (continuation_registry, continuation_runtime, conversations) = if tenancy_enabled {
+        (None, None, None)
     } else {
         let continuation_keys = {
             let runtime_home = match config_path.and_then(std::path::Path::parent) {
@@ -488,6 +488,12 @@ async fn assemble_app(
             };
             ContinuationKeySource::lazy(runtime_home)
         };
+        let conversations = crate::gateway::http::conversations::Services::new(
+            db.clone(),
+            continuation_keys.clone(),
+            config.server.skip_auth,
+            chrono::TimeDelta::days(config.continuation.retention_days.into()),
+        );
         let continuation_registry = ContinuationRegistry::new(
             db.clone(),
             continuation_keys,
@@ -507,7 +513,11 @@ async fn assemble_app(
             continuation_registry.clone(),
             auth_appliers.clone(),
         );
-        (Some(continuation_registry), Some(continuation_runtime))
+        (
+            Some(continuation_registry),
+            Some(continuation_runtime),
+            Some(conversations),
+        )
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
@@ -800,14 +810,24 @@ async fn assemble_app(
         None
     };
 
-    // Server-side tool loop — wired when `server_tools.mcp_servers` names a
-    // configured MCP server and/or a nested server tool (advisor / sub-agent /
-    // fusion) is enabled. Reuses the MCP executor/routing built above; here
-    // BitRouter is an MCP *client* that executes the model's tool calls inside
-    // the LLM loop (distinct from the `/mcp` gateway above).
+    // Server-side tool loop — wired when a built-in server tool is enabled.
     #[cfg(feature = "server-tools")]
-    let server_tool_loop =
-        build_server_tool_loop(config, &mcp_routing, &mcp_executor, nested_runner);
+    let server_tool_loop = build_server_tool_loop(config, nested_runner);
+    // MCP servers that a request declares, which needs no setting. A tenant's
+    // request cannot have them.
+    #[cfg(feature = "server-tools")]
+    let request_mcp = (!tenancy_enabled).then(|| {
+        Arc::new(RequestMcp::new(
+            crate::gateway::mcp::upstream_protocol_version(config.mcp.upstream_protocol),
+            config
+                .mcp_servers
+                .iter()
+                .map(|(name, server)| (name.clone(), server.transport.clone()))
+                .collect(),
+            &config.server_tools.mcp_private_hosts,
+            tool_loop_config(config).max_iterations,
+        ))
+    });
 
     let policy_decision_recorder =
         crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder::from_env()
@@ -1094,10 +1114,14 @@ async fn assemble_app(
                     OperationScope::Both,
                 );
             }
-            // Server-side tool loop (router-executed MCP tools), when configured.
             #[cfg(feature = "server-tools")]
-            if let Some(server_loop) = server_tool_loop {
-                lm.server_tool_loop(server_loop);
+            {
+                if let Some(server_loop) = server_tool_loop {
+                    lm.server_tool_loop(server_loop);
+                }
+                if let Some(mcp) = request_mcp {
+                    lm.request_mcp(mcp);
+                }
             }
         });
     // The bitrouter/fusion model alias: an ingress prompt transform that
@@ -1150,6 +1174,10 @@ async fn assemble_app(
 
     let app = match files {
         Some(files) => app.with_files(files),
+        None => app,
+    };
+    let app = match conversations {
+        Some(services) => app.with_conversations(services),
         None => app,
     };
 
@@ -1291,52 +1319,28 @@ pub(crate) async fn merge_registry_into(config: &mut Config) {
     }
 }
 
+#[cfg(feature = "server-tools")]
+fn tool_loop_config(config: &Config) -> ServerToolLoopConfig {
+    let mut loop_config = ServerToolLoopConfig::default();
+    if let Some(max) = config.server_tools.max_iterations {
+        loop_config.max_iterations = max;
+    }
+    loop_config
+}
+
 /// Build the server-side tool loop from `config.server_tools`. Returns `None`
-/// when neither MCP server tools nor any nested server tool is configured.
+/// when no built-in server tool is configured.
 ///
-/// Each named MCP server is attached as an [`McpRouterToolset`] using a `Direct`
-/// selector and the server's `tool_prefix` (default `"{name}__"`), so router
-/// tool names cannot collide with the caller's own tools. When `nested_runner`
-/// is provided, the enabled advisor / sub-agent / fusion toolsets are added over
-/// it (each advertised only when the request declares it).
+/// When `nested_runner` is provided, the enabled advisor / sub-agent / fusion
+/// toolsets are added over it (each advertised only when the request declares
+/// it).
 #[cfg(feature = "server-tools")]
 fn build_server_tool_loop(
     config: &Config,
-    mcp_routing: &Option<Arc<dyn crate::gateway::mcp::RoutingTable>>,
-    mcp_executor: &Option<Arc<dyn crate::gateway::mcp::Executor>>,
     nested_runner: Option<Arc<dyn NestedRunner>>,
 ) -> Option<Arc<ServerToolLoop>> {
     let settings = &config.server_tools;
     let mut sets: Vec<Arc<dyn RouterToolset>> = Vec::new();
-
-    // MCP-backed server tools.
-    if !settings.mcp_servers.is_empty() {
-        if let (Some(routing), Some(executor)) = (mcp_routing, mcp_executor) {
-            let routing: Arc<dyn crate::gateway::mcp::RoutingTable> = routing.clone();
-            for name in &settings.mcp_servers {
-                let Some(server) = config.mcp_servers.get(name) else {
-                    tracing::warn!(server = %name,
-                        "server_tools.mcp_servers names an MCP server absent from mcp_servers; skipping");
-                    continue;
-                };
-                let prefix = server
-                    .tool_prefix
-                    .clone()
-                    .unwrap_or_else(|| format!("{name}__"));
-                sets.push(Arc::new(McpRouterToolset::new(
-                    executor.clone(),
-                    routing.clone(),
-                    name.clone(),
-                    Some(prefix),
-                )));
-            }
-        } else {
-            tracing::warn!(
-                "server_tools.mcp_servers is set but no mcp_servers are configured; \
-                 MCP server tools are disabled"
-            );
-        }
-    }
 
     // Nested server tools (advisor / sub-agent / fusion) over the shared runner.
     // Each toolset advertises only when the request declares it, so it is safe
@@ -1388,13 +1392,9 @@ fn build_server_tool_loop(
     if sets.is_empty() {
         return None;
     }
-    let mut loop_config = ServerToolLoopConfig::default();
-    if let Some(max) = settings.max_iterations {
-        loop_config.max_iterations = max;
-    }
     Some(Arc::new(ServerToolLoop::new(
         ToolsetRegistry::new(sets),
-        loop_config,
+        tool_loop_config(config),
         Arc::new(AllowAll),
     )))
 }
@@ -2544,30 +2544,21 @@ mod server_tools_tests {
     #[test]
     fn no_loop_when_server_tools_unset() {
         let config = Config::default();
-        assert!(build_server_tool_loop(&config, &None, &None, None).is_none());
+        assert!(build_server_tool_loop(&config, None).is_none());
     }
 
     #[test]
-    fn no_loop_when_named_but_mcp_stack_absent() {
-        let mut config = Config::default();
-        config.server_tools.mcp_servers = vec!["docs".to_string()];
-        // server_tools names a server but no MCP executor/routing was built,
-        // and Fusion is not enabled.
-        assert!(build_server_tool_loop(&config, &None, &None, None).is_none());
-    }
-
-    #[test]
-    fn loop_built_for_a_nested_server_tool_even_without_mcp() {
+    fn loop_built_for_a_nested_server_tool() {
         // Any enabled nested server tool, plus a runner, builds the loop.
         let mut fusion_cfg = Config::default();
         fusion_cfg.server_tools.fusion = Some(Default::default());
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&fusion_cfg, &None, &None, Some(runner)).is_some());
+        assert!(build_server_tool_loop(&fusion_cfg, Some(runner)).is_some());
 
         let mut advisor_cfg = Config::default();
         advisor_cfg.server_tools.advisor = true;
         let runner2: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&advisor_cfg, &None, &None, Some(runner2)).is_some());
+        assert!(build_server_tool_loop(&advisor_cfg, Some(runner2)).is_some());
     }
 
     #[test]
@@ -2590,10 +2581,10 @@ mod server_tools_tests {
 
     #[test]
     fn no_loop_when_runner_present_but_no_tool_enabled() {
-        // A runner with no enabled nested tool (and no MCP) yields no loop.
+        // A runner with no enabled nested tool yields no loop.
         let config = Config::default();
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&config, &None, &None, Some(runner)).is_none());
+        assert!(build_server_tool_loop(&config, Some(runner)).is_none());
     }
 
     #[test]
@@ -2610,7 +2601,7 @@ mod server_tools_tests {
             max_results: None,
         });
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&cfg, &None, &None, Some(runner)).is_some());
+        assert!(build_server_tool_loop(&cfg, Some(runner)).is_some());
     }
 
     #[test]
@@ -2625,7 +2616,7 @@ mod server_tools_tests {
             }],
             max_results: Some(3),
         });
-        assert!(build_server_tool_loop(&cfg, &None, &None, None).is_some());
+        assert!(build_server_tool_loop(&cfg, None).is_some());
     }
 
     #[test]
@@ -2643,7 +2634,7 @@ mod server_tools_tests {
             }],
             max_content_tokens: None,
         });
-        assert!(build_server_tool_loop(&cfg, &None, &None, None).is_some());
+        assert!(build_server_tool_loop(&cfg, None).is_some());
     }
 
     #[test]

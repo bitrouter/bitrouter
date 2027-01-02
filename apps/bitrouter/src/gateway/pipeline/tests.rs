@@ -5105,9 +5105,6 @@ async fn server_tool_loop_streams_router_tool_activity() {
         fn owns(&self, name: &str) -> bool {
             name == "search"
         }
-        fn server_name(&self) -> Option<&str> {
-            Some("docs")
-        }
     }
 
     // Each iteration fails over from `first` to `second`. Nested streaming

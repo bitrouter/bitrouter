@@ -7,9 +7,8 @@
 //! ordinary function tool to the upstream provider and like a server-resolved
 //! tool to the caller.
 //!
-//! [`toolset::RouterToolset`] is the provider-agnostic executor seam; the MCP
-//! implementation bridges the [`crate::gateway::mcp`] routing module (an MCP *client*
-//! consuming upstream MCP servers) into the LLM request loop.
+//! [`toolset::RouterToolset`] is the provider-agnostic executor seam.
+//! [`request_mcp`] is the loop of a request that declares MCP servers.
 //!
 //! Per crate guideline 2, this module does not `pub use` from its submodules;
 //! downstream reaches types directly (e.g. `server_tools::toolset::RouterToolset`).
@@ -22,8 +21,8 @@ pub mod config;
 pub mod declarations;
 pub mod fusion;
 pub mod loop_controller;
-pub mod mcp_toolset;
 pub mod nested;
+pub(crate) mod request_mcp;
 pub mod stream;
 pub mod sub_agent;
 pub mod toolset;

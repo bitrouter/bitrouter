@@ -14,7 +14,8 @@
 | GET `/v1/models` | Available only when model listing is enabled |
 | GET `/health`, `/metrics` | Host health and metrics; not inference protocols |
 
-MCP endpoints are described in the [MCP gateway profile](README.md#mcp-adaptation).
+MCP endpoints are described in the [MCP gateway profile](README.md#mcp-adaptation),
+and MCP servers that a model request declares in [their own contract](request-mcp.md).
 Provider/model configuration and auth determine which operation can actually
 run. A listed model or catalog record is not proof of adapter availability,
 authorization, pricing or support for every operation. Requests requiring an
@@ -268,23 +269,52 @@ These policies do not change nonstreaming output or the separate
 ## Message threads
 
 Anthropic's [message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
-keep a conversation at the upstream, and a continued request carries only its new
-messages. The gateway does not support them. Another account, model or protocol
-would answer without the earlier conversation.
+keep a conversation on the server, and a continued request carries only its new
+messages. On `POST /v1/messages` the gateway keeps the conversation itself. It
+sends the upstream the whole conversation without `thread` and without the
+`message-threads-2026-08-12` beta, so any account, model and protocol can answer
+each turn. Routing, limits and charges are those of the full request.
 
-`POST /v1/messages`, including for tenants, refuses any `thread` other than null
-before routing. Nothing is sent upstream or charged. The reply is HTTP 400, also
-for `stream: true`, with Anthropic's public error:
+- **Create.** `{"type": "create"}` stores the request's `system`, `tools` and
+  `messages` with the reply, under the reply's `id`.
+- **Continue.** `{"type": "continue", "previous_message_id": "…"}` adds
+  `messages` to the stored conversation. `messages` may be empty, for example to
+  resume a `pause_turn`, but cannot start with an `assistant` message. `system`
+  and `tools` cannot be present, not even as null. All other fields, including
+  `model`, apply to their own request and are not compared with earlier ones.
+- **Branches.** A reply may be continued more than once, also at the same time.
+- **Cache markers.** `cache_control` in a message applies to the request that sent
+  it and is not stored. Markers in `system` and `tools` are kept.
 
-```json
-{"error": {"type": "invalid_request_error", "message": "…", "details": {"error_code": "thread_unsupported_request"}}}
-```
+A reply is stored before the client gets its end: the JSON response or the
+`message_stop` event. The gateway does not store an incomplete stream, a
+`refusal`, a `max_tokens` stop inside a tool call, or a conversation larger than
+the 48 MiB request limit. A failure to store does not fail the reply. As in the
+public API, the client learns on its next request that the thread is gone.
 
-`details.unsupported` is absent, because changing another field would not help.
-The tool runners of the official SDKs recognize the code and send the full
-conversation without `thread`. Input counting and the
+These requests call no upstream and are not charged:
+
+| Request | HTTP | `error.type` | `details.error_code` |
+| --- | --- | --- | --- |
+| Unknown, expired or unreadable reply, or one of another owner | 404 | `not_found_error` | `thread_not_found` |
+| `thread` with `resumption` (`details.unsupported: ["resumption"]`) | 400 | `invalid_request_error` | `thread_unsupported_request` |
+| Any `thread` on a tenant route | 400 | `invalid_request_error` | `thread_unsupported_request` |
+| Other invalid use of `thread` | 400 | `invalid_request_error` | absent |
+
+The official SDKs recognize both codes. They replay the full conversation in a
+new thread, or continue without `thread`. Input counting and the
 [named Executions contract](../../protocol/executions/README.md) refuse `thread`
 with their own errors for unsupported members.
+
+**Storage.** The gateway database holds each turn encrypted with AES-256-GCM under
+the continuation key, the file `continuation.key` next to the gateway's
+configuration file. Without that key the conversations cannot be read or
+continued. Reply IDs and owners are stored only as keyed hashes. MCP server
+credentials, headers and all other request fields are not stored. The owner is
+the same as for [files](managed-files.md): the user of the virtual key, or the one
+local owner with `skip_auth`. Every turn of a conversation expires one hour after
+any of them was last used, and a background task deletes expired rows within
+about a minute.
 
 ## Responses WebSocket mode
 
@@ -302,8 +332,9 @@ are the SSE data objects, one per text message.
 - **Continuation.** The connection keeps each lane's latest successful response
   in memory: up to 48 MiB per lane and 128 MiB in total. A
   `previous_response_id` found there continues with any upstream protocol, also
-  with `store: false`. Otherwise a stored response uses the ordinary
-  continuation registry, and `store: false` fails with
+  with `store: false`. Otherwise a response with MCP comes from
+  [the gateway's own store](request-mcp.md#continuation), any other stored
+  response uses the ordinary continuation registry, and `store: false` fails with
   `previous_response_not_found`. A failed continuation drops its parent from the
   lane that owns it; a failed fork from another lane keeps the parent.
 - **Reasoning.** Encrypted reasoning returns only to the provider account and
@@ -574,11 +605,18 @@ The supported skills extension methods are `skills/list`, `skills/get` and,
 when advertised, `resources/directory/read`. On aggregate routes `skill://`
 URIs are namespaced by upstream and reversed on dispatch. Unsupported URI
 schemes are not silently converted into a different upstream's identity.
-Unrecognized extension metadata is preserved where represented by the skills
-wire types. Source permission and per-skill consent are independent of the
+Frontmatter is relayed in full, including fields the gateway does not know, and
+so is `_meta`. Other members that the skills extension does not define, on a
+result, a skill entry or a resource entry, may be dropped; clients must not
+depend on them. Source permission and per-skill consent are independent of the
 existence of cached content; listing a skill does not authorize execution.
 Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
+
+One upstream message, either a stdio line, an HTTP JSON body or an SSE event, is
+limited to 16 MiB; a larger one fails the request it answers. Upstream HTTP
+connections follow only `307` and `308` redirects within the configured origin.
+Any other redirect is an error, so configured headers never reach another origin.
 
 The gateway validates upstream skill names using the same
 [name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and
@@ -592,8 +630,10 @@ handle errors.
 
 ## MCP connection ownership
 
-The gateway retains configured upstream clients, aggregation, server-side tool
-execution and skill relay; it does not ship a separate first-party local
+These rules cover `/mcp`. A model request with MCP servers has
+[connections of its own](request-mcp.md#reachable-servers).
+
+The gateway retains configured upstream clients, aggregation and skill relay; it does not ship a separate first-party local
 control-origin MCP server. Shell-capable local agents use structured CLI and the
 BitRouter skill. The upstream connection pool is keyed by configured server
 name and uses daemon-scoped credentials. Deriving per-request headers alone
@@ -611,6 +651,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
 - [Resumable Messages](resumable-messages.md)
+- [MCP servers in a request](request-mcp.md) — tool execution, approval and continuation in both APIs.
 - [Managed file resources](managed-files.md) — persisted originals, native inline inputs and tenant Executions.
 - [Managed files design proposal](managed-files-proposal.md) — design decisions and acceptance scope.
 - [Configuration-state comparison](configuration-state.md)
@@ -622,7 +663,7 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [official Anthropic SDK thread refusal and recovery](message-threads.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [official Anthropic SDK threads](message-threads.test.ts), [thread requests and errors](../../../apps/bitrouter/src/gateway/http/message_threads/tests.rs), [encrypted conversation storage](../../../apps/bitrouter/src/continuation/conversation/tests.rs), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
 [Chat streaming usage and metering](../../../apps/bitrouter/src/tests/e2e/chat_stream_usage.rs),
 [Responses WebSocket sessions](../../../apps/bitrouter/src/tests/responses_websocket.rs),
 [upstream WebSocket continuation](../../../apps/bitrouter/src/gateway/pipeline/executor/responses_ws/tests.rs),

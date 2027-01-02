@@ -18,7 +18,7 @@ use std::time::Duration;
 use super::process;
 use crate::config::mcp::{McpServerConfig, McpTransport};
 use rmcp::model::{
-    ClientInfo, ClientRequest, Implementation, ListToolsRequest, PaginatedRequestParams,
+    ClientConfig, ClientRequest, Implementation, ListToolsRequest, PaginatedRequestParams,
     ProtocolVersion, ServerResult,
 };
 use rmcp::service::{
@@ -81,8 +81,8 @@ struct Client {
 }
 
 impl ClientHandler for Client {
-    fn get_info(&self) -> ClientInfo {
-        let mut info = ClientInfo::default();
+    fn get_info(&self) -> ClientConfig {
+        let mut info = ClientConfig::default();
         info.client_info = Implementation::new("bitrouter-harness", env!("CARGO_PKG_VERSION"));
         info.protocol_version = self.version.clone();
         info
@@ -371,7 +371,7 @@ impl BoundedMcpClient {
         // rmcp close/cancel take the task JoinHandle into their future. Keeping
         // that SAME future here preserves the join proof across our deadline;
         // calling close again on a consumed RunningService could report Closed.
-        // https://docs.rs/rmcp/3.3.0/src/rmcp/service.rs.html
+        // https://docs.rs/rmcp/3.17.1/src/rmcp/service.rs.html
         // The mutex preserves Sync for shared read/call consumers; close has
         // exclusive access, so no asynchronous lock is needed here.
         let closing = self.closing.get_mut();
@@ -425,7 +425,7 @@ impl BoundedMcpClient {
         let lifecycle =
             (handler.version >= ProtocolVersion::V_2026_07_28).then(|| ClientLifecycleMode::Auto {
                 preferred_versions: vec![handler.version.clone()],
-                legacy_version: Some(ProtocolVersion::LATEST),
+                legacy_version: Some(ProtocolVersion::LATEST_WITH_INITIALIZE),
             });
         match transport {
             McpTransport::Http { url, headers } => {

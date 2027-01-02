@@ -1692,6 +1692,10 @@ pub(crate) fn parse_resolved(document: &str) -> Result<Config> {
     config.validate_router_config()?;
     validate_trajectory_config(&config.trajectory)?;
     validate_continuation_config(&config.continuation)?;
+    config
+        .server_tools
+        .validate()
+        .map_err(BitrouterError::bad_request)?;
     // SSRF defence (v0 audit S4): refuse a config that asks bitrouter to
     // route at a loopback / private / metadata URL. A typo or a malicious
     // YAML otherwise has the executor send every upstream request — and

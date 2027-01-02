@@ -25,51 +25,38 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
         let state = store_format::inspect(&tx)
             .await
             .map_err(|error| DbErr::Custom(error.to_string()))?;
-        if state == State::PreFiles {
+        if !matches!(state, State::Empty | State::Current) {
             if tx.get_database_backend() != DatabaseBackend::Sqlite {
-                crate::db::current_schema::validate_pre_files(&tx).await?;
+                crate::db::current_schema::validate_format(&tx, state).await?;
             }
-            super::managed_files::upgrade(&tx).await?;
-            return validate(&tx).await;
-        }
-        if state == State::Legacy {
-            if tx.get_database_backend() != DatabaseBackend::Sqlite {
-                crate::db::current_schema::validate_legacy(&tx).await?;
+            if state == State::PreConversations {
+                super::conversation_turns::upgrade(&tx).await?;
+                return validate(&tx).await;
+            }
+            super::conversation_turns::install(&tx).await?;
+            if state == State::PreFiles {
+                super::managed_files::upgrade(&tx).await?;
+                return validate(&tx).await;
             }
             super::managed_files::install(&tx).await?;
-            super::named_executions::install(&tx).await?;
-            super::reasoning_provenance::install(&tx).await?;
+            if state == State::PreOutput {
+                super::execution_outputs::upgrade(&tx).await?;
+                return validate(&tx).await;
+            }
             super::execution_outputs::install(&tx).await?;
+            if state == State::PreProvenance {
+                super::reasoning_provenance::upgrade(&tx).await?;
+                return validate(&tx).await;
+            }
+            super::reasoning_provenance::install(&tx).await?;
+            if state == State::PreExecutions {
+                super::named_executions::upgrade(&tx).await?;
+                return validate(&tx).await;
+            }
+            super::named_executions::install(&tx).await?;
             super::capacity::upgrade(&tx)
                 .await
                 .map_err(|error| DbErr::Custom(format!("capacity upgrade: {error:#}")))?;
-            return validate(&tx).await;
-        }
-        if state == State::PreExecutions {
-            if tx.get_database_backend() != DatabaseBackend::Sqlite {
-                crate::db::current_schema::validate_pre_executions(&tx).await?;
-            }
-            super::managed_files::install(&tx).await?;
-            super::reasoning_provenance::install(&tx).await?;
-            super::execution_outputs::install(&tx).await?;
-            super::named_executions::upgrade(&tx).await?;
-            return validate(&tx).await;
-        }
-        if state == State::PreOutput {
-            if tx.get_database_backend() != DatabaseBackend::Sqlite {
-                crate::db::current_schema::validate_pre_output(&tx).await?;
-            }
-            super::managed_files::install(&tx).await?;
-            super::execution_outputs::upgrade(&tx).await?;
-            return validate(&tx).await;
-        }
-        if state == State::PreProvenance {
-            if tx.get_database_backend() != DatabaseBackend::Sqlite {
-                crate::db::current_schema::validate_pre_provenance(&tx).await?;
-            }
-            super::managed_files::install(&tx).await?;
-            super::execution_outputs::install(&tx).await?;
-            super::reasoning_provenance::upgrade(&tx).await?;
             return validate(&tx).await;
         }
         if tx.get_database_backend() == DatabaseBackend::Sqlite {

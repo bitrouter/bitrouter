@@ -113,7 +113,7 @@ async fn shared_stdio_shutdown_confirms_child_and_descendant_exit() -> TestResul
     let mut client = BoundedMcpClient::connect(
         workspace.path(),
         &[server(&["descendant"])?],
-        ProtocolVersion::LATEST,
+        ProtocolVersion::LATEST_WITH_INITIALIZE,
     )
     .await?;
     assert_eq!(client.tools()[0].name, "stdio__echo");
@@ -131,7 +131,7 @@ async fn cancelled_shared_handshake_confirms_child_and_descendant_exit() -> Test
     let connect = BoundedMcpClient::connect_cancellable(
         workspace.path(),
         &servers,
-        ProtocolVersion::LATEST,
+        ProtocolVersion::LATEST_WITH_INITIALIZE,
         &cancel,
         Duration::from_secs(10),
     );
@@ -165,7 +165,7 @@ async fn timed_out_shared_handshake_confirms_child_and_descendant_exit() -> Test
     let result = BoundedMcpClient::connect_cancellable(
         workspace.path(),
         &[server(&["hang", "descendant"])?],
-        ProtocolVersion::LATEST,
+        ProtocolVersion::LATEST_WITH_INITIALIZE,
         &CancellationToken::new(),
         Duration::from_secs(2),
     )

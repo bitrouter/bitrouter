@@ -44,6 +44,8 @@ use crate::gateway::pipeline::hooks::HookDecision;
 pub mod client;
 #[cfg(feature = "mcp")]
 mod process;
+#[cfg(feature = "server-tools")]
+pub(crate) mod request;
 
 #[cfg(any(feature = "mcp", test))]
 pub mod aggregating_executor;
@@ -66,7 +68,9 @@ pub fn upstream_protocol_version(
 ) -> rmcp::model::ProtocolVersion {
     match setting {
         crate::config::McpUpstreamProtocol::Auto => rmcp::model::ProtocolVersion::V_2026_07_28,
-        crate::config::McpUpstreamProtocol::Latest => rmcp::model::ProtocolVersion::LATEST,
+        crate::config::McpUpstreamProtocol::Latest => {
+            rmcp::model::ProtocolVersion::LATEST_WITH_INITIALIZE
+        }
         crate::config::McpUpstreamProtocol::V2026_07_28 => {
             rmcp::model::ProtocolVersion::V_2026_07_28
         }
@@ -706,6 +710,6 @@ fn default_config_prefers_modern_upstream_discovery() {
     );
     assert_eq!(
         upstream_protocol_version(crate::config::McpUpstreamProtocol::Latest),
-        rmcp::model::ProtocolVersion::LATEST,
+        rmcp::model::ProtocolVersion::LATEST_WITH_INITIALIZE,
     );
 }

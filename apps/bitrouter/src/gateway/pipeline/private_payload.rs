@@ -30,6 +30,9 @@ fn metadata(content: &Content) -> Option<&ProviderMetadata> {
         }
         | Content::ToolApprovalResponse {
             provider_metadata, ..
+        }
+        | Content::McpToolListing {
+            provider_metadata, ..
         } => Some(provider_metadata),
         Content::ToolAddition { .. }
         | Content::ResponsesVideo { .. }

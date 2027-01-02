@@ -109,7 +109,10 @@ impl StreamInterest {
             StreamPart::Source { .. } => 0,
             // Server-tool activity (router-executed calls + results) carries no
             // assistant text and gates no hook; passes through unfiltered.
-            StreamPart::ServerToolCall { .. } | StreamPart::ServerToolResult { .. } => 0,
+            StreamPart::ServerToolCall { .. }
+            | StreamPart::ServerToolResult { .. }
+            | StreamPart::McpToolListing { .. }
+            | StreamPart::ToolApprovalRequest { .. } => 0,
             StreamPart::ResponseStarted { .. } => Self::RESPONSE_STARTED,
             // Response-level provider data carries no assistant text and gates
             // no hook; it passes through unfiltered.

@@ -142,6 +142,12 @@ pub(crate) fn reject_unrepresentable_output(
                 | crate::types::Content::ResponsesItem { .. } => true,
                 crate::types::Content::Document { .. } => true,
                 crate::types::Content::ResponsesVideo { .. } => *protocol != ApiProtocol::Responses,
+                crate::types::Content::McpToolListing {
+                    provider_metadata, ..
+                } => foreign_listing(provider_metadata, protocol),
+                crate::types::Content::ToolApprovalRequest {
+                    provider_metadata, ..
+                } => foreign_approval(provider_metadata, protocol),
                 _ => false,
             })
             .map(|(block, content)| ConversionIssue {
@@ -152,6 +158,8 @@ pub(crate) fn reject_unrepresentable_output(
                     ConversionReason::ResponsesExtensionUnrepresentable
                 } else if matches!(content, crate::types::Content::Document { .. }) {
                     ConversionReason::HistoryContentUnrepresentable
+                } else if matches!(content, crate::types::Content::ToolApprovalRequest { .. }) {
+                    ConversionReason::ApprovalUnrepresentable
                 } else {
                     ConversionReason::ProviderToolHistoryUnrepresentable
                 },
@@ -200,16 +208,30 @@ pub(crate) fn reject_messages_native_output(result: &GenerateResult) -> Result<(
             .content
             .iter()
             .enumerate()
-            .filter(|(_, content)| {
-                matches!(content, crate::types::Content::ToolCall { provider_metadata, .. }
-                    | crate::types::Content::ToolResult { provider_metadata, .. }
-                    if messages::native_blocks::messages_native(provider_metadata))
+            .filter(|(_, content)| match content {
+                crate::types::Content::ToolCall {
+                    provider_metadata, ..
+                }
+                | crate::types::Content::ToolResult {
+                    provider_metadata, ..
+                } => messages::native_blocks::messages_native(provider_metadata),
+                crate::types::Content::McpToolListing {
+                    provider_metadata, ..
+                } => foreign_listing(provider_metadata, &ApiProtocol::Responses),
+                crate::types::Content::ToolApprovalRequest {
+                    provider_metadata, ..
+                } => foreign_approval(provider_metadata, &ApiProtocol::Responses),
+                _ => false,
             })
-            .map(|(block, _)| ConversionIssue {
+            .map(|(block, content)| ConversionIssue {
                 stage: ConversionStage::ResponseEncoding,
                 protocol: (&ApiProtocol::Responses).into(),
                 location: ConversionLocation::OutputContent { block },
-                reason: ConversionReason::ProviderToolHistoryUnrepresentable,
+                reason: if matches!(content, crate::types::Content::ToolApprovalRequest { .. }) {
+                    ConversionReason::ApprovalUnrepresentable
+                } else {
+                    ConversionReason::ProviderToolHistoryUnrepresentable
+                },
                 effect: ConversionEffect::TaskSemantics,
                 disposition: ConversionDisposition::FailOutput,
             })
@@ -222,6 +244,7 @@ pub(crate) fn reject_messages_native_output(result: &GenerateResult) -> Result<(
 /// The stream form of [`reject_messages_native_output`].
 pub(crate) fn reject_messages_native_part(part: &StreamPart) -> Result<()> {
     reject_citation_part(part, &ApiProtocol::Responses)?;
+    reject_foreign_mcp_part(part, &ApiProtocol::Responses)?;
     use crate::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
@@ -239,6 +262,52 @@ pub(crate) fn reject_messages_native_part(part: &StreamPart) -> Result<()> {
             protocol: (&ApiProtocol::Responses).into(),
             location: ConversionLocation::StreamToolCall,
             reason: ConversionReason::ProviderToolHistoryUnrepresentable,
+            effect: ConversionEffect::TaskSemantics,
+            disposition: ConversionDisposition::FailOutput,
+        }],
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
+/// Whether an MCP tool listing came from another wire than `protocol`.
+pub(crate) fn foreign_listing(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bool {
+    match protocol {
+        ApiProtocol::Responses => !responses::mcp::is_listing(metadata),
+        ApiProtocol::Messages => !messages::mcp_blocks::is_listing(metadata),
+        _ => true,
+    }
+}
+
+/// Whether `protocol` cannot ask a client to approve this MCP call.
+pub(crate) fn foreign_approval(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bool {
+    *protocol != ApiProtocol::Responses || !responses::mcp::is_approval_request(metadata)
+}
+
+fn reject_foreign_mcp_part(part: &StreamPart, protocol: &ApiProtocol) -> Result<()> {
+    use crate::conversion::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport, ConversionStage,
+    };
+    let reason = match part {
+        StreamPart::McpToolListing {
+            provider_metadata, ..
+        } if foreign_listing(provider_metadata, protocol) => {
+            ConversionReason::ProviderToolHistoryUnrepresentable
+        }
+        StreamPart::ToolApprovalRequest {
+            provider_metadata, ..
+        } if foreign_approval(provider_metadata, protocol) => {
+            ConversionReason::ApprovalUnrepresentable
+        }
+        _ => return Ok(()),
+    };
+    ConversionReport {
+        issues: vec![ConversionIssue {
+            stage: ConversionStage::StreamEncoding,
+            protocol: protocol.into(),
+            location: ConversionLocation::StreamToolCall,
+            reason,
             effect: ConversionEffect::TaskSemantics,
             disposition: ConversionDisposition::FailOutput,
         }],
@@ -291,6 +360,7 @@ fn responses_native_tool_kind(kind: &str) -> bool {
             | "file_search_call"
             | "image_generation_call"
             | "code_interpreter_call"
+            | "mcp_call"
     )
 }
 
@@ -298,6 +368,7 @@ fn responses_native_tool_kind(kind: &str) -> bool {
 pub(crate) fn reject_unrepresentable_part(part: &StreamPart, protocol: &ApiProtocol) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
     reject_citation_part(part, protocol)?;
+    reject_foreign_mcp_part(part, protocol)?;
     if matches!(part, StreamPart::ResponsesItem { .. })
         || matches!(part, StreamPart::ResponseCompleted { status, finish_reason, incomplete_details: Some(details), .. }
             if status == "incomplete" && responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))

@@ -474,16 +474,34 @@ Messages upstream still lacking a limit receives the protocol fallback of
 
 ### Message threads
 
-The gateway does not support Anthropic's
-[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads).
-A request with `thread` fails with HTTP 400 and
-`error.details.error_code: "thread_unsupported_request"` before any provider is
-called. Send the full conversation without `thread`.
+The gateway supports Anthropic's
+[message threads](https://platform.claude.com/docs/en/build-with-claude/message-threads)
+for every model and provider. Start with `"thread": {"type": "create"}`. Then send
+only your new messages with the `id` of the last reply:
 
-The Anthropic SDK's tool runner uses threads by default. It handles this error
-itself: one extra request at the start of a run, then full history. Pass
-`thread: false` (Python: `thread=False`) to skip that request. The thread helper
-`beta.messages.thread` raises the error unless you create it with
+```json
+{
+  "model": "anthropic/claude-sonnet-4-5",
+  "max_tokens": 1024,
+  "thread": {"type": "continue", "previous_message_id": "<id of the last reply>"},
+  "messages": [{"role": "user", "content": "And in winter?"}]
+}
+```
+
+The thread helper and the tool runner of the Anthropic SDK work unchanged.
+
+The gateway sends the provider the full conversation on each turn, so you save
+upload size but not input tokens. Use `cache_control` for prompt caching as usual.
+
+The conversation is encrypted in the gateway's database and deleted one hour after
+its last use. Keep your own copy. If a request fails with HTTP 404 and
+`error.details.error_code: "thread_not_found"`, send the full conversation in a
+new `create` request. The SDK helpers do this for you. To store nothing, leave out
+`thread`, or pass `thread: false` (Python: `thread=False`) to the tool runner.
+
+Threads do not work on tenant routes or together with `resumption`. Those requests
+fail with HTTP 400 and `thread_unsupported_request`. The tool runner then
+continues without a thread. The thread helper does so if you create it with
 `unsupportedRequestBehavior: "continue_unthreaded"` (Python:
 `unsupported_request_behavior="continue_unthreaded"`).
 
@@ -509,6 +527,115 @@ The gateway sends a token once, without fallback. Retry a 429 or 5xx yourself
 with the same token. It does not resume turns for you. See the
 [full contract](../specs/behavior/gateway/resumable-messages.md), including
 turns that cannot be resumed.
+
+## MCP servers
+
+Declare MCP servers in a Responses or Messages request in the format of
+[OpenAI](https://developers.openai.com/api/docs/guides/tools-connectors-mcp) or
+[Anthropic](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector).
+The gateway connects to them, runs the tools and returns the results to the model.
+This works with every model and provider that supports tools. Providers never see the
+URLs or tokens of your servers.
+
+**Responses.** Calls need your approval unless you set `require_approval: "never"`:
+
+```json
+{
+  "model": "REPLACE_WITH_A_MODEL_SELECTOR",
+  "input": "What changed in the last release?",
+  "tools": [{
+    "type": "mcp",
+    "server_label": "docs",
+    "server_url": "https://mcp.example.com/mcp",
+    "authorization": "<token for this server>"
+  }]
+}
+```
+
+The reply ends with an `mcp_approval_request`. Answer it with the same `tools`:
+
+```json
+{
+  "model": "REPLACE_WITH_A_MODEL_SELECTOR",
+  "previous_response_id": "<id of the reply>",
+  "input": [{"type": "mcp_approval_response", "approval_request_id": "<id of the request>", "approve": true}],
+  "tools": ["<as before>"]
+}
+```
+
+**Messages.** Name each server in `mcp_servers` and in a toolset. Calls run without
+approval by default:
+
+```json
+{
+  "model": "REPLACE_WITH_A_MODEL_SELECTOR",
+  "max_tokens": 1024,
+  "messages": [{"role": "user", "content": "What changed in the last release?"}],
+  "mcp_servers": [{"type": "url", "name": "docs", "url": "https://mcp.example.com/mcp",
+                   "authorization_token": "<token for this server>"}],
+  "tools": [{"type": "mcp_toolset", "mcp_server_name": "docs"}]
+}
+```
+
+Send `anthropic-beta: mcp-client-2026-11-21` and return the `mcp_tool_listing`
+blocks with your history. The gateway then does not ask for the tools again in every request.
+
+Anthropic's API has no approval, so BitRouter adds it. Put
+`"default_config": {"permission_policy": {"type": "always_ask"}}` in the toolset. The
+reply then stops with `tool_use` and contains `mcp_tool_use` blocks with
+`evaluated_permission: "ask"`. Send the reply back with a `user` message that has one
+of these for each block:
+
+```json
+{"type": "mcp_tool_confirmation", "tool_use_id": "<id of the block>", "result": "allow"}
+```
+
+With `"result": "deny"` you can add a `deny_message` for the model.
+
+To continue, either send the full history, or use `previous_response_id` in Responses
+and a [thread](#message-threads) in Messages. Send the servers with their tokens again each
+time, because the gateway does not store them. It keeps a response with MCP
+encrypted in its database for `continuation.retention_days` (default 30). Set
+`store: false` to keep nothing.
+
+### Local and private servers
+
+Use the URL `bitrouter:<name>` for a server under `mcp_servers` in `bitrouter.yaml`.
+It can be a local program:
+
+```yaml
+mcp_servers:
+  git:
+    name: git
+    transport:
+      type: stdio
+      command: uvx
+      args: ["mcp-server-git"]
+```
+
+Everyone who can use the gateway can use these servers with their configured
+credentials. An [access policy](operations.md) can limit them for each key.
+
+Other URLs must use HTTPS and a public address. List the hosts that requests may
+use on your own network:
+
+```yaml
+server_tools:
+  mcp_private_hosts: [mcp.lan, 127.0.0.1]
+  max_iterations: 10   # rounds of tool calls in one request
+```
+
+### Limits
+
+Chat Completions and tenant routes do not support MCP servers. The gateway sends each
+call only once. If a request fails after a call, its error has `x-should-retry: false`, and the
+official SDKs do not repeat it. Check what the tool did before you send it again. See the
+[full contract](../specs/behavior/gateway/request-mcp.md).
+
+Before, `server_tools.mcp_servers` added MCP tools to every request. That setting was
+removed, and a configuration that uses it does not load. Declare the servers in
+your requests, with `bitrouter:<name>` and, for the former behavior,
+`require_approval: "never"`.
 
 ## Existing client and harness configuration
 

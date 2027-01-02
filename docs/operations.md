@@ -117,6 +117,11 @@ only to requests made with a key, so keep `server.skip_auth: false`.
    `denied_models` overrides `allowed_models`. Omitting a list leaves that
    dimension unrestricted. Unknown fields are errors.
 
+   `allowed_tools` lists the tool names that requests may declare. For an
+   [MCP server](clients.md#mcp-servers), list its address instead:
+   `bitrouter:<name>` for a configured server, or its URL without the query.
+   The entry permits all tools of that server.
+
    Model entries match the name the client sends, apart from
    [registry aliases](routing.md#select-a-model). `openai/gpt-5.5` and
    `openai:openai/gpt-5.5` are separate entries. Prefer `allowed_models`:

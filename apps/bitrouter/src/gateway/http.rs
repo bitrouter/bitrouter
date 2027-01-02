@@ -11,7 +11,12 @@
 //! pipeline, and renders the result back in the **same** inbound protocol —
 //! the outbound (provider) protocol is chosen per routing target.
 
+pub(crate) mod conversations;
+#[cfg(all(test, feature = "server-tools"))]
+mod mcp_tests;
+pub(crate) mod message_threads;
 mod responses_ws;
+pub(crate) mod stored_responses;
 mod tenant_receipts;
 
 use std::convert::Infallible;
@@ -25,7 +30,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, serve};
+use axum::{Extension, Json, serve};
 use futures::StreamExt;
 
 use crate::gateway::assembly::{App, prepare_model_prompt};
@@ -1322,10 +1327,16 @@ fn is_codex_user_agent(headers: &HeaderMap) -> bool {
 
 async fn messages(
     State(state): State<AppState>,
+    threads: Option<Extension<Arc<message_threads::Service>>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
-    handle(state, headers, ApiProtocol::Messages, body).await
+    match threads {
+        Some(Extension(threads)) if message_threads::requested(&body) => {
+            threads.respond(state, headers, body).await
+        }
+        _ => handle(state, headers, ApiProtocol::Messages, body).await,
+    }
 }
 
 async fn chat_completions(
@@ -1338,13 +1349,17 @@ async fn chat_completions(
 
 async fn responses(
     State(state): State<AppState>,
+    stored: Option<Extension<Arc<stored_responses::Service>>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     if headers.contains_key("bitrouter-beta") {
         return BitrouterError::bad_request("unsupported Responses header").into_response();
     }
-    handle(state, headers, ApiProtocol::Responses, body).await
+    match stored {
+        Some(Extension(stored)) => stored.respond(state, headers, body).await,
+        None => handle(state, headers, ApiProtocol::Responses, body).await,
+    }
 }
 
 async fn decisions(
@@ -1355,7 +1370,7 @@ async fn decisions(
     let input = DecisionsCodec::parse_request_json(body.get())
         .map(PipelineInput::Decisions)
         .map_err(BitrouterError::from);
-    handle_input(state, headers, ApiProtocol::Decisions, input).await
+    handle_input(state, headers, ApiProtocol::Decisions, input, None).await
 }
 
 /// Shared handler: parse with the inbound adapter, run the pipeline, render the
@@ -1367,7 +1382,7 @@ async fn handle(
     body: serde_json::Value,
 ) -> Response {
     let input = parse_input(&inbound, body);
-    handle_input(state, headers, inbound, input).await
+    handle_input(state, headers, inbound, input, None).await
 }
 
 async fn handle_input(
@@ -1375,6 +1390,7 @@ async fn handle_input(
     mut headers: HeaderMap,
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
+    recorder: Option<Arc<conversations::Recorder>>,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1402,18 +1418,21 @@ async fn handle_input(
         input,
         request_id,
         client_request_id,
+        recorder,
     )
     .await
 }
 
-/// Anthropic's public refusal of a message thread. Its SDKs recognize the code
-/// and send the full conversation instead. A continued thread carries only its
-/// new messages, so routing one would silently drop the earlier conversation.
+/// Anthropic's public refusal of a message thread, where no conversations are
+/// stored: for tenants, and in hosts without [`message_threads::Service`]. The
+/// official SDKs recognize the code and send the full conversation instead. A
+/// continued thread carries only its new messages, so routing one would silently
+/// drop the earlier conversation.
 fn message_threads_unsupported() -> BitrouterError {
     BitrouterError::UpstreamBadRequest {
         error: serde_json::json!({
             "type": "invalid_request_error",
-            "message": "Message threads are not supported by this gateway. Send the full conversation without `thread`.",
+            "message": "Message threads are not available here. Send the full conversation without `thread`.",
             "details": { "error_code": "thread_unsupported_request" },
         }),
     }
@@ -1432,9 +1451,7 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
     }
-    if *inbound == ApiProtocol::Messages
-        && body.get("thread").is_some_and(|thread| !thread.is_null())
-    {
+    if *inbound == ApiProtocol::Messages && message_threads::requested(&body) {
         return Err(message_threads_unsupported());
     }
     if *inbound == ApiProtocol::Decisions {
@@ -1468,8 +1485,9 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
+    recorder: Option<Arc<conversations::Recorder>>,
 ) -> Response {
-    let (req, input) = pipeline_request(
+    let (mut req, input) = pipeline_request(
         &state,
         headers,
         &inbound,
@@ -1477,6 +1495,12 @@ async fn execute_input(
         &request_id,
         client_request_id,
     );
+    if let Some(recorder) = recorder {
+        if let conversations::Recorder::Response(response) = recorder.as_ref() {
+            req.extensions.insert(Arc::clone(&response.origins));
+        }
+        req.extensions.insert(recorder);
+    }
     render_execution(state.language_model, req, inbound, input, request_id).await
 }
 
@@ -1966,6 +1990,14 @@ async fn prepare_http_response(
         .is_some();
     let remote = Arc::new(super::pipeline::executor::executions::RemoteExecutionId::default());
     req.extensions.insert(remote.clone());
+    #[cfg(feature = "server-tools")]
+    let called = Arc::new(super::pipeline::server_tools::request_mcp::Called::default());
+    #[cfg(feature = "server-tools")]
+    req.extensions.insert(Arc::clone(&called));
+    let recorder = req
+        .extensions
+        .get::<Arc<conversations::Recorder>>()
+        .cloned();
     let mut delivery = None;
     let mut response = if input.stream() {
         stream_response(pipeline.clone(), req, inbound.clone()).await
@@ -2023,6 +2055,9 @@ async fn prepare_http_response(
                                 .map_err(BitrouterError::from)
                         }),
                 };
+                if let (Some(recorder), Ok(reply)) = (&recorder, &rendered) {
+                    recorder.save(reply).await;
+                }
                 let rendered = rendered.and_then(|json| {
                     if tenant {
                         tenant_receipts::json(&json)
@@ -2044,6 +2079,13 @@ async fn prepare_http_response(
             Err(e) => e.into_response(),
         }
     };
+    #[cfg(feature = "server-tools")]
+    if !response.status().is_success() && called.get() {
+        response.headers_mut().insert(
+            header::HeaderName::from_static("x-should-retry"),
+            HeaderValue::from_static("false"),
+        );
+    }
     // Every admitted pipeline result, including a pre-request rejection,
     // exposes the caller-visible correlation ID.
     if let Ok(value) = HeaderValue::from_str(&request_id) {
@@ -2127,6 +2169,10 @@ async fn stream_response(
         .extensions
         .get::<Arc<crate::tenancy::execution::lifecycle::Registration>>()
         .cloned();
+    let recorder = req
+        .extensions
+        .get::<Arc<conversations::Recorder>>()
+        .cloned();
     let keepalive = pipeline.keepalive_interval();
     let emit_usage = req
         .extensions
@@ -2177,9 +2223,11 @@ async fn stream_response(
         &prepared.model_id,
         emit_usage,
     );
-    let frame_stream = wire_frames(encoder, prepared.parts, |frame| {
-        frame.to_wire().map(String::into_bytes)
+    let frames = wire_frames(encoder, prepared.parts, |frame| {
+        let bytes = frame.to_wire()?.into_bytes();
+        Ok((frame, bytes))
     });
+    let frame_stream = Box::pin(conversations::record(frames, recorder));
     let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
         SseFrame::Comment("keepalive".into())
             .to_wire()
@@ -2858,17 +2906,28 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    fn test_state_with_executor(executor: Arc<dyn Executor>) -> AppState {
-        test_state_with_executor_and_server_tools(
-            executor,
-            #[cfg(feature = "server-tools")]
-            false,
-        )
+    pub(super) fn test_state_with_executor(executor: Arc<dyn Executor>) -> AppState {
+        test_state_with(executor, |_| {})
     }
 
-    fn test_state_with_executor_and_server_tools(
+    #[cfg(feature = "server-tools")]
+    fn test_state_with_server_tools(executor: Arc<dyn Executor>) -> AppState {
+        use crate::gateway::pipeline::server_tools::{
+            approval::AllowAll, config::ServerToolLoopConfig, loop_controller::ServerToolLoop,
+            toolset::ToolsetRegistry,
+        };
+        test_state_with(executor, |builder| {
+            builder.server_tool_loop(Arc::new(ServerToolLoop::new(
+                ToolsetRegistry::new(Vec::new()),
+                ServerToolLoopConfig::default(),
+                Arc::new(AllowAll),
+            )));
+        })
+    }
+
+    pub(super) fn test_state_with(
         executor: Arc<dyn Executor>,
-        #[cfg(feature = "server-tools")] enable_server_tools: bool,
+        configure: impl FnOnce(&mut PipelineBuilder),
     ) -> AppState {
         let table = StaticRoutingTable::new();
         table.insert(
@@ -2897,18 +2956,7 @@ pub(crate) mod tests {
         );
         let mut builder = PipelineBuilder::new();
         builder.routing_table(Arc::new(table)).executor(executor);
-        #[cfg(feature = "server-tools")]
-        if enable_server_tools {
-            builder.server_tool_loop(Arc::new(
-                crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                    crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(
-                        Vec::new(),
-                    ),
-                    crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig::default(),
-                    Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
-                ),
-            ));
-        }
+        configure(&mut builder);
         let pipeline = builder.build().unwrap();
         AppState {
             language_model: Arc::new(pipeline),
@@ -3690,15 +3738,13 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn streaming_preflight_rate_limit_with_server_tools_keeps_http_429()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let state = test_state_with_executor_and_server_tools(
-            Arc::new(MockExecutor::new(vec![MockResponse::Error(
+        let state =
+            test_state_with_server_tools(Arc::new(MockExecutor::new(vec![MockResponse::Error(
                 BitrouterError::UpstreamRateLimited {
                     retry_after: Some(7),
                     detail: None,
                 },
-            )])),
-            true,
-        );
+            )])));
         let request = Request::builder()
             .method("POST")
             .uri("/v1/chat/completions")

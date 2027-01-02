@@ -425,6 +425,7 @@ async fn previous_store_upgrades_atomically_without_losing_existing_users() -> R
     let db = database("sqlite::memory:").await?;
     crate::auth::db::upsert_user(&db, "preserved-user").await?;
     for table in [
+        crate::db::migration::conversation_turns::TABLE,
         "managed_file_execution_inputs",
         "managed_file_chunks",
         "managed_file_operations",

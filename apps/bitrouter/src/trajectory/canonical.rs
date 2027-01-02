@@ -187,6 +187,10 @@ enum CanonicalContent {
     Source {
         source: serde_json::Value,
     },
+    McpToolListing {
+        server_name: String,
+        tools: CanonicalJson,
+    },
     ToolApprovalRequest {
         approval_id: String,
         tool_call_id: String,
@@ -446,7 +450,8 @@ fn canonical_role(message_role: Role, content: &Content) -> Role {
     match content {
         Content::ToolCall { .. }
         | Content::Reasoning { .. }
-        | Content::ToolApprovalRequest { .. } => Role::Assistant,
+        | Content::ToolApprovalRequest { .. }
+        | Content::McpToolListing { .. } => Role::Assistant,
         Content::ToolResult { .. } | Content::ToolApprovalResponse { .. } => Role::Tool,
         _ => message_role,
     }
@@ -536,6 +541,12 @@ fn canonical_content(content: &Content) -> Result<CanonicalContent> {
         },
         Content::Source { source, .. } => CanonicalContent::Source {
             source: serde_json::to_value(source).context("canonicalizing source")?,
+        },
+        Content::McpToolListing {
+            server_name, tools, ..
+        } => CanonicalContent::McpToolListing {
+            server_name: server_name.clone(),
+            tools: serde_json::Value::from(tools.clone()).into(),
         },
         Content::ToolApprovalRequest {
             approval_id,

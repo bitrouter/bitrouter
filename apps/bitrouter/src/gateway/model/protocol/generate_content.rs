@@ -1538,6 +1538,7 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
         }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. }
+        | Content::McpToolListing { .. }
         | Content::ToolAddition { .. }
         | Content::ResponsesItem { .. } => {
             return Err(invalid_response(

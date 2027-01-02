@@ -4493,5 +4493,82 @@
     "foreign": [],
     "checks": [],
     "indexes": []
+  },
+  {
+    "name": "conversation_turns",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "turn_identity",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "root_identity",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "parent_identity",
+        "kind": "varchar",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "nonce",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "ciphertext",
+        "kind": "text",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "expires_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "turn_identity"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": [
+      {
+        "name": "idx_conversation_turns_root",
+        "columns": [
+          "root_identity",
+          "turn_identity"
+        ],
+        "unique": false
+      },
+      {
+        "name": "idx_conversation_turns_expiry",
+        "columns": [
+          "expires_at"
+        ],
+        "unique": false
+      }
+    ]
   }
 ]

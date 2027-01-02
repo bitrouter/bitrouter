@@ -37,6 +37,7 @@ use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
 
 pub(crate) mod executions;
 pub(crate) mod input_tokens;
+pub(crate) mod reasoning;
 pub(super) mod receipt;
 mod response_body;
 pub(crate) mod responses_ws;
@@ -461,6 +462,9 @@ impl UpstreamErrorScrubber {
             BitrouterError::NotFound(message) => {
                 BitrouterError::NotFound(self.scrub_text(&message))
             }
+            BitrouterError::ToolServer { message } => BitrouterError::ToolServer {
+                message: self.scrub_text(&message),
+            },
             error @ BitrouterError::RateLimited { .. } => error,
             BitrouterError::UpstreamRateLimited {
                 retry_after,

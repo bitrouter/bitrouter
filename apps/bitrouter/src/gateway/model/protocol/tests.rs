@@ -10001,6 +10001,7 @@ fn responses_mcp_approval_request_prefers_approval_request_id()
                 "approval_request_id": "mcpr_real",
                 "type": "mcp_approval_request",
                 "name": "roll",
+                "arguments": "{}",
                 "server_label": "dmcp",
             }
         ]
@@ -10075,7 +10076,7 @@ fn responses_mcp_approval_response_approved_round_trips() -> crate::gateway::mod
         } => {
             assert_eq!(approval_id, "mcpr_abc");
             assert!(*approved);
-            assert!(reason.is_none(), "the wire carries no reason");
+            assert!(reason.is_none(), "this response gives no reason");
         }
         other => panic!("expected approval response, got {other:?}"),
     }

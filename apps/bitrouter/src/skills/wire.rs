@@ -108,8 +108,8 @@ pub struct SkillEntry {
     /// The same reasoning as `frontmatter` applied one level up: SEP-2640 is a
     /// draft over a spec that evolves separately, so an entry may legitimately
     /// carry fields we have never heard of. Without this catchall, routing an
-    /// entry through this type would silently drop them — which for a gateway
-    /// means quietly degrading what an upstream published.
+    /// entry through this type would silently drop them. It cannot restore
+    /// fields that the MCP SDK already dropped while decoding an upstream reply.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }

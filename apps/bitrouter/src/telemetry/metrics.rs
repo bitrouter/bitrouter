@@ -253,6 +253,8 @@ fn stream_part_type(part: &StreamPart) -> &'static str {
         StreamPart::ToolCallEnd { .. } => "tool_call_end",
         StreamPart::ServerToolCall { .. } => "server_tool_call",
         StreamPart::ServerToolResult { .. } => "server_tool_result",
+        StreamPart::McpToolListing { .. } => "mcp_tool_listing",
+        StreamPart::ToolApprovalRequest { .. } => "tool_approval_request",
         StreamPart::File { .. } => "file",
         StreamPart::ResponsesVideo { .. } => "responses_video",
         StreamPart::ResponsesOutputItemStart { .. } => "responses_output_item_start",

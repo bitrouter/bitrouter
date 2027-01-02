@@ -164,7 +164,7 @@ pub(super) fn model_target(
 pub(crate) fn checks_reasoning_origin(ctx: &PipelineContext) -> bool {
     match execution(ctx) {
         Some(execution) => execution.reasoning_provenance().is_some(),
-        None => ctx.extension::<super::responses_ws::Turn>().is_some(),
+        None => ctx.extension::<super::reasoning::Origins>().is_some(),
     }
 }
 
@@ -179,9 +179,9 @@ pub(super) fn reasoning_replay(
 ) -> Result<bitrouter_ai::conversion::admission::ReasoningReplay> {
     let execution = execution(ctx);
     if execution.is_none()
-        && let Some(turn) = ctx.extension::<super::responses_ws::Turn>()
+        && let Some(origins) = ctx.extension::<super::reasoning::Origins>()
     {
-        return Ok(turn.reasoning_replay(target, prompt));
+        return Ok(origins.replay(target, prompt));
     }
     let Some((execution, index)) = execution
         .as_ref()

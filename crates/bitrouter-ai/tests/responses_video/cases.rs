@@ -794,8 +794,9 @@ fn video_and_server_discovery_compose_their_semantic_commitments() -> Result<()>
 
 #[test]
 fn omitted_nonvideo_builtins_leave_dense_message_events_and_terminal_output() -> Result<()> {
-    // Hosted search calls are re-emitted natively (see `responses_native_items`).
-    for kind in ["mcp_list_tools", "mcp_call"] {
+    // Hosted search calls and MCP items are re-emitted natively (see
+    // `responses_native_items` and `mcp_history`).
+    for kind in ["compaction", "future_call"] {
         let omitted = json!({"type":kind,"id":"omitted","status":"completed"});
         let events = vec![
             event("response.output_item.added", 0, omitted.clone()),

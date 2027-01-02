@@ -347,6 +347,66 @@ async fn tool_rules_gate_requested_tools() {
     }
 }
 
+/// The client chooses the label, so a policy names the server itself.
+#[cfg(feature = "server-tools")]
+#[tokio::test]
+async fn tool_rules_gate_mcp_servers_by_address() -> anyhow::Result<()> {
+    use crate::gateway::pipeline::server_tools::request_mcp::RequestMcp;
+    use bitrouter_ai::types::ApiProtocol;
+
+    let store = Arc::new(PolicyStore::from_policies([Policy {
+        id: "p1".into(),
+        allowed_tools: Some(vec![
+            "bitrouter:docs".into(),
+            "https://mcp.example/a".into(),
+        ]),
+        ..Default::default()
+    }]));
+    let hook = PolicyHook::new(store, None);
+    let mcp = RequestMcp::new(
+        rmcp::model::ProtocolVersion::V_2026_07_28,
+        Default::default(),
+        &[],
+        10,
+    );
+    for (url, allowed) in [
+        ("bitrouter:docs", true),
+        ("bitrouter:git", false),
+        ("https://mcp.example/a?key=secret", true),
+        ("https://mcp.example/b", false),
+        ("https://other.example/a", false),
+    ] {
+        let mut prompt = match ctx_with_tools(&[], None).generation_prompt() {
+            Some(prompt) => prompt.clone(),
+            None => anyhow::bail!("no prompt"),
+        };
+        prompt.tools = vec![Tool::ProviderDefined {
+            id: "openai.mcp".into(),
+            name: "mcp".into(),
+            args: serde_json::json!({"server_label": "docs", "server_url": url}),
+            provider_metadata: Default::default(),
+        }];
+        let session = mcp.prepare(
+            &mut prompt,
+            Some(&ApiProtocol::Responses),
+            &mut Default::default(),
+            Default::default(),
+        )?;
+        let mut req = PipelineRequest::new("m", CallerContext::new("k1", "u1"), prompt);
+        if let Some(session) = session {
+            req.extensions.insert(Arc::new(session));
+        }
+        let mut ctx = PipelineContext::new(req);
+        ctx.set_metadata(
+            &PluginId::new("bitrouter-auth"),
+            serde_json::json!({ "policy_id": "p1" }),
+        );
+        let decision = hook.check(&mut ctx).await?;
+        anyhow::ensure!(matches!(decision, HookDecision::Allow) == allowed, "{url}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn spend_cap_is_enforced_via_metering_store() {
     let store = Arc::new(PolicyStore::from_policies([Policy {

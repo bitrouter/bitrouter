@@ -15,6 +15,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a thinking block still delivers its token. A request with a resumption token
   goes to one model, provider and account without fallback, or is refused.
   `POST /v1/messages/count_tokens` accepts `resumption`.
+- Remote MCP history survives on its own protocol. Responses requests may replay
+  `mcp_list_tools`, `mcp_call` and `mcp_approval_request` items and give a
+  `reason` with an `mcp_approval_response`; Messages requests may replay
+  `mcp_tool_listing` blocks. Streams now deliver these items and Messages MCP
+  calls and results, which used to be dropped or turned into empty text blocks.
+  Responses streams include the documented `response.mcp_*` events. In a tenancy
+  deployment, a stored JSON reply with an `mcp_call` or `mcp_approval_request`
+  can now continue by `previous_response_id`, as streams could.
+- Responses and Messages requests can declare MCP servers, in OpenAI's and
+  Anthropic's own formats, for every model and provider. The gateway runs the
+  tools, and the provider never gets a server URL or token. Both APIs support
+  approval; for Messages it is an extension (`permission_policy` and
+  `mcp_tool_confirmation`). Responses with MCP continue by
+  `previous_response_id` and Messages in a `thread`, also with another model. Stored responses are
+  encrypted in the gateway database for `continuation.retention_days`, unless `store` is
+  false. `bitrouter:<name>` names a server of `mcp_servers`, stdio included. Other
+  servers need HTTPS and a public address, unless the new setting
+  `server_tools.mcp_private_hosts` lists the host. Chat Completions and tenant
+  routes do not support MCP servers.
+- Anthropic's message threads work on `POST /v1/messages` with every model and
+  provider. The gateway stores the conversation and sends the upstream all of it
+  on each turn. The thread helper and tool runner of the official SDKs work
+  unchanged. Conversations are encrypted in the gateway database with the
+  continuation key and deleted one hour after their last use. Tenant routes and
+  requests with `resumption` still fail with `thread_unsupported_request`, so
+  that SDKs send the full conversation.
+
+### Changed
+
+- The SQLite and PostgreSQL store formats move to
+  `m20270101_000019_gateway_sqlite_conversations` and
+  `m20270101_000020_gateway_postgres_conversations`. Supported older formats
+  upgrade in place, and an older binary cannot open an upgraded store.
+- A failed gateway MCP call in a Responses stream has status `failed`, a null
+  `output` and a structured `mcp_tool_execution_error`. It used to report
+  status `completed`, an empty `output` and a plain error string.
+- **Breaking:** the gateway runs the MCP servers of a request itself and no
+  longer forwards them to OpenAI or Anthropic. `connector_id`, `tunnel_id`,
+  `defer_loading: true`, `background` and `conversation` are refused together
+  with MCP servers, and so is the older `mcp-client-2025-04-04` format.
+- An access policy with `allowed_tools` checks a declared MCP server by its
+  address: `bitrouter:<name>` or the URL without its query.
+- MCP connections use version 3.17 of the official Rust SDK. Skill listings
+  keep all frontmatter and `_meta`, but drop entry members that the Skills
+  extension does not define. Stdio messages and plain JSON responses from an
+  upstream are now limited to 16 MiB, as SSE events already were. Upstream HTTP
+  servers may answer with a `307` or `308` redirect within their own origin;
+  other redirects still fail. `mcp.upstream_protocol: latest` still starts with
+  `initialize`.
 
 ### Changed
 
@@ -33,6 +82,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking:** remove `server_tools.mcp_servers`, which added MCP tools to every
+  request. A configuration that names a server there now fails to load. Declare the
+  servers in the requests that need them, with the URL `bitrouter:<name>` and, to
+  run every call as before, `require_approval: "never"`. Tool names change from
+  `<name>__<tool>` to `mcp__<label>__<tool>`. Chat Completions requests can
+  no longer have MCP tools. The top-level `mcp_servers`, `/mcp` and
+  `bitrouter mcp` do not change. Rust hosts lose `McpRouterToolset`,
+  `ServerToolsConfig::mcp_servers` and `RouterToolset::server_name`.
 - **Breaking:** remove the `skills`, `agents` and `decision_model.pricing`
   settings from `bitrouter.yaml`. The gateway checked them, and listed agent
   names, but had no other use for them. Configurations that still contain one
@@ -67,12 +124,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `end_turn`. The matched `stop_sequence` is returned, and `stop_details` keeps
   every member instead of only `category` and `explanation`. Complete responses
   now always include both fields, null when there is nothing to report.
-- Messages requests with Anthropic's `thread` field now fail with HTTP 400 and
-  `thread_unsupported_request` before any provider is called. Previously the
-  field was forwarded or dropped. A continued thread then failed with HTTP 502,
-  or was answered from its last message alone after a fallback or on another
-  protocol. Tool runners in the official SDKs, which use threads by default,
-  recover by sending the full conversation.
+- The `thread` field of a Messages request is no longer forwarded or dropped. A
+  continued thread used to fail with HTTP 502, or was answered from its last
+  message alone after a fallback or on another protocol.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 

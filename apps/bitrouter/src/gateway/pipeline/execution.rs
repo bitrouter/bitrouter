@@ -17,6 +17,7 @@ use tracing::Instrument;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::extensions::request_check::{Decision, Input};
 use crate::gateway::pipeline::context::PipelineContext;
+use crate::gateway::pipeline::executor::reasoning::Origins;
 use crate::gateway::pipeline::executor::{Executor, StreamPartStream};
 #[cfg(test)]
 use crate::gateway::pipeline::hooks::StreamHook;
@@ -34,6 +35,8 @@ use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, Routing
 use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::request_mcp::{self, RequestMcp, run::RouterTools};
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
 #[cfg(feature = "server-tools")]
@@ -401,7 +404,7 @@ pub(crate) struct PreparedPipelineStream {
     pub(crate) messages_dialect: MessagesDialect,
     pub(crate) responses_stateless: bool,
     /// Who can read this response's reasoning again, for a native Responses target.
-    pub(crate) reasoning_origin: Option<super::executor::responses_ws::Origin>,
+    pub(crate) reasoning_origin: Option<super::executor::reasoning::Origin>,
 }
 
 fn response_messages_dialect(target: &RoutingTarget) -> MessagesDialect {
@@ -464,6 +467,7 @@ struct ObservedUpstreamStream {
     hooks: Vec<Arc<dyn ObserveHook>>,
     request_id: String,
     target: RoutingTarget,
+    reasoning: Option<Arc<Origins>>,
     provider_started_at: Instant,
     terminal: bool,
     technical_hop: Option<Arc<crate::tenancy::receipts::provider_technical::scope::Hop>>,
@@ -553,6 +557,14 @@ impl Stream for ObservedUpstreamStream {
                 {
                     operation.semantic(Instant::now(), kind);
                 }
+                if let Some(origins) = &self.reasoning
+                    && let StreamPart::ReasoningEnd {
+                        native: Some(native),
+                        ..
+                    } = part
+                {
+                    origins.record(native, &self.target);
+                }
                 if part.is_terminal() {
                     if let Some(operation) = &self.technical {
                         operation.source_end(super::executor::receipt::successful(part));
@@ -609,6 +621,8 @@ pub struct Pipeline {
     /// pipeline strictly single-shot.
     #[cfg(feature = "server-tools")]
     pub(crate) server_tool_loop: Option<Arc<ServerToolLoop>>,
+    #[cfg(feature = "server-tools")]
+    pub(crate) request_mcp: Option<Arc<RequestMcp>>,
     pub(crate) keepalive_interval: Duration,
     pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     /// Opt-in bounded delay schedule between retryable fallback candidates.
@@ -631,6 +645,9 @@ pub struct Pipeline {
     pub(crate) request_checker_runner: Option<Arc<dyn RequestCheckerRunner>>,
     pub(crate) served_operations: OperationScope,
 }
+
+/// A result, whether its end is the provider's own, and a refusal of its content.
+type ExecutionOutcome = (ExecutionResult, bool, Option<BitrouterError>);
 
 /// Adapts the pipeline's fallback execution into an [`UpstreamTurn`] so the
 /// server-side tool loop can re-call the upstream for each iteration.
@@ -990,39 +1007,13 @@ impl Pipeline {
         let PreparedEntry { mut ctx, chain } = self.prepare_entry(req, false).await?;
 
         // ---- Stage 3: execution (with the server-side tool loop when configured) ----
-        let exec_outcome = match (ctx.input(), self) {
-            #[cfg(feature = "server-tools")]
-            (
-                PipelineInput::Generation(prompt),
-                Self {
-                    server_tool_loop: Some(server_loop),
-                    ..
-                },
-            ) if run_server_tools => {
-                let tool_ctx = ToolContext::from_pipeline(&ctx);
-                let upstream = PipelineUpstream {
-                    pipeline: self,
-                    chain: &chain,
-                    ctx: &ctx,
-                };
-                server_loop
-                    .run_with_provenance(prompt, &tool_ctx, &upstream)
-                    .await
-                    .map(|outcome| (outcome.result, outcome.provider_terminal_exposed, None))
-            }
-            (PipelineInput::Generation(prompt), _) => self
-                .execute_generation_with_fallback(&chain, prompt, &ctx)
-                .await
-                .map(|outcome| (outcome.result, true, outcome.output_rejection)),
-            (PipelineInput::Decisions(request), _) => self
-                .execute_with_fallback(&chain, ExecutionInput::Decisions(request), &ctx)
-                .await
-                .map(|result| ControlledExecution {
-                    result,
-                    output_rejection: None,
-                })
-                .map(|outcome| (outcome.result, true, outcome.output_rejection)),
+        #[cfg(feature = "server-tools")]
+        let exec_outcome = match self.run_tool_loop(&ctx, &chain, run_server_tools).await {
+            Some(outcome) => outcome,
+            None => self.execute_once(&ctx, &chain).await,
         };
+        #[cfg(not(feature = "server-tools"))]
+        let exec_outcome = self.execute_once(&ctx, &chain).await;
         match exec_outcome {
             Ok((result, provider_terminal_exposed, output_rejection)) => {
                 if let Some(error) = output_rejection {
@@ -1349,6 +1340,126 @@ impl Pipeline {
         })
     }
 
+    /// Execute the request in one upstream turn.
+    async fn execute_once(
+        &self,
+        ctx: &PipelineContext,
+        chain: &[RoutingTarget],
+    ) -> Result<ExecutionOutcome> {
+        match ctx.input() {
+            PipelineInput::Generation(prompt) => self
+                .execute_generation_with_fallback(chain, prompt, ctx)
+                .await
+                .map(|outcome| (outcome.result, true, outcome.output_rejection)),
+            PipelineInput::Decisions(request) => self
+                .execute_with_fallback(chain, ExecutionInput::Decisions(request), ctx)
+                .await
+                .map(|result| (result, true, None)),
+        }
+    }
+
+    /// Execute the request in as many upstream turns as the gateway's tools
+    /// need. `None` means it has no such tools.
+    #[cfg(feature = "server-tools")]
+    async fn run_tool_loop(
+        &self,
+        ctx: &PipelineContext,
+        chain: &[RoutingTarget],
+        run_server_tools: bool,
+    ) -> Option<Result<ExecutionOutcome>> {
+        let PipelineInput::Generation(prompt) = ctx.input() else {
+            return None;
+        };
+        let upstream = PipelineUpstream {
+            pipeline: self,
+            chain,
+            ctx,
+        };
+        let router = self.router_tools(ctx, run_server_tools);
+        let outcome = match (ctx.extension::<request_mcp::Session>(), router) {
+            (Some(session), router) => {
+                request_mcp::run::run(session, router, prompt, &upstream).await
+            }
+            (None, Some((tools, tool_ctx))) => {
+                tools
+                    .run_with_provenance(prompt, &tool_ctx, &upstream)
+                    .await
+            }
+            (None, None) => return None,
+        };
+        Some(outcome.map(|outcome| (outcome.result, outcome.provider_terminal_exposed, None)))
+    }
+
+    /// [`Self::run_tool_loop`] for a streamed reply.
+    #[cfg(feature = "server-tools")]
+    async fn open_tool_stream(
+        self: &Arc<Self>,
+        ctx: &PipelineContext,
+        chain: &[RoutingTarget],
+        latest_attempt: &SharedStreamAttempt,
+        run_server_tools: bool,
+    ) -> Option<Result<StreamPartStream>> {
+        let PipelineInput::Generation(prompt) = ctx.input() else {
+            return None;
+        };
+        let turns = || {
+            Arc::new(PipelineStreamUpstream {
+                pipeline: Arc::clone(self),
+                chain: chain.to_vec(),
+                context: ctx.fork_for_prompt(prompt.as_ref().clone()),
+                latest_attempt: Arc::clone(latest_attempt),
+            })
+        };
+        let router = self.router_tools(ctx, run_server_tools);
+        Some(match (ctx.extension::<request_mcp::Session>(), router) {
+            (Some(session), router) => {
+                request_mcp::run::run_stream(session, router, prompt, turns()).await
+            }
+            (None, Some((tools, tool_ctx))) => tools.run_stream(prompt, &tool_ctx, turns()).await,
+            (None, None) => return None,
+        })
+    }
+
+    #[cfg(feature = "server-tools")]
+    fn router_tools(&self, ctx: &PipelineContext, run: bool) -> RouterTools {
+        let tools = self.server_tool_loop.clone().filter(|_| run)?;
+        Some((tools, ToolContext::from_pipeline(ctx)))
+    }
+
+    /// Take the declared MCP servers out of a request, so that nothing after
+    /// this reads or records their URLs and credentials.
+    fn take_declared_mcp(&self, req: &mut PipelineRequest) -> Result<()> {
+        let PipelineInput::Generation(prompt) = &mut req.input else {
+            return Ok(());
+        };
+        #[cfg(feature = "server-tools")]
+        if let Some(mcp) = &self.request_mcp {
+            let inbound = req.inbound_protocol.as_ref();
+            let called = req
+                .extensions
+                .get::<Arc<request_mcp::Called>>()
+                .cloned()
+                .unwrap_or_default();
+            if let Some(session) = mcp.prepare(prompt, inbound, &mut req.headers, called)? {
+                req.extensions.insert(Arc::new(session));
+                // Each turn of the loop gets the reasoning of the turns before.
+                if req.extensions.get::<Arc<Origins>>().is_none() {
+                    req.extensions.insert(Arc::new(Origins::default()));
+                }
+            }
+        }
+        // No model provider may contact an MCP server for a client.
+        if prompt.tools.iter().any(|tool| {
+            matches!(tool, bitrouter_ai::types::Tool::ProviderDefined { id, .. }
+                if matches!(id.as_str(), "openai.mcp" | "anthropic.mcp_toolset"))
+        }) {
+            return Err(BitrouterError::bad_request(
+                "MCP servers are not supported here",
+            ));
+        }
+        Ok(())
+    }
+
     async fn prepare_stream(
         self: Arc<Self>,
         req: PipelineRequest,
@@ -1362,53 +1473,33 @@ impl Pipeline {
         // merged stream becomes the "upstream" the settlement guard drains, so
         // settlement is unchanged. Otherwise the pipeline stays single-shot.
         let upstream = async {
-            match self.as_ref() {
-                #[cfg(feature = "server-tools")]
-                Self {
-                    server_tool_loop: Some(server_loop),
-                    ..
-                } if run_server_tools => {
-                    let tool_ctx = ToolContext::from_pipeline(&ctx);
-                    let upstream_impl: Arc<dyn UpstreamStream> = Arc::new(PipelineStreamUpstream {
-                        pipeline: self.clone(),
-                        chain: chain.clone(),
-                        context: ctx.fork_for_prompt(ctx.require_generation_prompt()?.clone()),
-                        latest_attempt: latest_attempt.clone(),
-                    });
-                    match server_loop
-                    .clone()
-                    .run_stream(ctx.require_generation_prompt()?, &tool_ctx, upstream_impl)
-                    .await
-                {
-                    Ok(stream) => load_stream_attempt(&latest_attempt)
-                        .map(|attempt| StreamingExecution {
-                            stream,
-                            target: attempt.target,
-                            provider_started_at: attempt.provider_started_at,
-                        })
-                        .ok_or_else(|| {
-                            BitrouterError::internal(
-                                "server-tool stream opened without a successful upstream attempt",
-                            )
-                        }),
-                    Err(error) => Err(error),
-                }
-                }
-                _ => match self.execute_stream_with_fallback(&chain, &ctx).await {
-                    Ok(execution) => {
-                        store_stream_attempt(
-                            &latest_attempt,
-                            StreamAttempt {
-                                target: execution.target.clone(),
-                                #[cfg(feature = "server-tools")]
-                                provider_started_at: execution.provider_started_at,
-                            },
-                        );
-                        Ok(execution)
-                    }
-                    Err(error) => Err(error),
-                },
+            #[cfg(feature = "server-tools")]
+            if let Some(stream) = self
+                .open_tool_stream(&ctx, &chain, &latest_attempt, run_server_tools)
+                .await
+            {
+                let stream = stream?;
+                let attempt = load_stream_attempt(&latest_attempt).ok_or_else(|| {
+                    BitrouterError::internal(
+                        "server-tool stream opened without a successful upstream attempt",
+                    )
+                })?;
+                return Ok(StreamingExecution {
+                    stream,
+                    target: attempt.target,
+                    provider_started_at: attempt.provider_started_at,
+                });
             }
+            let execution = self.execute_stream_with_fallback(&chain, &ctx).await?;
+            store_stream_attempt(
+                &latest_attempt,
+                StreamAttempt {
+                    target: execution.target.clone(),
+                    #[cfg(feature = "server-tools")]
+                    provider_started_at: execution.provider_started_at,
+                },
+            );
+            Ok(execution)
         };
         let upstream_result = if let Some(cancellation) = cancellation {
             tokio::select! {
@@ -1478,7 +1569,7 @@ impl Pipeline {
             .unwrap_or_else(|| ctx.model().to_owned());
         let messages_dialect = response_messages_dialect(&upstream.target);
         let responses_stateless = response_is_stateless(&upstream.target);
-        let reasoning_origin = super::executor::responses_ws::Origin::of(&upstream.target);
+        let reasoning_origin = super::executor::reasoning::Origin::of(&upstream.target);
         let guard = StreamSettlementGuard {
             pipeline: self.clone(),
             latest_attempt,
@@ -1569,7 +1660,11 @@ impl Pipeline {
 
     // ===== stage helpers =====
 
-    async fn prepare_entry(&self, req: PipelineRequest, streamed: bool) -> Result<PreparedEntry> {
+    async fn prepare_entry(
+        &self,
+        mut req: PipelineRequest,
+        streamed: bool,
+    ) -> Result<PreparedEntry> {
         if !self.served_operations.contains(req.input.operation()) {
             return Err(BitrouterError::bad_request(
                 "pipeline does not serve this model operation",
@@ -1589,6 +1684,7 @@ impl Pipeline {
                 "endpoint protocol does not match model operation",
             ));
         }
+        self.take_declared_mcp(&mut req)?;
         let mut ctx = PipelineContext::new(req);
         if let Some(registration) =
             ctx.extension::<crate::tenancy::execution::lifecycle::Registration>()
@@ -2301,6 +2397,11 @@ impl Pipeline {
                     {
                         hook.on_success(ctx, &result).await?;
                     }
+                    if let Some(origins) = ctx.extension::<Origins>()
+                        && let Some(generation) = result.result.generation()
+                    {
+                        origins.record_all(&generation.content, target);
+                    }
                     ctx.set_successful_target(target.clone());
                     return Ok(result);
                 }
@@ -2511,6 +2612,7 @@ impl Pipeline {
                         hooks: applicable(&self.observe_hooks, ModelOperation::Generation),
                         request_id: ctx.request_id().to_string(),
                         target: target.clone(),
+                        reasoning: ctx.extension(),
                         provider_started_at,
                         terminal: false,
                         technical_hop: technical_hop.opened(),

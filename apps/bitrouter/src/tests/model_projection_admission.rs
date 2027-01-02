@@ -123,7 +123,16 @@ fn approval_responses_need_a_native_slot_and_cannot_lose_the_reason() -> TestRes
     if let Content::ToolApprovalResponse { reason, .. } = &mut source.messages[1].content[0] {
         *reason = Some("reason-secret".into());
     }
-    refusal(&ResponsesAdapter, &source)?;
+    for (protocol, adapter) in adapters() {
+        if protocol == ApiProtocol::Responses {
+            assert_eq!(
+                adapter.render_request(&source)?["input"][1]["reason"],
+                "reason-secret"
+            );
+        } else {
+            refusal(adapter.as_ref(), &source)?;
+        }
+    }
     Ok(())
 }
 #[test]
@@ -236,7 +245,7 @@ fn provider_tool_arguments_cannot_be_silently_replaced_by_an_empty_object() -> T
 }
 
 #[test]
-fn output_only_approval_requests_need_an_explicit_replay_representation() -> TestResult {
+fn approval_requests_replay_only_on_responses() -> TestResult {
     let result=ResponsesAdapter.parse_response(json!({"output":[{"type":"mcp_approval_request","id":"approval-secret","server_label":"server-secret","name":"f","arguments":"{}"}]}))?;
     let mut source = prompt()?;
     source.messages = vec![Message {
@@ -244,12 +253,26 @@ fn output_only_approval_requests_need_an_explicit_replay_representation() -> Tes
         role: Role::Assistant,
         content: result.content,
     }];
-    for (_, adapter) in adapters() {
+    for (protocol, adapter) in adapters() {
+        if protocol == ApiProtocol::Responses {
+            let body = adapter.render_request(&source)?;
+            assert_eq!(body["input"][0]["type"], "mcp_approval_request");
+            assert_eq!(body["input"][0]["id"], "approval-secret");
+            continue;
+        }
         let report = refusal(adapter.as_ref(), &source)?;
         assert_eq!(
             report.issues[0].reason,
             bitrouter_ai::conversion::conversion_report::ConversionReason::ApprovalUnrepresentable
         );
     }
+    // Without the server, tool and arguments there is no item to replay.
+    if let Content::ToolApprovalRequest {
+        provider_metadata, ..
+    } = &mut source.messages[0].content[0]
+    {
+        provider_metadata.clear();
+    }
+    refusal(&ResponsesAdapter, &source)?;
     Ok(())
 }

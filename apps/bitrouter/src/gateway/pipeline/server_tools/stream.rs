@@ -76,7 +76,7 @@ fn native_responses_context(prompt: &Prompt) -> bool {
         || bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
 }
 
-fn cumulative_usage(
+pub(super) fn cumulative_usage(
     completed: &Usage,
     had_completed: bool,
     current: &UsageAccumulator,
@@ -97,7 +97,7 @@ fn cumulative_usage(
 
 /// Settlement gives embedded error usage precedence over accumulated stream
 /// usage. Expose the same logical total on both paths at the loop boundary.
-fn merge_error_usage(
+pub(super) fn merge_error_usage(
     error: &mut BitrouterError,
     completed: &Usage,
     had_completed: bool,
@@ -386,12 +386,11 @@ impl ServerToolLoop {
                 let mut tool_results = Vec::with_capacity(router.len());
                 let mut round_error = false;
                 for call in &router {
-                    let server_name = loop_.server_name_for(&call.name);
                     yield Ok(StreamPart::ServerToolCall {
                         id: call.id.clone(),
                         name: call.name.clone(),
                         arguments: call.arguments.clone(),
-                        server_name,
+                        server_name: None,
                         dynamic: true,
                         provider_metadata: Default::default(),
                     });
@@ -499,9 +498,6 @@ mod tests {
         }
         fn owns(&self, name: &str) -> bool {
             name == "search"
-        }
-        fn server_name(&self) -> Option<&str> {
-            Some("docs")
         }
     }
 
@@ -1307,7 +1303,7 @@ mod tests {
         assert!(
             parts
                 .iter()
-                .any(|p| matches!(p, StreamPart::ServerToolCall { name, server_name, .. } if name == "search" && server_name.as_deref() == Some("docs")))
+                .any(|p| matches!(p, StreamPart::ServerToolCall { name, .. } if name == "search"))
         );
         assert!(
             parts

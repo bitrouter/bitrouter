@@ -1,5 +1,6 @@
 //! Encrypted provider continuation registry and pipeline integration.
 
+pub(crate) mod conversation;
 pub(crate) mod owned;
 pub(crate) mod tenant;
 
@@ -2800,6 +2801,10 @@ fn decrypt_authenticated(
         .nonce
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("continuation has expired"))?;
+    decrypt(key, ciphertext, nonce, aad)
+}
+
+fn decrypt(key: &ContinuationKey, ciphertext: &str, nonce: &str, aad: &[u8]) -> Result<Vec<u8>> {
     let mut ciphertext = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(ciphertext)
         .context("continuation ciphertext is not valid base64")?;

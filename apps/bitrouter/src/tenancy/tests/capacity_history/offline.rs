@@ -276,6 +276,7 @@ async fn previous_files_schema_archive_restores_upgrades_and_retains_capacity_va
         let mut h = Harness::new(false).await?;
         h.fixture.service.shutdown().await?;
         for table in [
+            crate::db::migration::conversation_turns::TABLE,
             "managed_file_execution_inputs",
             "managed_file_chunks",
             "managed_file_operations",

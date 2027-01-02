@@ -98,8 +98,6 @@ pub enum ConversionReason {
     ApprovalUnrepresentable,
     /// A represented native continuity token would be omitted on this wire.
     NativeContinuityUnrepresentable,
-    /// A native approval response has no slot for the caller's reason.
-    ApprovalReasonUnrepresentable,
     /// This request wire omits provider-defined tool declarations.
     ProviderToolDefinitionUnrepresentable,
     /// A native provider-tool serializer would discard non-object arguments.

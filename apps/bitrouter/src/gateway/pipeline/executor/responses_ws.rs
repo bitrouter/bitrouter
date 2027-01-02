@@ -25,15 +25,15 @@ use tokio_tungstenite::tungstenite::handshake::{client::generate_key, derive_acc
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Bytes, Message};
 
+use super::reasoning::Origins;
 use super::{StreamPartStream, parse_retry_after};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::model::client::HttpTimeouts;
 use crate::gateway::pipeline::types::RoutingTarget;
 use crate::tenancy::admission::sessions::{Memory, Slot};
 use crate::tenancy::admission::upstream::Place;
-use crate::tenancy::executions::provenance;
-use bitrouter_ai::conversion::admission::{ReasoningReplay, encrypted_content};
-use bitrouter_ai::types::{ApiProtocol, FinishReason, Prompt, StreamPart, Usage};
+use bitrouter_ai::conversion::admission::encrypted_content;
+use bitrouter_ai::types::{ApiProtocol, FinishReason, StreamPart, Usage};
 
 /// Providers close a connection after 60 minutes. Stop reusing it earlier.
 const MAX_AGE: Duration = Duration::from_secs(55 * 60);
@@ -73,6 +73,8 @@ pub(crate) struct Upstream {
     /// A tenant session's share of the connection and memory limits.
     tenant: Option<Arc<Slot>>,
     state: Mutex<State>,
+    /// The reasoning that this session can replay.
+    pub(crate) reasoning: Arc<Origins>,
 }
 
 #[derive(Default)]
@@ -80,40 +82,13 @@ struct State {
     idle: HashMap<Option<String>, Connection>,
     /// Endpoints that declined WebSocket mode during this session.
     declined: HashSet<String>,
-    /// Which target produced each encrypted reasoning item of this session.
-    reasoning: HashMap<provenance::Digest, Origin>,
-}
-
-/// The provider account and model that can decrypt a response's reasoning.
-#[derive(Clone, PartialEq)]
-pub(crate) struct Origin([u8; 32]);
-
-impl Origin {
-    pub(crate) fn of(target: &RoutingTarget) -> Option<Self> {
-        (target.api_protocol == ApiProtocol::Responses).then(|| {
-            let (base, key) = (
-                target
-                    .api_base_override
-                    .as_ref()
-                    .unwrap_or(&target.api_base),
-                target.api_key_override.as_ref().unwrap_or(&target.api_key),
-            );
-            Self(fingerprint([
-                target.provider_name.as_bytes(),
-                target.service_id.as_bytes(),
-                target.account_label.as_deref().unwrap_or("").as_bytes(),
-                base.as_bytes(),
-                key.as_bytes(),
-            ]))
-        })
-    }
 }
 
 impl Upstream {
     pub(crate) fn for_tenant(slot: Arc<Slot>) -> Self {
         Self {
             tenant: Some(slot),
-            state: Mutex::default(),
+            ..Self::default()
         }
     }
 
@@ -135,17 +110,6 @@ impl Upstream {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-
-    /// Remember the origin of a completed response's encrypted reasoning.
-    pub(crate) fn record_reasoning(&self, output: &[Value], origin: &Origin) {
-        let encrypted = output
-            .iter()
-            .filter(|item| item["type"] == "reasoning")
-            .filter_map(encrypted_content);
-        self.state()
-            .reasoning
-            .extend(encrypted.map(|content| (provenance::digest(content), origin.clone())));
-    }
 }
 
 /// One turn of a WebSocket session, attached to its pipeline request.
@@ -162,20 +126,6 @@ impl Turn {
     pub(super) fn enabled(&self, target: &RoutingTarget, url: &reqwest::Url) -> bool {
         supports(target, url, self.upstream.tenant.is_some())
             && !self.upstream.state().declined.contains(url.as_str())
-    }
-
-    /// Replay encrypted reasoning only to the target that produced it in this
-    /// session, and drop what no other target could read.
-    pub(super) fn reasoning_replay(
-        &self,
-        target: &RoutingTarget,
-        prompt: &mut Prompt,
-    ) -> ReasoningReplay {
-        let origin = Origin::of(target);
-        let state = self.upstream.state();
-        let proven =
-            |content: &str| state.reasoning.get(&provenance::digest(content)) == origin.as_ref();
-        provenance::project_proven(prompt, origin.is_some().then_some(&proven)).0
     }
 
     /// Resolve a turn that has to use HTTP. `generate: false` and continuation
@@ -821,7 +771,7 @@ fn connection_key(request: &reqwest::Request, authority: &[u8]) -> [u8; 32] {
     )
 }
 
-fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; 32] {
+pub(super) fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> [u8; 32] {
     let mut hash = Sha256::new();
     for part in parts {
         hash.update((part.len() as u64).to_be_bytes());

@@ -48,6 +48,7 @@ pub(crate) trait PromptTransform: Send + Sync {
 pub struct App {
     input_counter: Option<Arc<super::input_tokens::LocalCounter>>,
     files: Option<Arc<crate::files::http::Service>>,
+    conversations: Option<super::http::conversations::Services>,
     /// Installed only by successful product assembly; never an embedding setter.
     tenancy: Option<crate::tenancy::Service>,
     language_model: Option<Arc<language_model::execution::Pipeline>>,
@@ -67,6 +68,12 @@ impl App {
             Some(service) => service.mount(router),
             None => router,
         };
+        let router = match self.conversations.clone() {
+            Some(services) => router
+                .layer(axum::Extension(services.threads))
+                .layer(axum::Extension(services.responses)),
+            None => router,
+        };
         let router = match &self.input_counter {
             Some(counter) => counter.mount(router),
             None => router,
@@ -79,6 +86,14 @@ impl App {
 
     pub(crate) fn with_files(mut self, files: Arc<crate::files::http::Service>) -> Self {
         self.files = Some(files);
+        self
+    }
+
+    pub(crate) fn with_conversations(
+        mut self,
+        services: super::http::conversations::Services,
+    ) -> Self {
+        self.conversations = Some(services);
         self
     }
 
@@ -293,6 +308,7 @@ impl AppBuilder {
         Ok(App {
             input_counter: None,
             files: None,
+            conversations: None,
             tenancy: None,
             language_model,
             mcp,

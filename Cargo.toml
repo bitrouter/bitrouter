@@ -23,7 +23,7 @@ bitrouter-sdk = { path = "crates/bitrouter-sdk", version = "1.0.0-beta.9", defau
 # Safe syscall wrappers. Used by the app's ACP runtime for `killpg(2)` and
 # native runtime process control without requiring unsafe blocks.
 rustix = { version = "1", default-features = false }
-process-wrap = { version = "10", default-features = false }
+process-wrap = { version = "11", default-features = false }
 
 # Published ACP release pair. Native ingress registers both stable v1 and draft
 # v2; the external-agent controller continues to speak v1.
@@ -142,7 +142,7 @@ schemars = "1"
 
 # MCP (sdk `mcp` feature) — official Rust MCP SDK.
 # Source: <https://github.com/modelcontextprotocol/rust-sdk>
-rmcp = { version = "3.3", default-features = false, features = [
+rmcp = { version = "3.17", default-features = false, features = [
     "client",
     "reqwest",
     "transport-streamable-http-client-reqwest",

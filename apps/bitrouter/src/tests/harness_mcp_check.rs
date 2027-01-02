@@ -114,8 +114,12 @@ async fn shared_discovery_preserves_prefix_and_headers() -> Result<(), Box<dyn s
         headers.insert("x-fixture".into(), "bounded-client".into());
     }
     let workspace = tempfile::TempDir::new()?;
-    let mut client =
-        BoundedMcpClient::connect(workspace.path(), &[server], ProtocolVersion::LATEST).await?;
+    let mut client = BoundedMcpClient::connect(
+        workspace.path(),
+        &[server],
+        ProtocolVersion::LATEST_WITH_INITIALIZE,
+    )
+    .await?;
     client.validate_catalog()?;
     assert_eq!(
         client
@@ -199,7 +203,7 @@ async fn shared_discovery_retains_catalog_and_instruction_limits()
         match BoundedMcpClient::connect(
             workspace.path(),
             &[mcp_fixture::configuration(&upstream)],
-            ProtocolVersion::LATEST,
+            ProtocolVersion::LATEST_WITH_INITIALIZE,
         )
         .await
         {

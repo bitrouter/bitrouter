@@ -32,7 +32,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::{AppState, BITROUTER_REQUEST_ID_HEADER, MAX_BODY_BYTES, MAX_INFERENCE_BODY_BYTES};
+use super::{
+    AppState, BITROUTER_REQUEST_ID_HEADER, MAX_BODY_BYTES, MAX_INFERENCE_BODY_BYTES,
+    stored_responses,
+};
 use crate::gateway::error::{BitrouterError, status_error_type};
 use crate::gateway::pipeline::execution::PreparedStreamPart;
 use crate::gateway::pipeline::executor::responses_ws::{
@@ -76,6 +79,7 @@ impl Sessions {
 pub(super) async fn upgrade(
     State(state): State<AppState>,
     Extension(sessions): Extension<Sessions>,
+    stored: Option<Extension<Arc<stored_responses::Service>>>,
     tenant: Option<Extension<Tenant>>,
     mut headers: HeaderMap,
     upgrade: std::result::Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
@@ -116,6 +120,7 @@ pub(super) async fn upgrade(
         None => (
             Backend::Local {
                 state,
+                stored: stored.map(|Extension(stored)| stored),
                 upstream: Arc::default(),
             },
             MAX_INFERENCE_BODY_BYTES,
@@ -168,6 +173,7 @@ fn trusted_origin(headers: &HeaderMap) -> bool {
 enum Backend {
     Local {
         state: AppState,
+        stored: Option<Arc<stored_responses::Service>>,
         upstream: Arc<Upstream>,
     },
     Tenant {
@@ -612,10 +618,15 @@ async fn turn(
         output: &output,
     };
     let result = match backend {
-        Backend::Local { state, upstream } => {
+        Backend::Local {
+            state,
+            stored,
+            upstream,
+        } => {
             respond(
                 state,
                 headers,
+                stored,
                 upstream,
                 create.body,
                 parent.as_deref(),
@@ -706,25 +717,38 @@ fn undecodable() -> Refusal {
 async fn respond(
     state: AppState,
     mut headers: HeaderMap,
+    stored: Option<Arc<stored_responses::Service>>,
     upstream: Arc<Upstream>,
-    create: Map<String, Value>,
+    mut create: Map<String, Value>,
     parent: Option<&History>,
     outlet: &Outlet<'_>,
 ) -> Result<(String, Option<History>)> {
+    let origins = &upstream.reasoning;
+    let mut recorder = None;
+    // The memory of this connection is enough for what is not stored.
+    if let Some(stored) = &stored
+        && (parent.is_none() || stored_responses::is_stored(&create))
+    {
+        recorder = stored.resume(&headers, &mut create, origins).await?;
+    }
     let Prepared {
         body,
         context,
         generate,
         portable,
-    } = prepare(create, parent, true)?;
+    } = prepare(create, parent.filter(|_| recorder.is_none()), true)?;
+    if let (None, Some(stored), Some(body)) = (&recorder, &stored, body.as_object()) {
+        recorder = stored.start(&headers, body, origins).await?;
+    }
     let inbound = ApiProtocol::Responses;
     super::add_inbound_protocol_hint(&mut headers, &inbound);
     let request_id = super::add_request_id_hint(&mut headers)?;
     let input = super::parse_input(&inbound, body)?;
     let (mut request, _) =
         super::pipeline_request(&state, headers, &inbound, input, &request_id, false);
+    request.extensions.insert(Arc::clone(&upstream.reasoning));
     request.extensions.insert(Arc::new(Turn {
-        upstream: upstream.clone(),
+        upstream,
         lane: outlet.lane.map(str::to_owned),
         generate,
         portable,
@@ -741,8 +765,8 @@ async fn respond(
         prepared.parts,
     )?;
     let (event, response) = outlet.forward(events).await?;
-    if let (Some(response), Some(origin)) = (&response, &origin) {
-        upstream.record_reasoning(&response.output, origin);
+    if let (Some(recorder), Some(response)) = (&recorder, &response) {
+        recorder.save_turn(&response.id, &response.output).await;
     }
     let history = context
         .zip(response)

@@ -571,9 +571,12 @@ impl Encoder {
                 // Native parts are whole values rather than block-framed events.
                 Ok(Vec::new())
             }
-            StreamPart::ServerToolCall { .. } | StreamPart::ServerToolResult { .. } => Err(
-                invalid_response("provider-executed tool has no native client call projection"),
-            ),
+            StreamPart::ServerToolCall { .. }
+            | StreamPart::ServerToolResult { .. }
+            | StreamPart::McpToolListing { .. }
+            | StreamPart::ToolApprovalRequest { .. } => Err(invalid_response(
+                "provider-executed tool has no native client call projection",
+            )),
             StreamPart::ReasoningEnd {
                 signature, native, ..
             } => {
