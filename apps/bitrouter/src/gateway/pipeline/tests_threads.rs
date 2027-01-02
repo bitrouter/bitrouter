@@ -56,8 +56,8 @@ fn chain(providers: &[&str]) -> Vec<RoutingTarget> {
         .collect()
 }
 
-fn keys(byte: u8) -> Result<ContinuationKeySource> {
-    ContinuationKey::from_bytes([byte; 32])
+fn random_keys() -> Result<ContinuationKeySource> {
+    ContinuationKey::from_bytes(rand::random())
         .map(ContinuationKeySource::fixed)
         .map_err(|error| BitrouterError::internal(error.to_string()))
 }
@@ -78,19 +78,19 @@ fn continuing(id: &str) -> serde_json::Value {
 fn route(
     request: PipelineRequest,
     chain: &mut Vec<RoutingTarget>,
-    keys: ContinuationKeySource,
+    keys: &ContinuationKeySource,
 ) -> Result<ThreadTurn> {
     let ctx = PipelineContext::new(request);
     Thread::of(ctx.require_generation_prompt()?)?
         .ok_or_else(|| BitrouterError::internal("no thread"))?
-        .route(chain, &ctx, &table(), Some(&keys))
+        .route(chain, &ctx, &table(), Some(keys))
 }
 
 /// The id of a message that `issuer` returned as `msg_native` in a new thread.
-fn issued(issuer: &RoutingTarget) -> Result<String> {
+fn issued(issuer: &RoutingTarget, keys: &ContinuationKeySource) -> Result<String> {
     let request = threaded("test-model", "u1", json!({"type": "create"}));
     let mut candidates = chain(&ROUTE);
-    let turn = route(request, &mut candidates, keys(7)?)?;
+    let turn = route(request, &mut candidates, keys)?;
     assert_eq!(candidates.len(), ROUTE.len());
     turn.message_ids(issuer)
         .ok_or_else(|| BitrouterError::internal("the target keeps no threads"))?
@@ -99,14 +99,15 @@ fn issued(issuer: &RoutingTarget) -> Result<String> {
 
 #[test]
 fn a_message_id_continues_at_the_target_that_issued_it() -> Result<()> {
-    let id = issued(&chain(&ROUTE)[1])?;
+    let keys = random_keys()?;
+    let id = issued(&chain(&ROUTE)[1], &keys)?;
     assert!(id.starts_with("msg_") && !id.contains("native"), "{id}");
 
     let mut candidates = chain(&ROUTE);
     let turn = route(
         threaded("test-model", "u1", continuing(&id)),
         &mut candidates,
-        keys(7)?,
+        &keys,
     )?;
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].provider_name, "b-provider");
@@ -124,7 +125,8 @@ fn a_message_id_continues_at_the_target_that_issued_it() -> Result<()> {
 
 #[test]
 fn a_message_id_works_nowhere_else() -> Result<()> {
-    let id = issued(&chain(&ROUTE)[1])?;
+    let (keys, other_keys) = (random_keys()?, random_keys()?);
+    let id = issued(&chain(&ROUTE)[1], &keys)?;
     let altered = format!("{}A", &id[..id.len() - 1]);
     let altered = if altered == id {
         format!("{}B", &id[..id.len() - 1])
@@ -135,30 +137,55 @@ fn a_message_id_works_nowhere_else() -> Result<()> {
         account_label: Some("other".into()),
         ..chain(&ROUTE)[1].clone()
     };
-    for (model, user, id, mut candidates, key) in [
-        ("test-model", "u2", id.as_str(), chain(&ROUTE), 7),
-        ("bitrouter/checked", "u1", &id, chain(&ROUTE), 7),
-        ("test-model", "u1", &id, chain(&ROUTE), 8),
-        ("test-model", "u1", &id, chain(&ROUTE[..1]), 7),
+    for (case, model, user, id, mut candidates, keys) in [
         (
+            "caller",
+            "test-model",
+            "u2",
+            id.as_str(),
+            chain(&ROUTE),
+            &keys,
+        ),
+        (
+            "selector",
+            "bitrouter/checked",
+            "u1",
+            &id,
+            chain(&ROUTE),
+            &keys,
+        ),
+        ("key", "test-model", "u1", &id, chain(&ROUTE), &other_keys),
+        ("route", "test-model", "u1", &id, chain(&ROUTE[..1]), &keys),
+        (
+            "account",
             "test-model",
             "u1",
             &id,
             vec![chain(&ROUTE)[0].clone(), other_account],
-            7,
+            &keys,
         ),
-        ("test-model", "u1", &altered, chain(&ROUTE), 7),
-        ("test-model", "u1", "msg_native", chain(&ROUTE), 7),
-        ("test-model", "u1", "é", chain(&ROUTE), 7),
+        (
+            "altered",
+            "test-model",
+            "u1",
+            &altered,
+            chain(&ROUTE),
+            &keys,
+        ),
+        (
+            "native",
+            "test-model",
+            "u1",
+            "msg_native",
+            chain(&ROUTE),
+            &keys,
+        ),
+        ("foreign", "test-model", "u1", "é", chain(&ROUTE), &keys),
     ] {
-        let result = route(
-            threaded(model, user, continuing(id)),
-            &mut candidates,
-            keys(key)?,
-        );
+        let result = route(threaded(model, user, continuing(id)), &mut candidates, keys);
         assert!(
             matches!(result, Err(BitrouterError::ThreadNotFound)),
-            "{model} {user} {id} {key}"
+            "{case}"
         );
     }
     Ok(())
@@ -168,14 +195,15 @@ fn a_message_id_works_nowhere_else() -> Result<()> {
 fn a_candidate_that_keeps_no_threads_gets_the_plain_conversation() -> Result<()> {
     let create = || threaded("test-model", "u1", json!({"type": "create"}));
     let plain = chain(&ROUTE)[2].clone();
-    let turn = route(create(), &mut chain(&ROUTE), keys(7)?)?;
+    let keys = random_keys()?;
+    let turn = route(create(), &mut chain(&ROUTE), &keys)?;
     let mut body = json!({"thread": {"type": "create"}, "messages": ["all"]});
     assert_eq!(turn.prepare_body(&mut body, &plain), None);
     assert_eq!(body, json!({"messages": ["all"]}));
     assert!(turn.message_ids(&plain).is_none());
 
     // As the first candidate, it means the route keeps no threads.
-    let result = route(create(), &mut vec![plain], keys(7)?);
+    let result = route(create(), &mut vec![plain], &keys);
     assert!(matches!(
         result,
         Err(BitrouterError::UpstreamBadRequest { error })
@@ -188,10 +216,11 @@ fn a_candidate_that_keeps_no_threads_gets_the_plain_conversation() -> Result<()>
 async fn a_failed_continuation_asks_for_the_full_conversation_if_another_target_could_serve_it()
 -> Result<()> {
     for (model, lost) in [("test-model", true), ("single-model", false)] {
+        let keys = random_keys()?;
         let id = {
             let mut candidates = chain(&ROUTE);
             let create = threaded(model, "u1", json!({"type": "create"}));
-            let turn = route(create, &mut candidates, keys(7)?)?;
+            let turn = route(create, &mut candidates, &keys)?;
             turn.message_ids(&candidates[0])
                 .ok_or_else(|| BitrouterError::internal("the target keeps no threads"))?
                 .public("msg_native")?
@@ -205,7 +234,7 @@ async fn a_failed_continuation_asks_for_the_full_conversation_if_another_target_
                     detail: None,
                 },
             )])))
-            .message_threads(keys(7)?);
+            .message_threads(keys);
         let pipeline = Arc::new(builder.build()?);
         let result = pipeline
             .execute(threaded(model, "u1", continuing(&id)))
@@ -230,7 +259,7 @@ async fn a_policy_cannot_choose_the_model_of_a_thread() -> Result<()> {
     builder
         .routing_table(Arc::new(NamedRoutingTable))
         .executor(Arc::new(MockExecutor::new(Vec::new())))
-        .message_threads(keys(7)?);
+        .message_threads(random_keys()?);
     let pipeline = Arc::new(builder.build()?);
     let request = threaded("bitrouter/adaptive", "u1", json!({"type": "create"}));
     let result = pipeline.execute(request).await;
