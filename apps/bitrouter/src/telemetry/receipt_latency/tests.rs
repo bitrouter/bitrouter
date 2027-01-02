@@ -33,28 +33,25 @@ fn disabled_has_no_timing_storage_or_clock_tokens() -> Result<()> {
 }
 
 #[test]
-fn strict_configuration_is_bounded_and_requires_available_metrics() -> Result<()> {
+fn configuration_is_bounded_and_requires_available_metrics() -> Result<()> {
     let mut config = crate::config::Config::default();
-    ensure!(!Config::read(&config)?.enabled);
-    config.plugins.insert(
-        "bitrouter-telemetry".into(),
-        serde_json::json!({"receipt_latency":{"enabled":false,"surprise":"secret"}}),
-    );
-    ensure!(Config::read(&config).is_err());
+    ensure!(!validated(&config)?.enabled);
     config.tenancy.enabled = true;
-    for block in [
-        serde_json::json!({"enabled":true}),
-        serde_json::json!({"enabled":false}),
-    ] {
-        config.plugins.insert("bitrouter-telemetry".into(), serde_json::json!({"otel":{"metrics":block},"receipt_latency":{"enabled":true,"correlation_id":"cohort"}}));
-        let enabled = block.get("enabled").and_then(serde_json::Value::as_bool) == Some(true);
-        ensure!(Config::read(&config).is_ok() == (crate::telemetry::OTEL_ENABLED && enabled));
+    for enabled in [true, false] {
+        config.telemetry = serde_json::from_value(serde_json::json!({
+            "otel": {"metrics": {"enabled": enabled}},
+            "receipt_latency": {"enabled": true, "correlation_id": "cohort"}
+        }))?;
+        ensure!(validated(&config).is_ok() == (crate::telemetry::OTEL_ENABLED && enabled));
     }
-    config.plugins.insert(
-        "bitrouter-telemetry".into(),
-        serde_json::json!({"receipt_latency":{"enabled":false,"correlation_id":"x".repeat(129)}}),
+    config.telemetry.otel = None;
+    ensure!(validated(&config).is_err());
+    ensure!(
+        serde_json::from_value::<ReceiptLatencyConfig>(
+            serde_json::json!({"correlation_id": "x".repeat(129)})
+        )
+        .is_err()
     );
-    ensure!(Config::read(&config).is_err());
     Ok(())
 }
 
@@ -97,7 +94,7 @@ mod enabled {
     fn exhausted_budget_and_saturation_have_reserved_final_evidence() -> Result<()> {
         let recorder = Arc::new(Capture::default());
         let sink = Sink::new(
-            &Config::default(),
+            &ReceiptLatencyConfig::default(),
             recorder.clone(),
             Arc::new(capacity::Observation::default()),
         );
@@ -122,7 +119,7 @@ mod enabled {
     #[test]
     fn selector_no_match_and_reversed_clock_cannot_manufacture_success() -> Result<()> {
         let recorder = Arc::new(Capture::default());
-        let config: Config = serde_json::from_value(
+        let config: ReceiptLatencyConfig = serde_json::from_value(
             serde_json::json!({"enabled":true,"correlation_id":"selected"}),
         )?;
         let sink = Sink::new(
@@ -146,7 +143,7 @@ mod enabled {
     fn retry_keeps_original_start_and_drop_is_never_an_ack() -> Result<()> {
         let recorder = Arc::new(Capture::default());
         let sink = Sink::new(
-            &Config::default(),
+            &ReceiptLatencyConfig::default(),
             recorder.clone(),
             Arc::new(capacity::Observation::default()),
         );
@@ -183,7 +180,7 @@ fn an_empty_selected_cohort_cannot_seal_cleanly() -> Result<()> {
         fn durable(&self, _: u64, _: Class) {}
         fn event(&self, _: &'static str, _: u64) {}
     }
-    let config: Config =
+    let config: ReceiptLatencyConfig =
         serde_json::from_value(serde_json::json!({"enabled":true,"correlation_id":"selected"}))?;
     let sink = Sink::new(
         &config,

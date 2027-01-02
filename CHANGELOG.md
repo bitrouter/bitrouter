@@ -51,6 +51,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other redirects still fail. `mcp.upstream_protocol: latest` still starts with
   `initialize`.
 
+### Changed
+
+- **Breaking:** replace the `plugins` section of `bitrouter.yaml` with typed
+  `telemetry` and `access_policy` sections. A configuration that still contains
+  `plugins` fails to load. Move `plugins.bitrouter-telemetry.telemetry` to
+  `telemetry.first_party`, its `otel` and `receipt_latency` blocks to
+  `telemetry.otel` and `telemetry.receipt_latency`, and
+  `plugins.bitrouter-policy.policy_dir` to `access_policy.dir`. Delete other
+  entries. Unknown telemetry fields are now errors, and so is enabling both
+  `telemetry.first_party` and `telemetry.otel`. A relative `access_policy.dir`
+  resolves from the configuration directory, not the working directory.
+  Environment variables do not change. `bitrouter config validate` no longer
+  returns `ignored_config`. Rust hosts use `Config::telemetry` and
+  `Config::access_policy` in place of `Config::plugins`.
+
+### Removed
+
+- **Breaking:** remove the `skills`, `agents` and `decision_model.pricing`
+  settings from `bitrouter.yaml`. The gateway checked them, and listed agent
+  names, but had no other use for them. Configurations that still contain one
+  now fail to load with an unknown field error, so delete these keys before
+  upgrading. Move custom ACP adapters to a separate file and pass it with
+  `bro acp serve --config FILE`. Rust hosts lose the `config::skills` and
+  `config::agent` modules, `DecisionPricing` and the matching struct fields.
+- **Breaking:** remove `bitrouter agents list` and the control API route
+  `GET /v1beta/control/diagnostics/agents`. They only listed names from the
+  removed `agents` setting. Use `bro acp list` to inspect ACP adapters. The
+  Control contract moves to `control/1.0.0-beta.4`. Clients require an exact
+  version, so upgrade remote CLIs, SDK clients and the server together. The SDK
+  loses `ControlClient::agents`, `Action::Agents` and the agents report types.
+
+### Security
+
+- **Breaking:** an API key bound to an access policy that is not loaded is now
+  refused with 403. Such keys previously ran with no restrictions, for example
+  when the policy file or its directory setting was missing or misspelled.
+  Before upgrading, check that every policy named by `bitrouter key sign
+  --policy` exists, or sign a new key without one.
+- **Breaking:** an access-policy file with an unknown field now fails to load.
+  A misspelled restriction such as `allowed_model` was previously ignored.
+
 ### Fixed
 
 - Messages requests keep the member order of each tool and of `output_config`.

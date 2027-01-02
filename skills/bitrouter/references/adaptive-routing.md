@@ -82,4 +82,6 @@ service activation separately requires authentication, scopes, and CAS.
 [Evaluation and explicit updates](workflow-optimization.md) describes the
 client-driven evaluation workflow. Evaluation facts and drafts never activate
 source changes automatically. ACL files are separate and use
-`bitrouter access-policy create`, then `bitrouter key sign --policy`.
+`bitrouter access-policy create`, `access_policy.dir` in `bitrouter.yaml`, then
+`bitrouter key sign --policy`. A key whose policy is not loaded gets 403. See
+[access policies](../../../docs/operations.md#limit-what-a-key-can-use).

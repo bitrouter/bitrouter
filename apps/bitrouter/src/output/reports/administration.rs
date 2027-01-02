@@ -4,7 +4,6 @@ use crate::commands::invocation;
 use crate::output::CliReport;
 use crate::output::human::{Health, Human, Table};
 use {
-    bitrouter_ai::control::administration::AgentsReport,
     bitrouter_ai::control::administration::ObserveReport,
     bitrouter_ai::control::administration::PolicyReport,
     bitrouter_ai::control::administration::PolicyView,
@@ -41,35 +40,6 @@ impl CliReport for ProvidersReport {
             "resolved via {} daemon configuration",
             self.resolved_via
         ))
-    }
-}
-
-impl CliReport for AgentsReport {
-    fn render(&self, human: &mut Human<'_>) -> std::io::Result<()> {
-        if self.skill_delivery.is_empty() {
-            human.line("Skill delivery capabilities were not reported by this daemon.")?;
-        } else {
-            human.line("Skill delivery: native activation; negotiated ACP local prompt instructions. Launcher, inference-only, transparent ACP and external MCP-origin delivery: unsupported.")?;
-        }
-        if self.agents.is_empty() {
-            human.line("(no configured or catalog agents)")?;
-        } else {
-            let mut table = Table::new(["ID", "CONFIGURED", "CATALOG", "DESCRIPTION"]);
-            for agent in &self.agents {
-                table.push([
-                    agent.id.clone(),
-                    yes_no(agent.configured).to_string(),
-                    yes_no(agent.in_catalog).to_string(),
-                    agent.description.clone(),
-                ]);
-            }
-            human.table(&table)?;
-        }
-        human.note(if self.readiness_checked {
-            "readiness was checked"
-        } else {
-            "catalog only; this read did not launch or check an agent"
-        })
     }
 }
 

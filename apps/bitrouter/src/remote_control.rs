@@ -326,7 +326,6 @@ fn control_router_with(state: ControlState, expected: ControlAuth) -> Router {
             Action::Observe => get(observe),
             Action::PolicyStatus => get(policy_status),
             Action::PolicyShow => get(policy_show),
-            Action::Agents => get(agents),
             Action::Reload => post(reload).layer(DefaultBodyLimit::max(16 * 1024)),
         };
         router = router.route(row.path, handler);
@@ -691,12 +690,6 @@ async fn observe(
     State(state): State<ControlState>,
 ) -> Result<Json<bitrouter_ai::control::administration::ObserveReport>, ControlError> {
     Ok(Json(state.administration()?.observe()))
-}
-
-async fn agents(
-    State(state): State<ControlState>,
-) -> Result<Json<bitrouter_ai::control::administration::AgentsReport>, ControlError> {
-    Ok(Json(state.administration()?.agents()))
 }
 
 async fn policy_status(

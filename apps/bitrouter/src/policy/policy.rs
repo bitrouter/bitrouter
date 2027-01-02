@@ -19,7 +19,7 @@ use crate::config::aliases::ModelAliases;
 
 /// One named policy, as loaded from a policy file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Policy {
     /// The policy id (matched against an api key's `policy_id`).
     pub id: String,

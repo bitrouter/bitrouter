@@ -131,6 +131,31 @@ async fn no_policy_bound_permits_everything() {
 }
 
 #[tokio::test]
+async fn a_bound_policy_that_is_not_loaded_denies() -> anyhow::Result<()> {
+    let other = Policy {
+        id: "other".into(),
+        ..Default::default()
+    };
+    for store in [
+        PolicyStore::new(),
+        PolicyStore::from_policies([other.clone()]),
+    ] {
+        let hook = PolicyHook::new(Arc::new(store), None);
+        let mut bound = ctx("any-model", Some("missing"));
+        let HookDecision::Deny(reason) = hook.check(&mut bound).await? else {
+            anyhow::bail!("a missing access policy must deny");
+        };
+        let error: crate::gateway::error::BitrouterError = reason.into();
+        anyhow::ensure!(error.status() == 403);
+        anyhow::ensure!(matches!(
+            hook.check_input_count(&bound).await?,
+            HookDecision::Deny(_)
+        ));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn denied_model_is_forbidden() {
     let store = Arc::new(PolicyStore::from_policies([Policy {
         id: "p1".into(),
@@ -245,11 +270,8 @@ async fn store_loads_from_yaml_dir() {
     .await
     .unwrap();
     let store = PolicyStore::load_dir(&dir).await.unwrap();
-    assert_eq!(
-        store.effective_for(&["team"]).max_spend_micro_usd,
-        Some(5000)
-    );
-    let policy = store.effective_for(&["team"]);
+    let policy = store.effective_for(&["team"]).unwrap();
+    assert_eq!(policy.max_spend_micro_usd, Some(5000));
     assert!(policy.check_model("gpt-5", &Default::default()).is_ok());
     assert!(policy.check_model("claude", &Default::default()).is_ok());
     assert!(policy.check_model("other", &Default::default()).is_err());
@@ -267,10 +289,8 @@ async fn reload_re_reads_the_policy_dir() -> anyhow::Result<()> {
     .await
     .unwrap();
     let store = PolicyStore::load_dir(&dir).await.unwrap();
-    assert_eq!(
-        store.effective_for(&["team-a"]).max_spend_micro_usd,
-        Some(5000)
-    );
+    let spend = |id: &str| store.effective_for(&[id]).map(|p| p.max_spend_micro_usd);
+    assert_eq!(spend("team-a"), Some(Some(5000)));
 
     // Add a second policy file and drop the first.
     tokio::fs::remove_file(dir.join("a.yaml")).await.unwrap();
@@ -286,11 +306,8 @@ async fn reload_re_reads_the_policy_dir() -> anyhow::Result<()> {
         .await?
         .ok_or_else(|| anyhow::anyhow!("missing configured policy source"))?;
     store.commit_prepared(prepared)?;
-    assert_eq!(store.effective_for(&["team-a"]).max_spend_micro_usd, None);
-    assert_eq!(
-        store.effective_for(&["team-b"]).max_spend_micro_usd,
-        Some(9000)
-    );
+    assert_eq!(spend("team-a"), None);
+    assert_eq!(spend("team-b"), Some(Some(9000)));
     let _ = tokio::fs::remove_dir_all(&dir).await;
     Ok(())
 }

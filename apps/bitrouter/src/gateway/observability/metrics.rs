@@ -3,7 +3,7 @@
 //! This is a *pull*-shaped seam: the HTTP server needs to render Prometheus
 //! text without knowing where the counters come from. The accumulator side is
 //! deployment-specific; the OSS binary pushes
-//! metrics over OTLP through `bitrouter-telemetry` and mounts a stub renderer
+//! metrics over OTLP through `crate::telemetry` and mounts a stub renderer
 //! that serves a migration banner. A deployment that still wants a pull-based
 //! endpoint registers its own
 //! [`ObserveHook`](crate::gateway::pipeline::hooks::ObserveHook) and points this trait

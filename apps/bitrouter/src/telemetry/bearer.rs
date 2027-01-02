@@ -2,7 +2,7 @@
 //!
 //! The exporter authenticates an OTLP/HTTP export with an
 //! `Authorization: Bearer <token>` header. A *static* header (see
-//! [`crate::telemetry::config::OtelConfig::bearer_token`]) suffices for a long-lived
+//! [`crate::config::telemetry::otel::OtelConfig::bearer_token`]) suffices for a long-lived
 //! collector key, but an account-attributed export uses a short-lived access
 //! token that must be refreshed over the daemon's lifetime. This trait lets the
 //! transport resolve a *fresh* bearer on every export without this crate taking

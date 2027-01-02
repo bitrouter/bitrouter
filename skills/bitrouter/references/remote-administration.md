@@ -392,7 +392,7 @@ or `--socket`. Authentication, capability, and transport errors never fall back
 to the client's router configuration or database.
 
 Capabilities determine what the selected server can answer. The client requires
-the supported `control/1.0.0-beta.3` discovery version and validates action shapes;
+the supported `control/1.0.0-beta.4` discovery version and validates action shapes;
 an older unversioned Control server requires a matching client or a server upgrade.
 Upgrading a client does not enable actions the server does not advertise. Remote ACP and native harness execution remain
 unavailable. Agent checks, MCP diagnostics, login, config editing, and service
@@ -403,7 +403,6 @@ start/stop/restart continue to require host-local execution.
 ```console
 bitrouter --context workstation providers list
 bitrouter --context workstation observe status
-bitrouter --context workstation agents list
 bitrouter --context workstation policy status
 bitrouter --context workstation policy show production --view active
 bitrouter --context workstation policy status --view disk

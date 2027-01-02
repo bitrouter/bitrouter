@@ -78,9 +78,10 @@ use crate::gateway::pipeline::server_tools::web_search::toolset::WebSearchToolse
 use crate::gateway::providers::auth::AuthAppliers;
 use bitrouter_ai::types::OperationScope;
 
+use crate::config::telemetry::otel::{ContentCaptureMode, MetricsConfig, OtelConfig};
+use crate::config::telemetry::{FirstPartyConfig, TelemetryAttribution, TelemetryLevel};
 use crate::gateway::observability::metrics::MetricsRenderer;
 use crate::telemetry::OTEL_ENABLED;
-use crate::telemetry::config::{ContentCaptureMode, MetricsConfig, OtelConfig};
 #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
 use crate::telemetry::exporter::{OtelExporter, OtelObserveHook};
 
@@ -160,8 +161,8 @@ pub struct Assembled {
     /// would be dropped.
     pub otel_init_error: Option<String>,
     /// Startup diagnostics for ignored configuration or inactive registrations:
-    /// an unrecognised `plugins.<id>` block, a renamed environment variable,
-    /// or a compiled capability that configuration does not declare.
+    /// a renamed environment variable, or a compiled capability that
+    /// configuration does not declare.
     ///
     /// Carried out rather than logged in place, for the same reason as
     /// [`Self::otel_init_error`]: on the `serve` path assembly runs *before*
@@ -241,25 +242,8 @@ pub(crate) fn otel_status(exporter: &OtelExporter) -> ObserveStatusPayload {
     }
 }
 
-/// Every `plugins.<id>` key this binary reads.
-///
-/// `Config::plugins` is an unvalidated `HashMap<String, Value>` and
-/// `dist/schema/bitrouter.config.schema.json` declares it
-/// `additionalProperties: true`, so **an unrecognised id is silently
-/// ignored**. Report unknown IDs so operators can correct typos. The retired
-/// `bitrouter-guardrails` ID still fails validation explicitly.
-///
-/// This list is derived from the call sites by
-/// `known_plugin_ids_cover_every_reader`, which scans this file's own source.
-/// Adding a reader without adding it here fails that test — the list cannot
-/// silently drift, which matters because a *missing* id is worse than no guard
-/// at all: the daemon would warn, on every start, about a plugin it reads.
-pub(crate) const KNOWN_PLUGIN_IDS: &[&str] = &["bitrouter-policy", "bitrouter-telemetry"];
-
-/// Reject removed built-in configuration before activating the default host.
-///
-/// Every configured key must describe an available host capability, including
-/// empty and null values. Request checks require explicit router bindings.
+/// Reject configuration that this host cannot honor before activating it.
+/// Request checks require explicit router bindings.
 pub(crate) fn validate_host_configuration(config: &Config) -> Result<()> {
     validate_host_configuration_inner(config, true)
 }
@@ -271,7 +255,7 @@ fn validate_host_configuration_inner(config: &Config, resolve_telemetry: bool) -
         !config.files.enabled || !config.database.url.starts_with("mysql:"),
         "Files requires SQLite or PostgreSQL"
     );
-    crate::telemetry::receipt_latency::Config::read(config)?;
+    crate::telemetry::receipt_latency::validated(config)?;
     crate::db::validate_backend_availability(&config.database.url)?;
     let tools = &config.server_tools;
     anyhow::ensure!(
@@ -291,10 +275,6 @@ fn validate_host_configuration_inner(config: &Config, resolve_telemetry: bool) -
     if resolve_telemetry {
         validate_telemetry_availability(config)?;
     }
-    anyhow::ensure!(
-        !config.plugins.contains_key("bitrouter-guardrails"),
-        "unknown field `bitrouter-guardrails` in `plugins`"
-    );
     Ok(())
 }
 
@@ -307,17 +287,6 @@ pub(crate) fn validate_telemetry_availability(config: &Config) -> Result<()> {
     }
     Ok(())
 }
-
-/// Sub-keys that were removed, and the block they sat under. Reported for the
-/// same reason as [`RENAMED_ENV_VARS`]: the guard below is id-level, so a
-/// migration that renames the *block* correctly and carries a dead sub-key
-/// with it would otherwise be silent — and that is the natural migration, since
-/// the id-level warning tells an operator to rename and nothing more.
-const REMOVED_PLUGIN_SUBKEYS: &[(&str, &str, &str)] = &[(
-    "bitrouter-telemetry",
-    "otlp_endpoint",
-    "removed with the `plugins.bitrouter-observe` rename; use `otel: { endpoint: … }`",
-)];
 
 /// `BITROUTER_*` environment variables that were renamed, and what to.
 ///
@@ -353,66 +322,6 @@ const RENAMED_ENV_VARS: &[(&str, &str)] = &[
         "BITROUTER_TELEMETRY_CONTENT_ATTR_MAX_BYTES",
     ),
 ];
-
-/// The `plugins.*` keys in `config` that this binary does not read, sorted.
-///
-/// Pure so `bitrouter config validate` can report the same set the daemon
-/// warns about, without building an `App`.
-pub(crate) fn unknown_plugin_ids(config: &Config) -> Vec<String> {
-    let mut unknown: Vec<String> = config
-        .plugins
-        .keys()
-        .filter(|id| !KNOWN_PLUGIN_IDS.contains(&id.as_str()))
-        .cloned()
-        .collect();
-    unknown.sort();
-    unknown
-}
-
-/// Everything this binary read but will not act on, as operator-facing lines.
-///
-/// Collected during assembly so it covers every daemon start rather
-/// than only `bitrouter config validate` — validation is opt-in and the daemon
-/// always runs, which is the wrong way round for a failure this quiet. The
-/// caller emits them; see [`Assembled::ignored_config`] for why.
-///
-/// `bitrouter config validate` reports the same set from a
-/// file it may never run against — see [`ignored_config_warnings`] for why the
-/// environment half is split off.
-pub(crate) fn ignored_config_file_warnings(config: &Config) -> Vec<String> {
-    let known = KNOWN_PLUGIN_IDS.join(", ");
-    unknown_plugin_ids(config)
-        .into_iter()
-        .map(|id| {
-            format!("plugins.{id} is not read by this binary and is ignored; known ids: {known}")
-        })
-        .chain(REMOVED_PLUGIN_SUBKEYS.iter().filter_map(|(id, key, note)| {
-            config
-                .plugins
-                .get(*id)
-                .and_then(|block| block.get(*key))
-                .map(|_| format!("plugins.{id}.{key} is ignored — {note}"))
-        }))
-        .collect()
-}
-
-/// [`ignored_config_file_warnings`] plus the environment ones.
-///
-/// The split is what `bitrouter config validate` needs: it validates a *file*,
-/// possibly one belonging to another machine, so reporting this process's
-/// environment there would be noise at best and misleading at worst. Every
-/// runtime surface wants both.
-///
-/// Command entry points also report these warnings before assembly, whether
-/// or not an exporter is compiled in.
-pub(crate) fn ignored_config_warnings(config: &Config) -> Vec<String> {
-    ignored_config_file_warnings(config)
-        .into_iter()
-        .chain(renamed_env_warnings(|name| {
-            std::env::var_os(name).is_some()
-        }))
-        .collect()
-}
 
 /// One message per [`RENAMED_ENV_VARS`] entry whose **old** name is set and
 /// whose new name is not.
@@ -480,7 +389,7 @@ async fn assemble_app(
     let config = &effective_config;
     validate_host_configuration(config)?;
     config.validate_router_config()?;
-    let receipt_observation_config = crate::telemetry::receipt_latency::Config::read(config)?;
+    let receipt_observation_config = crate::telemetry::receipt_latency::validated(config)?;
     let decision_runtime = config
         .decision_model
         .as_ref()
@@ -498,7 +407,6 @@ async fn assemble_app(
                 model: decision.model.clone(),
                 executor: Arc::new(executor),
                 policy: decision.policy.clone(),
-                pricing: decision.pricing.clone(),
             })
         })
         .transpose()?;
@@ -507,7 +415,7 @@ async fn assemble_app(
         .filter(|id| !config.checkers.contains_key(*id))
         .collect::<Vec<_>>();
     inactive.sort();
-    let mut ignored_config = ignored_config_warnings(config);
+    let mut ignored_config = renamed_env_warnings(|name| std::env::var_os(name).is_some());
     ignored_config.extend(inactive.into_iter().map(|id| {
         format!("request-check registration '{id}' is inactive: no checkers.{id} declaration")
     }));
@@ -679,7 +587,7 @@ async fn assemble_app(
             .and_then(ContinuationRegistry::sqlite_writer),
     );
     let pricing_for_recorder = pricing.clone();
-    let policy_store: Arc<PolicyStore> = Arc::new(load_policy_store(config).await?);
+    let policy_store: Arc<PolicyStore> = Arc::new(load_policy_store(config, config_path).await?);
     let policy_store_for_reload = policy_store.clone();
 
     // Metrics are now pushed via OTLP, not pulled from /metrics
@@ -720,7 +628,7 @@ async fn assemble_app(
                             tracing::warn!(
                                 "telemetry: attribution=account but no saved account credential \
                                  is available — exporting anonymously; configure \
-                                 plugins.bitrouter-telemetry.telemetry.bearer_token \
+                                 telemetry.first_party.bearer_token \
                                  or BITROUTER_TELEMETRY_TOKEN for explicit exporter authentication"
                             );
                         }
@@ -755,7 +663,7 @@ async fn assemble_app(
         otel_exporter
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("receipt latency exporter initialization failed"))?
-            .receipt_observer(&receipt_observation_config)?
+            .receipt_observer(receipt_observation_config)?
     } else {
         crate::telemetry::receipt_latency::Sink::default()
     };
@@ -1838,19 +1746,21 @@ providers:
     }
 }
 
-/// Load the `PolicyStore` from `plugins.bitrouter-policy.policy_dir`, if set.
-async fn load_policy_store(config: &Config) -> Result<PolicyStore> {
-    let dir = config
-        .plugins
-        .get("bitrouter-policy")
-        .and_then(|c| c.get("policy_dir"))
-        .and_then(|v| v.as_str());
-    match dir {
-        Some(dir) => PolicyStore::load_dir(dir)
-            .await
-            .with_context(|| format!("loading policies from {dir}")),
-        None => Ok(PolicyStore::new()),
-    }
+/// Load the `PolicyStore` from `access_policy.dir`, if set.
+async fn load_policy_store(
+    config: &Config,
+    config_path: Option<&std::path::Path>,
+) -> Result<PolicyStore> {
+    let Some(dir) = config.access_policy.dir.as_deref() else {
+        return Ok(PolicyStore::new());
+    };
+    let dir = config_path.map_or_else(
+        || dir.to_path_buf(),
+        |path| crate::policy_source::beside_config(path, dir),
+    );
+    PolicyStore::load_dir(&dir)
+        .await
+        .with_context(|| format!("loading access policies from {}", dir.display()))
 }
 
 /// Empty metrics renderer for /metrics endpoint compatibility.
@@ -1860,7 +1770,7 @@ struct EmptyMetricsRenderer;
 impl MetricsRenderer for EmptyMetricsRenderer {
     fn render(&self) -> String {
         "# Prometheus metrics have been removed in favor of OpenTelemetry.\n".to_string()
-            + "# Configure OTLP export via plugins.bitrouter-telemetry.otel\n"
+            + "# Configure OTLP export via telemetry.otel\n"
     }
 }
 
@@ -1907,9 +1817,8 @@ fn require_otel_transport(source: &str) -> Result<()> {
 /// Build OpenTelemetry configuration from the app config. Returns `None` when
 /// neither YAML nor env vars opt the exporter in.
 ///
-/// Precedence: env vars > `plugins.bitrouter-telemetry.telemetry` (the
-/// first-party opt-in) > `plugins.bitrouter-telemetry.otel` > an
-/// `OTEL_EXPORTER_OTLP_ENDPOINT`-only opt-in.
+/// `telemetry.first_party` and `telemetry.otel` are exclusive. Without either,
+/// `OTEL_EXPORTER_OTLP_ENDPOINT` alone opts in.
 ///
 /// The installation-ID resolver runs only after a supported first-party opt-in
 /// is selected. Preflight supplies a side-effect-free resolver. Account bearer
@@ -1918,55 +1827,35 @@ fn build_otel_config(
     config: &Config,
     install_id: impl FnOnce() -> Option<String>,
 ) -> Result<Option<(OtelConfig, BearerPlan)>> {
-    // Named for the extension that reads it.
-    // It was `bitrouter-observe` until the OTLP renderer moved out of the SDK;
-    // the rename is safe to have made because `ignored_config_warnings` reports an
-    // unread `plugins.<id>` block on every daemon start, so a stale key is
-    // loud rather than silent. See `specs/behavior/gateway/observability.md`.
-    let telemetry = config.plugins.get("bitrouter-telemetry");
-
     // Env-var overrides are *not* applied here — `OtelExporter::new` runs
     // `with_env_overrides` on whatever config it is handed, so the
     // env > YAML precedence holds for every path below without this
     // function having to re-apply it.
 
-    // 0. First-party telemetry opt-in. `plugins.bitrouter-telemetry.telemetry`
-    //    is a convenience wrapper over the `otel` block: when `enabled`, it
-    //    points the exporter at BitRouter's first-party telemetry endpoint and
-    //    selects the capture level. OFF by default — an absent or
-    //    `enabled: false` block leaves telemetry disabled. A malformed block is
-    //    a hard error (the operator explicitly opted in).
-    if let Some(tel_value) = telemetry.and_then(|c| c.get("telemetry")) {
-        let opt_in = serde_json::from_value::<TelemetryOptIn>(tel_value.clone())
-            .context("plugins.bitrouter-telemetry.telemetry failed to parse")?;
-        if opt_in.enabled {
-            require_otel_transport("plugins.bitrouter-telemetry.telemetry.enabled")?;
-            // Decide the live-bearer plan from attribution + whether an explicit
-            // static token is present. The account bearer is NOT snapshotted
-            // here anymore — when no explicit token is set and attribution is
-            // auto/account, the HTTP call site builds a live source that
-            // refreshes per export. `build_telemetry_otel_config` resolves the
-            // explicit token itself into the static `bearer_token`.
-            let has_explicit =
-                opt_in.bearer_token.is_some() || std::env::var("BITROUTER_TELEMETRY_TOKEN").is_ok();
-            let bearer_plan = telemetry_bearer_plan(opt_in.attribution, has_explicit);
-            let cfg = build_telemetry_otel_config(opt_in, install_id());
-            return Ok(Some((cfg, bearer_plan)));
-        }
+    // First-party opt-in: point the exporter at BitRouter's telemetry endpoint
+    // and select the capture level.
+    let first_party = &config.telemetry.first_party;
+    if first_party.enabled {
+        require_otel_transport("telemetry.first_party.enabled")?;
+        // Decide the live-bearer plan from attribution + whether an explicit
+        // static token is present. The account bearer is NOT snapshotted
+        // here anymore — when no explicit token is set and attribution is
+        // auto/account, the HTTP call site builds a live source that
+        // refreshes per export. `build_telemetry_otel_config` resolves the
+        // explicit token itself into the static `bearer_token`.
+        let has_explicit = first_party.bearer_token.is_some()
+            || std::env::var("BITROUTER_TELEMETRY_TOKEN").is_ok();
+        let bearer_plan = telemetry_bearer_plan(first_party.attribution, has_explicit);
+        let cfg = build_telemetry_otel_config(first_party.clone(), install_id());
+        return Ok(Some((cfg, bearer_plan)));
     }
 
-    // 1. New nested `otel: { … }` block. A malformed block is a hard error:
-    //    the operator explicitly opted in, so silently falling back to the
-    //    environment-only path would hide their mistake and start the
-    //    exporter with a config they never asked for.
-    if let Some(otel_value) = telemetry.and_then(|c| c.get("otel")) {
-        let cfg = serde_json::from_value::<OtelConfig>(otel_value.clone())
-            .context("plugins.bitrouter-telemetry.otel failed to parse")?;
-        require_otel_transport("plugins.bitrouter-telemetry.otel")?;
-        return Ok(Some((cfg, BearerPlan::StaticOnly)));
+    if let Some(otel) = &config.telemetry.otel {
+        require_otel_transport("telemetry.otel")?;
+        return Ok(Some((otel.clone(), BearerPlan::StaticOnly)));
     }
 
-    // 2. Env-var-only opt-in.
+    // Env-var-only opt-in.
     if std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").is_ok() {
         require_otel_transport("OTEL_EXPORTER_OTLP_ENDPOINT")?;
         return Ok(Some((OtelConfig::default(), BearerPlan::StaticOnly)));
@@ -2027,7 +1916,7 @@ fn grpc_account_warning(config: &OtelConfig, bearer_plan: BearerPlan) -> Option<
     } else {
         Some(
             "telemetry: attribution=account requires static Authorization credentials for \
-             OTLP/gRPC; configure telemetry.bearer_token, BITROUTER_TELEMETRY_TOKEN, or \
+             OTLP/gRPC; configure telemetry.first_party.bearer_token, BITROUTER_TELEMETRY_TOKEN, or \
              OTEL_EXPORTER_OTLP_HEADERS; the signed-in session is HTTP-only",
         )
     }
@@ -2036,57 +1925,6 @@ fn grpc_account_warning(config: &OtelConfig, bearer_plan: BearerPlan) -> Option<
 /// BitRouter's first-party telemetry endpoint. A neutral, overridable default
 /// used when the telemetry opt-in is enabled without an explicit `endpoint`.
 pub(crate) const DEFAULT_TELEMETRY_ENDPOINT: &str = "https://telemetry.bitrouter.ai";
-
-/// Capture level for the telemetry opt-in. `Metadata` exports spans without
-/// message bodies; `Full` additionally includes request + response content.
-#[derive(Debug, Clone, Copy, serde::Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum TelemetryLevel {
-    #[default]
-    Metadata,
-    Full,
-}
-
-/// How an enabled telemetry export attributes itself.
-#[derive(Debug, Clone, Copy, serde::Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum TelemetryAttribution {
-    /// Account-attributed when explicit Authorization credentials are available,
-    /// or with OTLP/HTTP when saved account credentials are available; anonymous
-    /// otherwise. Signing in upgrades HTTP attribution without a config change.
-    #[default]
-    Auto,
-    /// Request account attribution: use explicit Authorization credentials or,
-    /// with OTLP/HTTP, the signed-in session. gRPC requires static credentials.
-    /// If none are available, export still proceeds anonymously with a warning;
-    /// missing attribution must not drop telemetry.
-    Account,
-    /// Always anonymous — never attach a bearer, even when signed in or a
-    /// `bearer_token` is configured. The opt-out for users who want telemetry
-    /// without tying it to their account.
-    Anonymous,
-}
-
-/// The `plugins.bitrouter-telemetry.telemetry` opt-in block — a thin wrapper over
-/// [`OtelConfig`] that defaults the endpoint and selects a capture level. Off
-/// by default; nothing is exported unless `enabled` is `true`.
-#[derive(Debug, Clone, serde::Deserialize, Default)]
-#[serde(default)]
-struct TelemetryOptIn {
-    /// Off by default; nothing is exported unless this is `true`.
-    enabled: bool,
-    /// Override the default first-party endpoint.
-    endpoint: Option<String>,
-    /// Capture level (`metadata` | `full`).
-    level: TelemetryLevel,
-    /// Optional bearer token authenticating the export to an account. Falls
-    /// back to the `BITROUTER_TELEMETRY_TOKEN` env var when unset.
-    bearer_token: Option<String>,
-    /// How to attribute the export: `auto` (default — account when signed in,
-    /// else anonymous), `account` (require the account), or `anonymous` (force
-    /// anonymous even when signed in).
-    attribution: TelemetryAttribution,
-}
 
 /// Ensure an OTLP/HTTP endpoint targets the per-signal **traces** path.
 ///
@@ -2105,7 +1943,7 @@ fn otlp_traces_endpoint(endpoint: &str) -> String {
     }
 }
 
-/// Turn an enabled [`TelemetryOptIn`] into an [`OtelConfig`]: point at the
+/// Turn an enabled [`FirstPartyConfig`] into an [`OtelConfig`]: point at the
 /// (default or overridden) traces endpoint, map the level onto a content-capture
 /// mode, attach the EXPLICIT bearer (config or `BITROUTER_TELEMETRY_TOKEN`), and
 /// stamp the stable anonymous install id so exports can be attributed without an
@@ -2119,7 +1957,7 @@ fn otlp_traces_endpoint(endpoint: &str) -> String {
 ///
 /// Telemetry is **traces-only**: metrics export is disabled so the opt-in never
 /// POSTs a metrics payload to a traces ingest.
-fn build_telemetry_otel_config(opt_in: TelemetryOptIn, install_id: Option<String>) -> OtelConfig {
+fn build_telemetry_otel_config(opt_in: FirstPartyConfig, install_id: Option<String>) -> OtelConfig {
     let content_capture = match opt_in.level {
         TelemetryLevel::Metadata => ContentCaptureMode::Off,
         TelemetryLevel::Full => ContentCaptureMode::Full,
@@ -2173,7 +2011,7 @@ mod telemetry_opt_in_tests {
 
     #[test]
     fn opt_in_full_uses_default_traces_endpoint_metrics_off_and_stamps_install_id() {
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2201,7 +2039,7 @@ mod telemetry_opt_in_tests {
 
     #[test]
     fn opt_in_metadata_honors_endpoint_override_and_no_install_id() {
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: Some("https://otel.example".to_string()),
             level: TelemetryLevel::Metadata,
@@ -2218,7 +2056,7 @@ mod telemetry_opt_in_tests {
 
     #[test]
     fn build_config_sets_lib_resource_attribute() {
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2261,27 +2099,27 @@ mod telemetry_opt_in_tests {
 
     #[test]
     fn opt_in_parses_and_defaults_off() {
-        let opt_in: TelemetryOptIn =
+        let opt_in: FirstPartyConfig =
             serde_json::from_value(serde_json::json!({"enabled": true, "level": "full"})).unwrap();
         assert!(opt_in.enabled);
         assert_eq!(opt_in.level, TelemetryLevel::Full);
 
-        let empty: TelemetryOptIn = serde_json::from_value(serde_json::json!({})).unwrap();
+        let empty: FirstPartyConfig = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!empty.enabled);
         assert_eq!(empty.level, TelemetryLevel::Metadata);
     }
 
     #[test]
     fn attribution_defaults_to_auto_and_parses_variants() {
-        let auto: TelemetryOptIn =
+        let auto: FirstPartyConfig =
             serde_json::from_value(serde_json::json!({"enabled": true})).unwrap();
         assert_eq!(auto.attribution, TelemetryAttribution::Auto);
-        let anon: TelemetryOptIn = serde_json::from_value(
+        let anon: FirstPartyConfig = serde_json::from_value(
             serde_json::json!({"enabled": true, "attribution": "anonymous"}),
         )
         .unwrap();
         assert_eq!(anon.attribution, TelemetryAttribution::Anonymous);
-        let acct: TelemetryOptIn =
+        let acct: FirstPartyConfig =
             serde_json::from_value(serde_json::json!({"enabled": true, "attribution": "account"}))
                 .unwrap();
         assert_eq!(acct.attribution, TelemetryAttribution::Account);
@@ -2403,12 +2241,12 @@ mod telemetry_opt_in_tests {
                 "registry": { "enabled": false },
                 "server": { "listen": occupied.local_addr()?.to_string(), "log_level": "warn" },
                 "database": { "url": "sqlite::memory:" },
-                "plugins": { "bitrouter-telemetry": { "telemetry": {
+                "telemetry": { "first_party": {
                     "enabled": true,
                     "endpoint": "http://127.0.0.1:1",
                     "attribution": attribution,
                     "bearer_token": token
-                } } }
+                } }
             });
             std::fs::write(&config_path, serde_json::to_vec(&config)?)?;
             // Reuse the real host child: it installs tracing, emits startup
@@ -2466,7 +2304,7 @@ mod telemetry_opt_in_tests {
         // With no explicit `bearer_token` and no env token, the static bearer is
         // unset — the account bearer is now a live source attached at the call
         // site, never baked into the config here.
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2481,7 +2319,7 @@ mod telemetry_opt_in_tests {
     fn build_config_anonymous_drops_explicit_bearer() {
         // An explicit token is present, yet `anonymous` must export with no
         // bearer — the opt-out guarantee.
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2496,7 +2334,7 @@ mod telemetry_opt_in_tests {
     fn build_config_explicit_token_lands_as_static_bearer() {
         // An operator-set `bearer_token` lands in the static `OtelConfig`
         // bearer (the static-header path), under auto.
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2513,7 +2351,7 @@ mod telemetry_opt_in_tests {
         // config (best-effort) — with no static bearer. The live source (and
         // its warn-when-unmet) is decided by `telemetry_bearer_plan` + the call
         // site, not here.
-        let opt_in = TelemetryOptIn {
+        let opt_in = FirstPartyConfig {
             enabled: true,
             endpoint: None,
             level: TelemetryLevel::Full,
@@ -2575,26 +2413,22 @@ mod otel_config_tests {
     use super::BearerPlan;
     use super::{Config, build_otel_config};
 
-    /// Build a `Config` carrying a single `bitrouter-telemetry` plugin value.
     /// Constructed directly (no YAML round-trip) so the test never touches
     /// the process environment that `build_otel_config`'s env-only path
     /// would read.
-    fn config_with_telemetry(telemetry: serde_json::Value) -> Config {
-        let mut config = Config::default();
-        config
-            .plugins
-            .insert("bitrouter-telemetry".to_string(), telemetry);
-        config
+    fn config_with_telemetry(telemetry: serde_json::Value) -> serde_json::Result<Config> {
+        Ok(Config {
+            telemetry: serde_json::from_value(telemetry)?,
+            ..Config::default()
+        })
     }
 
     #[test]
     fn first_party_activation_checks_transport_before_resolving_installation() -> anyhow::Result<()>
     {
         let config = config_with_telemetry(serde_json::json!({
-            "telemetry": { "enabled": true, "attribution": "anonymous" },
-            // The first-party opt-in wins; this lower-priority block is not read.
-            "otel": { "sampler": "not_a_real_sampler" }
-        }));
+            "first_party": { "enabled": true, "attribution": "anonymous" }
+        }))?;
         let resolutions = std::cell::Cell::new(0);
         let result = build_otel_config(&config, || {
             resolutions.set(resolutions.get() + 1);
@@ -2612,11 +2446,7 @@ mod otel_config_tests {
             let error = result
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("unavailable export was accepted"))?;
-            assert!(
-                error
-                    .to_string()
-                    .contains("plugins.bitrouter-telemetry.telemetry.enabled")
-            );
+            assert!(error.to_string().contains("telemetry.first_party.enabled"));
             assert!(error.to_string().contains("otel-http or otel-grpc"));
             assert_eq!(resolutions.get(), 0);
         }
@@ -2627,30 +2457,17 @@ mod otel_config_tests {
     #[test]
     fn disabled_first_party_block_does_not_hide_generic_export() -> anyhow::Result<()> {
         let config = config_with_telemetry(serde_json::json!({
-            "telemetry": { "enabled": false },
+            "first_party": { "enabled": false },
             "otel": { "endpoint": "http://collector:4318", "bearer_token": "private-token" }
-        }));
+        }))?;
         let error = super::validate_host_configuration(&config)
             .err()
             .ok_or_else(|| anyhow::anyhow!("generic export opt-in was ignored"))?;
         let message = error.to_string();
-        assert!(message.contains("plugins.bitrouter-telemetry.otel"));
+        assert!(message.contains("telemetry.otel"));
         assert!(message.contains("otel-http or otel-grpc"));
         assert!(!message.contains("private-token"));
         Ok(())
-    }
-
-    #[test]
-    fn malformed_otel_block_is_a_hard_error() {
-        // `sampler` is a closed enum — an unknown variant fails to parse.
-        // An explicit opt-in must surface that, not silently fall through.
-        let config = config_with_telemetry(serde_json::json!({
-            "otel": { "sampler": "not_a_real_sampler" }
-        }));
-        assert!(
-            build_otel_config(&config, || None).is_err(),
-            "a malformed otel block must be a hard error",
-        );
     }
 
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -2658,62 +2475,13 @@ mod otel_config_tests {
     fn valid_otel_block_parses() -> anyhow::Result<()> {
         let config = config_with_telemetry(serde_json::json!({
             "otel": { "endpoint": "http://collector:4318" }
-        }));
+        }))?;
         let (config, bearer_plan) = build_otel_config(&config, || None)?
             .ok_or_else(|| anyhow::anyhow!("valid otel block must select an exporter"))?;
         assert_eq!(config.endpoint, "http://collector:4318");
         // The generic `otel` block never reads the credential store.
         assert_eq!(bearer_plan, BearerPlan::StaticOnly);
         Ok(())
-    }
-
-    #[test]
-    fn unsupported_flat_otlp_endpoint_does_not_enable_export() {
-        // Only the nested `otel` configuration can explicitly enable export.
-        let config = config_with_telemetry(serde_json::json!({
-            "otlp_endpoint": "http://legacy:4318"
-        }));
-        assert!(
-            build_otel_config(&config, || None)
-                .expect("an unknown sub-key is not an error")
-                .is_none(),
-            "unknown otlp_endpoint must not wire an exporter"
-        );
-    }
-
-    #[test]
-    fn the_old_plugin_id_is_reported_rather_than_read() {
-        // The rename's whole safety argument: a stale `plugins.bitrouter-observe`
-        // block wires nothing, and `unknown_plugin_ids` is what makes that
-        // audible instead of silent.
-        let mut config = Config::default();
-        config.plugins.insert(
-            "bitrouter-observe".to_string(),
-            serde_json::json!({ "otel": { "endpoint": "http://collector:4318" } }),
-        );
-        assert!(
-            build_otel_config(&config, || None)
-                .expect("an unread plugin block is not an error")
-                .is_none()
-        );
-        assert_eq!(
-            super::unknown_plugin_ids(&config),
-            vec!["bitrouter-observe".to_string()]
-        );
-    }
-
-    #[test]
-    fn a_typoed_guardrails_id_is_reported() {
-        // Only the exact retired spelling fails validation. A typo must still be reported.
-        let mut config = Config::default();
-        config.plugins.insert(
-            "bitrouter-guardrail".to_string(),
-            serde_json::json!({ "custom_patterns": [] }),
-        );
-        assert_eq!(
-            super::unknown_plugin_ids(&config),
-            vec!["bitrouter-guardrail".to_string()]
-        );
     }
 
     #[test]
@@ -2739,74 +2507,23 @@ mod otel_config_tests {
         );
     }
 
-    #[test]
-    fn known_plugin_ids_cover_every_reader() {
-        // The list's only real hazard is under-listing: an id the binary reads
-        // but forgot to declare gets warned about on every start, which is
-        // worse than not warning at all. That is not hypothetical — it shipped
-        // that way, because `bitrouter-policy` is read through a line-wrapped
-        // `config` / `.plugins` / `.get(…)` chain and the check was a human
-        // reading greps.
-        //
-        // So check against the source rather than against a hand-list. Any
-        // `.plugins` … `.get("<literal>")` in this file is a reader by
-        // definition, whatever whitespace sits between the pieces.
-        let source = include_str!("assemble.rs");
-        let mut readers: Vec<&str> = Vec::new();
-        for (index, _) in source.match_indices(".plugins") {
-            let rest = &source[index + ".plugins".len()..];
-            let Some(open) = rest.find(".get(") else {
-                continue;
-            };
-            // Only a call that follows immediately — whitespace, dots and
-            // comments aside — is the same expression. A `.get(` a hundred
-            // characters later belongs to something else.
-            if rest[..open].chars().any(|c| !c.is_whitespace()) {
-                continue;
-            }
-            let after = &rest[open + ".get(".len()..];
-            let after = after.trim_start();
-            let Some(quoted) = after.strip_prefix('"') else {
-                continue;
-            };
-            if let Some(end) = quoted.find('"') {
-                readers.push(&quoted[..end]);
-            }
-        }
+    #[tokio::test]
+    async fn access_policy_directory_is_relative_to_the_configuration() -> anyhow::Result<()> {
+        let home = tempfile::tempdir()?;
+        let source = home.path().join("bitrouter.yaml");
+        let mut config = Config::default();
+        config.access_policy.dir = Some("policies".into());
         assert!(
-            !readers.is_empty(),
-            "the scan found no readers at all — it has stopped testing"
+            super::load_policy_store(&config, Some(&source))
+                .await
+                .is_err(),
+            "a missing policy directory must fail startup"
         );
-        for id in &readers {
-            assert!(
-                super::KNOWN_PLUGIN_IDS.contains(id),
-                "plugins.{id} is read but missing from KNOWN_PLUGIN_IDS, so the \
-                 daemon would warn about a plugin it honours"
-            );
-        }
-        // And the inverse, so a stale entry cannot linger either.
-        for id in super::KNOWN_PLUGIN_IDS {
-            assert!(
-                readers.contains(id),
-                "KNOWN_PLUGIN_IDS names {id}, which nothing reads"
-            );
-        }
-    }
-
-    #[test]
-    fn a_dead_sub_key_under_the_new_id_is_reported() {
-        // A recognized plugin id still requires a warning for unsupported subkeys.
-        let config = config_with_telemetry(serde_json::json!({
-            "otlp_endpoint": "http://legacy:4318"
-        }));
-        assert!(super::unknown_plugin_ids(&config).is_empty());
-        let warnings = super::ignored_config_warnings(&config);
-        assert!(
-            warnings
-                .iter()
-                .any(|w| w.contains("plugins.bitrouter-telemetry.otlp_endpoint")),
-            "got: {warnings:?}"
-        );
+        std::fs::create_dir(home.path().join("policies"))?;
+        std::fs::write(home.path().join("policies/team.yaml"), "id: team\n")?;
+        let store = super::load_policy_store(&config, Some(&source)).await?;
+        assert!(store.effective_for(&["team"]).is_some());
+        Ok(())
     }
 }
 
