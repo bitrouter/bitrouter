@@ -79,8 +79,14 @@ pub(super) async fn connect(
     // Preserve SeaORM's single-connection SQLite default.
     options.max_connections(1);
     let lease = lease.map(Arc::new);
-    let pool = options
-        .sqlx_pool_options::<Sqlite>()
+    let mut pool_options = options.sqlx_pool_options::<Sqlite>();
+    if memory {
+        // The database lives only as long as its connection. SQLx's default
+        // idle timeout and maximum lifetime would replace it with an empty one.
+        // https://www.sqlite.org/inmemorydb.html
+        pool_options = pool_options.idle_timeout(None).max_lifetime(None);
+    }
+    let pool = pool_options
         .after_connect(move |_, _| {
             let lease = lease.clone();
             Box::pin(async move {
@@ -139,4 +145,37 @@ fn has_wal(path: &std::path::Path) -> std::io::Result<bool> {
     let mut journal = path.as_os_str().to_os_string();
     journal.push("-wal");
     std::path::Path::new(&journal).try_exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use sea_orm::ConnectionTrait as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn in_memory_databases_outlive_pool_expiry() -> Result<()> {
+        // Limits that expire at once stand in for SQLx's defaults of 10 idle
+        // minutes and 30 minutes in total.
+        let expiry = Duration::from_millis(1);
+        for url in [
+            "sqlite::memory:",
+            "sqlite://:memory:",
+            "sqlite://pool-expiry?mode=memory",
+        ] {
+            let mut options = ConnectOptions::new(url);
+            options.idle_timeout(expiry).max_lifetime(expiry);
+            let (db, _) = connect(url, options, None).await?;
+            db.execute_unprepared("CREATE TABLE kept (id INTEGER)")
+                .await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            db.execute_unprepared("INSERT INTO kept (id) VALUES (1)")
+                .await
+                .with_context(|| format!("{url} lost its tables"))?;
+            db.close().await?;
+        }
+        Ok(())
+    }
 }
