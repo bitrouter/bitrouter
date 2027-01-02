@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-30T02:33:48.567099634Z",
+  "as_of": "2027-01-02T02:32:21.527228259Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.8",
   "data": {
@@ -1036,27 +1036,6 @@
           "text"
         ],
         "release_date": "2026-09-21"
-      },
-      {
-        "curation": {
-          "checked_at": "2026-12-02T11:35:38.439624113Z",
-          "expires_at": "2027-01-01T11:35:38.439624113Z",
-          "reason": "Migrated reviewed recommendation; current identity and active offer verified",
-          "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
-        },
-        "family": "glm",
-        "id": "zhipuai/glm-5.2",
-        "input_modalities": [
-          "text"
-        ],
-        "max_input_tokens": 1000000,
-        "max_output_tokens": 131072,
-        "name": "Zhipu: GLM-5.2",
-        "open_weights": true,
-        "output_modalities": [
-          "text"
-        ],
-        "release_date": "2026-06-13"
       },
       {
         "curation": {
@@ -7323,6 +7302,18 @@
           },
           {
             "availability": {
+              "checked_at": "2027-01-01T02:34:43.118050795Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "High-speed Kimi model built for agile reasoning, rapid tool use, and efficient agentic workflows.",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash",
+            "provider_model_id": "moonshotai/kimi-k3.2-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-02T11:35:07.297682133Z",
               "scope": "public",
               "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
@@ -9355,6 +9346,18 @@
           },
           {
             "availability": {
+              "checked_at": "2027-01-01T02:34:43.188595080Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash (Global)",
+            "provider_model_id": "global.moonshotai.kimi-k3.2-flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:08.547365445Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -10791,6 +10794,18 @@
             "interfaces": [],
             "name": "Kimi K3.1 Pro Highspeed (US)",
             "provider_model_id": "us.moonshotai.kimi-k3.1",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2027-01-01T02:34:43.188595080Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+            "interfaces": [],
+            "name": "Kimi K3.2 Flash (US)",
+            "provider_model_id": "us.moonshotai.kimi-k3.2-flash",
             "status": "staging"
           },
           {
@@ -26121,6 +26136,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-31T02:22:32.623382048Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Stealth reasoning model, free for a limited time",
+            "interfaces": [],
+            "name": "Crux-Alpha Free",
+            "provider_model_id": "crux-alpha-free",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:18.809347795Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
@@ -31779,7 +31806,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-24T05:51:02.262646070Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -31790,7 +31817,8 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs"
+                  "structured_outputs",
+                  "logprobs"
                 ],
                 "input_modalities": [
                   "text"
@@ -31992,7 +32020,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-30T02:33:41.571760279Z",
+              "checked_at": "2026-12-31T02:22:32.958205855Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32003,8 +32031,7 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs",
-                  "logprobs"
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text"
@@ -32625,7 +32652,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-31T02:22:32.958205855Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32635,7 +32662,7 @@
             "model_types": [],
             "name": "Fish Audio: S1",
             "provider_model_id": "fish-audio/s1",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -32709,7 +32736,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-31T02:22:32.958205855Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32719,7 +32746,7 @@
             "model_types": [],
             "name": "Fish Audio: Transcribe 1",
             "provider_model_id": "fish-audio/transcribe-1",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -35372,7 +35399,21 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-17T02:08:58.361304956Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "langchain/raven-1",
+            "description": "raven-1 is LangChain's trajectory model. It takes an agent trajectory (the messages, tool calls, and tool results from an agent run) and returns scores and labels for it rather than...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "LangChain: raven-1",
+            "provider_model_id": "langchain/raven-1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -35382,7 +35423,7 @@
             "model_types": [],
             "name": "LangChain: raven-1 (free)",
             "provider_model_id": "langchain/raven-1:free",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -36709,7 +36750,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -36719,11 +36760,11 @@
             "model_types": [],
             "name": "Microsoft AI: MAI-Voice-2",
             "provider_model_id": "microsoft/mai-voice-2",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -36733,7 +36774,7 @@
             "model_types": [],
             "name": "Microsoft AI: MAI-Voice-2-Flash",
             "provider_model_id": "microsoft/mai-voice-2-flash",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -36793,7 +36834,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -36822,7 +36863,7 @@
             ],
             "name": "Microsoft: Phi 4",
             "provider_model_id": "microsoft/phi-4",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -37389,7 +37430,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -37420,7 +37461,7 @@
             ],
             "name": "Mistral: Codestral 2508",
             "provider_model_id": "mistralai/codestral-2508",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -39914,7 +39955,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-31T02:22:32.958205855Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -39924,7 +39965,7 @@
             "model_types": [],
             "name": "NVIDIA: Nemotron 3.5 Embed 8B (free)",
             "provider_model_id": "nvidia/nemotron-3.5-embed-8b:free",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -46964,7 +47005,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "checked_at": "2026-12-31T02:22:32.958205855Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -46974,7 +47015,7 @@
             "model_types": [],
             "name": "Recraft: Recraft V2",
             "provider_model_id": "recraft/recraft-v2",
-            "status": "active"
+            "status": "withdrawn"
           },
           {
             "availability": {
@@ -47599,6 +47640,36 @@
             ],
             "name": "Ricursive: Ripple 65B Preview",
             "provider_model_id": "ricursiveai/ripple-65b-preview",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2027-01-02T02:32:15.250408719Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "description": "River-1 Base is a pretrained base model, not a chat or instruction-tuned model. It predicts the continuation of raw text or code, so it won't reliably answer questions or follow...",
+            "interfaces": [
+              {
+                "capabilities": [],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "River: River-1 Base",
+            "provider_model_id": "river/river-1-base",
             "status": "active"
           },
           {
@@ -52025,6 +52096,43 @@
           },
           {
             "availability": {
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "description": "GLM-5.4 is Z.ai's first flagship model with native vision capabilities, featuring Z.ai's first Loop Transformer architecture with enhanced reasoning and generalized coding capabilities.",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Z.ai: GLM 5.4 (TEE)",
+            "provider_model_id": "z-ai/glm-5.4:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -53305,7 +53413,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-22T03:12:13.687556568Z",
+              "checked_at": "2027-01-01T02:34:46.991995185Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -53320,10 +53428,12 @@
                   "logprobs"
                 ],
                 "input_modalities": [
-                  "text"
+                  "text",
+                  "image",
+                  "video"
                 ],
                 "limits": {
-                  "context_window": 1048576
+                  "context_window": 262144
                 },
                 "operation": "generation",
                 "output_modalities": [

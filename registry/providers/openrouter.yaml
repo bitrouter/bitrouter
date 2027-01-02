@@ -5620,7 +5620,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-24T05:51:02.262646070Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5631,7 +5631,8 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs"
+            "structured_outputs",
+            "logprobs"
           ],
           "input_modalities": [
             "text"
@@ -5977,7 +5978,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-30T02:33:41.571760279Z",
+        "checked_at": "2026-12-31T02:22:32.958205855Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5988,8 +5989,7 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs",
-            "logprobs"
+            "structured_outputs"
           ],
           "input_modalities": [
             "text"
@@ -6963,7 +6963,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-31T02:22:32.958205855Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -6973,7 +6973,7 @@
       "model_types": [],
       "name": "Fish Audio: S1",
       "provider_model_id": "fish-audio/s1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -7101,7 +7101,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-31T02:22:32.958205855Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -7111,7 +7111,7 @@
       "model_types": [],
       "name": "Fish Audio: Transcribe 1",
       "provider_model_id": "fish-audio/transcribe-1",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -11364,7 +11364,30 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "langchain/raven-1",
+      "description": "raven-1 is LangChain's trajectory model. It takes an agent trajectory (the messages, tool calls, and tool results from an agent run) and returns scores and labels for it rather than...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "LangChain: raven-1",
+      "provider_model_id": "langchain/raven-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -11374,7 +11397,7 @@
       "model_types": [],
       "name": "LangChain: raven-1 (free)",
       "provider_model_id": "langchain/raven-1:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13589,7 +13612,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13599,7 +13622,7 @@
       "model_types": [],
       "name": "Microsoft AI: MAI-Voice-2",
       "provider_model_id": "microsoft/mai-voice-2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13612,7 +13635,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13622,7 +13645,7 @@
       "model_types": [],
       "name": "Microsoft AI: MAI-Voice-2-Flash",
       "provider_model_id": "microsoft/mai-voice-2-flash",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -13727,7 +13750,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13756,7 +13779,7 @@
       ],
       "name": "Microsoft: Phi 4",
       "provider_model_id": "microsoft/phi-4",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -14642,7 +14665,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -14673,7 +14696,7 @@
       ],
       "name": "Mistral: Codestral 2508",
       "provider_model_id": "mistralai/codestral-2508",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -18786,7 +18809,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-31T02:22:32.958205855Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -18796,7 +18819,7 @@
       "model_types": [],
       "name": "NVIDIA: Nemotron 3.5 Embed 8B (free)",
       "provider_model_id": "nvidia/nemotron-3.5-embed-8b:free",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -29520,7 +29543,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-04T10:59:38.131426448Z",
+        "checked_at": "2026-12-31T02:22:32.958205855Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -29530,7 +29553,7 @@
       "model_types": [],
       "name": "Recraft: Recraft V2",
       "provider_model_id": "recraft/recraft-v2",
-      "status": "active",
+      "status": "withdrawn",
       "sync": {
         "field_owners": {
           "/description": "catalog",
@@ -30557,6 +30580,60 @@
       ],
       "name": "Ricursive: Ripple 65B Preview",
       "provider_model_id": "ricursiveai/ripple-65b-preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2027-01-02T02:32:15.250408719Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "River-1 Base is a pretrained base model, not a chat or instruction-tuned model. It predicts the continuation of raw text or code, so it won't reliably answer questions or follow...",
+      "interfaces": [
+        {
+          "capabilities": [],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "River: River-1 Base",
+      "provider_model_id": "river/river-1-base",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -37418,6 +37495,67 @@
     },
     {
       "availability": {
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "description": "GLM-5.4 is Z.ai's first flagship model with native vision capabilities, featuring Z.ai's first Loop Transformer architecture with enhanced reasoning and generalized coding capabilities.",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Z.ai: GLM 5.4 (TEE)",
+      "provider_model_id": "z-ai/glm-5.4:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -39523,7 +39661,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-22T03:12:13.687556568Z",
+        "checked_at": "2027-01-01T02:34:46.991995185Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -39538,10 +39676,12 @@
             "logprobs"
           ],
           "input_modalities": [
-            "text"
+            "text",
+            "image",
+            "video"
           ],
           "limits": {
-            "context_window": 1048576
+            "context_window": 262144
           },
           "operation": "generation",
           "output_modalities": [
