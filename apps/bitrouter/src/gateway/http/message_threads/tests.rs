@@ -27,7 +27,7 @@ async fn database() -> Result<DatabaseConnection> {
 }
 
 fn service(db: &DatabaseConnection, local: bool) -> Result<Arc<Service>> {
-    let key = ContinuationKey::from_bytes([1; 32])?;
+    let key = ContinuationKey::from_bytes(rand::random())?;
     Ok(Service::new(
         db.clone(),
         ContinuationKeySource::fixed(key),

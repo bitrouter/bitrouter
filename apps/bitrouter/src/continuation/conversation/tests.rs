@@ -20,8 +20,9 @@ async fn database() -> Result<DatabaseConnection> {
     Ok(db)
 }
 
-fn store(db: &DatabaseConnection, key: u8) -> Result<Conversations> {
-    let key = ContinuationKey::from_bytes([key; 32])?;
+/// A store with a key of its own.
+fn store(db: &DatabaseConnection) -> Result<Conversations> {
+    let key = ContinuationKey::from_bytes(rand::random())?;
     Ok(Conversations::new(
         db.clone(),
         ContinuationKeySource::fixed(key),
@@ -65,7 +66,7 @@ async fn two_turns(store: &Conversations, now: DateTime<Utc>) -> Result<()> {
 #[tokio::test]
 async fn a_reply_can_be_continued_more_than_once() -> Result<()> {
     let db = database().await?;
-    let store = store(&db, 1)?;
+    let store = store(&db)?;
     let now = Utc::now();
     two_turns(&store, now).await?;
     let first = store.load("alice", "one", now).await?.context("first")?;
@@ -87,7 +88,7 @@ async fn a_reply_can_be_continued_more_than_once() -> Result<()> {
 #[tokio::test]
 async fn a_conversation_belongs_to_one_owner_and_is_never_stored_as_text() -> Result<()> {
     let db = database().await?;
-    let store = store(&db, 1)?;
+    let store = store(&db)?;
     let now = Utc::now();
     two_turns(&store, now).await?;
 
@@ -110,7 +111,7 @@ async fn a_conversation_belongs_to_one_owner_and_is_never_stored_as_text() -> Re
 #[tokio::test]
 async fn a_whole_conversation_lasts_one_hour_after_its_last_use() -> Result<()> {
     let db = database().await?;
-    let store = store(&db, 1)?;
+    let store = store(&db)?;
     let start = Utc::now();
     let after = |minutes| start + TimeDelta::minutes(minutes);
     two_turns(&store, start).await?;
@@ -149,7 +150,7 @@ async fn changed_or_incomplete_rows_never_become_a_conversation() -> Result<()> 
         ),
     ] {
         let db = database().await?;
-        let store = store(&db, 1)?;
+        let store = store(&db)?;
         two_turns(&store, now).await?;
         db.execute_unprepared(change).await?;
         let found = match store.load("alice", "two", now).await {
@@ -166,8 +167,8 @@ async fn changed_or_incomplete_rows_never_become_a_conversation() -> Result<()> 
 async fn a_replaced_key_loses_earlier_conversations() -> Result<()> {
     let db = database().await?;
     let now = Utc::now();
-    two_turns(&store(&db, 1)?, now).await?;
-    ensure!(store(&db, 2)?.load("alice", "two", now).await?.is_none());
+    two_turns(&store(&db)?, now).await?;
+    ensure!(store(&db)?.load("alice", "two", now).await?.is_none());
     Ok(())
 }
 
@@ -192,7 +193,7 @@ async fn upgrade_and_continue(db: &DatabaseConnection) -> Result<()> {
             .is_some()
     );
 
-    let store = store(db, 1)?;
+    let store = store(db)?;
     let now = Utc::now();
     two_turns(&store, now).await?;
     let conversation = store.load("alice", "two", now).await?.context("two")?;

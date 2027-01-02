@@ -1143,7 +1143,7 @@ async fn only_allowed_servers_and_tools_are_used() -> Result<()> {
 async fn services() -> Result<Services> {
     let db = crate::db::connect("sqlite::memory:").await?;
     crate::db::run_migrations(&db).await?;
-    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([1; 32])?);
+    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes(rand::random())?);
     Ok(Services::new(db, keys, true, chrono::TimeDelta::days(30)))
 }
 
