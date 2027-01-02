@@ -54,6 +54,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the policy file or its directory setting was missing or misspelled.
   Before upgrading, check that every policy named by `bitrouter key sign
   --policy` exists, or sign a new key without one.
+- **Breaking:** `denied_models` in an access policy now blocks a model under
+  every configured name that reaches it. Denying `openai/gpt-5.5` used to leave
+  `openai:openai/gpt-5.5`, the provider's own ID and names under `models`
+  available. Denying the model at one provider now also refuses the unpinned
+  name if it could route there; clients can pin another provider. Named routers
+  are still checked by their own name, and `allowed_models` does not change.
 - **Breaking:** an access-policy file with an unknown field now fails to load.
   A misspelled restriction such as `allowed_model` was previously ignored.
 

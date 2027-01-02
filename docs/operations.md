@@ -117,10 +117,20 @@ only to requests made with a key, so keep `server.skip_auth: false`.
    `denied_models` overrides `allowed_models`. Omitting a list leaves that
    dimension unrestricted. Unknown fields are errors.
 
-   Model entries match the name the client sends, apart from
-   [registry aliases](routing.md#select-a-model). `openai/gpt-5.5` and
-   `openai:openai/gpt-5.5` are separate entries. Prefer `allowed_models`:
-   denying one form leaves the other available.
+   A `denied_models` entry blocks every configured name that reaches the model:
+
+   - `openai/gpt-5.5` blocks the model at every provider, including
+     `openai:openai/gpt-5.5`, the provider's own ID for it and names under `models`.
+   - `openai:openai/gpt-5.5` blocks the model at that provider. It also blocks
+     `openai/gpt-5.5` if that name could route there. Clients can still pin
+     another provider.
+
+   An `allowed_models` entry matches only the name the client sends and its
+   [registry aliases](routing.md#select-a-model), so list each form you permit.
+   Both lists check a named router by its own name, such as `bitrouter/auto`, not
+   by the model it selects. If a provider accepts IDs that are not in your
+   configuration or the catalog, use `allowed_models`: a denylist cannot
+   recognize them.
 
 3. Point `bitrouter.yaml` at the directory and restart the gateway:
 

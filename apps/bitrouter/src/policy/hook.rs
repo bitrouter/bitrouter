@@ -20,6 +20,7 @@ use crate::gateway::pipeline::hooks::HookDecision;
 use crate::gateway::pipeline::hooks::PreRequestHook;
 
 use crate::metering::{MeteringStore, TimeWindow};
+use crate::policy::policy::PolicyViolation;
 use crate::policy::store::PolicyStore;
 
 /// Enforces per-API-key policy at Stage 1.
@@ -29,7 +30,8 @@ pub struct PolicyHook {
     /// be enforced (model allow/deny, expiry, and tool-access checks still
     /// are).
     metering: Option<MeteringStore>,
-    /// Live registry aliases. Without a routing table, names match exactly.
+    /// Live aliases and provider inventories. Without a routing table, a name
+    /// matches only itself.
     routing: Option<Arc<ConfigRoutingTable>>,
 }
 
@@ -44,7 +46,7 @@ impl PolicyHook {
         }
     }
 
-    /// Compare model names with the aliases that this table currently routes.
+    /// Recognize the other names that this table currently routes to a model.
     pub(crate) fn with_routing(mut self, routing: Arc<ConfigRoutingTable>) -> Self {
         self.routing = Some(routing);
         self
@@ -88,6 +90,19 @@ impl PolicyHook {
         if let Err(violation) = effective.check_model(model, &aliases) {
             return Ok(HookDecision::Deny(DenyReason::Forbidden(
                 violation.to_string(),
+            )));
+        }
+
+        // A denied model stays denied under every name that reaches it.
+        if effective.has_denied_models()
+            && let Some(table) = &self.routing
+            && table
+                .reachable_names(model)
+                .iter()
+                .any(|name| effective.denies(name, &aliases))
+        {
+            return Ok(HookDecision::Deny(DenyReason::Forbidden(
+                PolicyViolation::ModelNotAllowed(model.to_string()).to_string(),
             )));
         }
 

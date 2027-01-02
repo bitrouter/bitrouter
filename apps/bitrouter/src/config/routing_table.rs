@@ -121,6 +121,12 @@ impl ConfigRoutingTable {
         config.model_aliases.clone()
     }
 
+    /// Every name of each model that `selector` can reach. See [`reachable_names`].
+    pub(crate) fn reachable_names(&self, selector: &str) -> Vec<String> {
+        let config = self.config.read().unwrap_or_else(|p| p.into_inner());
+        reachable_names(&config, selector)
+    }
+
     /// Read the generation at the same synchronization boundary as routing.
     /// A matching value only fences work through this check; the caller must
     /// dispatch an already resolved chain after checking it.
@@ -422,6 +428,64 @@ fn declared_name<'a>(config: &'a Config, model: &'a str) -> &'a str {
             name
         }
         _ => model,
+    }
+}
+
+/// Every name of each model that `selector` can reach, so that an access policy
+/// cannot be avoided by naming a denied model differently.
+///
+/// Follows the strategies of [`resolve_clean_route_chain_allowed`] without
+/// request preferences, which only narrow the result. A named router stands for
+/// itself: its policy, not the client, selects the model.
+fn reachable_names(config: &Config, selector: &str) -> Vec<String> {
+    let mut names = vec![selector.to_owned()];
+    if let Ok(Some(native)) = bitrouter_registry::selector::decode(selector) {
+        push_provider_names(config, &native.provider, &native.model, &mut names);
+        return names;
+    }
+    if let Some((provider_id, model)) = selector.split_once(':')
+        && config.providers.get(provider_id).is_some_and(|p| p.active)
+    {
+        push_provider_names(config, provider_id, model, &mut names);
+        return names;
+    }
+    let name = declared_name(config, selector);
+    if let Some(virtual_model) = config.models.get(name) {
+        for endpoint in &virtual_model.endpoints {
+            push_provider_names(config, &endpoint.provider, &endpoint.service_id, &mut names);
+        }
+        return names;
+    }
+    for (provider_id, provider) in &config.providers {
+        if !provider_requires_pin(provider) && provider.models.iter().any(|m| m.id == name) {
+            push_provider_names(config, provider_id, name, &mut names);
+        }
+    }
+    names
+}
+
+/// Add the names of `model` at one active provider, with and without its prefix.
+///
+/// Case is ignored because a local inventory passes undeclared names upstream.
+fn push_provider_names(config: &Config, provider_id: &str, model: &str, names: &mut Vec<String>) {
+    let Some(provider) = config.providers.get(provider_id).filter(|p| p.active) else {
+        return;
+    };
+    let model = offered_name(config, provider, model);
+    let mut ids = vec![model];
+    for declared in &provider.models {
+        let native = declared.provider_model_id.as_deref();
+        if declared.id.eq_ignore_ascii_case(model)
+            || native.is_some_and(|native| native.eq_ignore_ascii_case(model))
+        {
+            ids.push(&declared.id);
+            ids.extend(native);
+        }
+    }
+    for id in ids {
+        names.push(format!("{provider_id}:{id}"));
+        names.extend(bitrouter_registry::selector::encode(provider_id, id));
+        names.push(id.to_owned());
     }
 }
 

@@ -224,6 +224,85 @@ async fn model_lists_treat_a_registry_alias_as_the_same_model() -> anyhow::Resul
 }
 
 #[tokio::test]
+async fn a_denied_model_is_denied_under_every_name_that_reaches_it() -> anyhow::Result<()> {
+    let config = crate::config::parse(
+        r#"
+inherit_defaults: false
+providers:
+  first:
+    api_base: http://127.0.0.1:1
+    api_key: fixture
+    api_protocol: [{"*": chat_completions}]
+    models:
+      - { id: lab/strong, provider_model_id: strong-native }
+      - { id: lab/weak }
+  second:
+    api_base: http://127.0.0.1:1
+    api_key: fixture
+    api_protocol: [{"*": chat_completions}]
+    models: [{ id: lab/strong }, { id: lab/weak }]
+  plan:
+    api_base: http://127.0.0.1:1
+    api_key: fixture
+    class: first-party-subscription
+    api_protocol: [{"*": chat_completions}]
+    models: [{ id: lab/weak }]
+models:
+  fast:
+    endpoints: [{ provider: first, service_id: lab/strong }]
+routers:
+  coding:
+    selection: { kind: model, model: lab/strong }
+"#,
+    )?;
+    let routing = Arc::new(crate::config::routing_table::ConfigRoutingTable::from_config(config));
+    let store = Arc::new(PolicyStore::from_policies(
+        [
+            ("canonical", "lab/strong"),
+            ("native", "first:strong-native"),
+            ("escaped", "first:~native/strong-native"),
+            ("plan", "plan:lab/weak"),
+        ]
+        .map(|(id, denied)| Policy {
+            id: id.into(),
+            denied_models: vec![denied.into()],
+            ..Default::default()
+        }),
+    ));
+    let hook = PolicyHook::new(store, None).with_routing(routing);
+    for (policy, model, denied) in [
+        ("canonical", "lab/strong", true),
+        ("canonical", "first:lab/strong", true),
+        ("canonical", "first:strong-native", true),
+        ("canonical", "first:STRONG-native", true),
+        ("canonical", "first:~native/strong-native", true),
+        ("canonical", "second:Lab/Strong", true),
+        ("canonical", "fast", true),
+        ("canonical", "lab/weak", false),
+        ("canonical", "first:lab/weak", false),
+        // A router is authorized by its own name.
+        ("canonical", "bitrouter/coding", false),
+        // A denied provider also refuses names that may fall back to it.
+        ("native", "first:lab/strong", true),
+        ("native", "lab/strong", true),
+        ("native", "fast", true),
+        ("native", "second:lab/strong", false),
+        ("escaped", "first:lab/strong", true),
+        // Only an explicit selector reaches a subscription.
+        ("plan", "plan:lab/weak", true),
+        ("plan", "lab/weak", false),
+    ] {
+        let decision = hook.check(&mut ctx(model, Some(policy))).await?;
+        assert_eq!(
+            matches!(decision, HookDecision::Deny(_)),
+            denied,
+            "{policy} {model}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn allowlist_restricts_models() {
     let store = Arc::new(PolicyStore::from_policies([Policy {
         id: "p1".into(),

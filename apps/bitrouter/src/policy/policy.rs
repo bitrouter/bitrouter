@@ -177,11 +177,7 @@ impl EffectivePolicy {
         model: &str,
         aliases: &ModelAliases,
     ) -> Result<(), PolicyViolation> {
-        if self
-            .denied_models
-            .iter()
-            .any(|m| aliases.same_model(m, model))
-        {
+        if self.denies(model, aliases) {
             return Err(PolicyViolation::ModelNotAllowed(model.to_string()));
         }
         if let Some(allow) = &self.allowed_models
@@ -190,6 +186,14 @@ impl EffectivePolicy {
             return Err(PolicyViolation::ModelNotAllowed(model.to_string()));
         }
         Ok(())
+    }
+
+    /// Whether the denylist names `model`. Case is ignored, because some
+    /// upstreams ignore it too.
+    pub(crate) fn denies(&self, model: &str, aliases: &ModelAliases) -> bool {
+        self.denied_models
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(model) || aliases.same_model(m, model))
     }
 
     /// Check the policy's hard expiry against now.
@@ -234,6 +238,11 @@ impl EffectivePolicy {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether this effective policy denies any model.
+    pub(crate) fn has_denied_models(&self) -> bool {
+        !self.denied_models.is_empty()
     }
 
     /// Whether this effective policy restricts tool access.
