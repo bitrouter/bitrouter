@@ -4722,6 +4722,32 @@ async fn server_tool_streaming_fallback_settles_the_winning_target()
     Ok(())
 }
 
+#[cfg(feature = "server-tools")]
+#[tokio::test]
+async fn server_tool_streaming_failure_settles_the_last_attempted_target() {
+    let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let pipeline = pipeline_with(
+        routing_table(&["a-provider", "b-provider"]),
+        Arc::new(MockExecutor::new(vec![
+            MockResponse::Error(BitrouterError::UpstreamUnavailable),
+            MockResponse::Error(BitrouterError::UpstreamUnavailable),
+        ])),
+        |builder| {
+            builder
+                .server_tool_loop(search_server_tool_loop())
+                .settlement_recorder(ProviderCapturingRecorder(captured.clone()));
+        },
+    );
+
+    let result = pipeline.clone().execute_stream(stream_request()).await;
+    assert!(matches!(result, Err(BitrouterError::UpstreamUnavailable)));
+    pipeline.drain_pending_settlements().await;
+    assert_eq!(
+        captured.lock().unwrap().as_slice(),
+        &[("b-provider".to_string(), "test-model".to_string())]
+    );
+}
+
 #[tokio::test]
 async fn server_tool_streaming_fallback_preserves_request_context()
 -> std::result::Result<(), Box<dyn std::error::Error>> {

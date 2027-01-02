@@ -90,22 +90,26 @@ pub(crate) struct Origin([u8; 32]);
 
 impl Origin {
     pub(crate) fn of(target: &RoutingTarget) -> Option<Self> {
-        (target.api_protocol == ApiProtocol::Responses).then(|| {
-            let (base, key) = (
-                target
-                    .api_base_override
-                    .as_ref()
-                    .unwrap_or(&target.api_base),
-                target.api_key_override.as_ref().unwrap_or(&target.api_key),
-            );
-            Self(fingerprint([
-                target.provider_name.as_bytes(),
-                target.service_id.as_bytes(),
-                target.account_label.as_deref().unwrap_or("").as_bytes(),
-                base.as_bytes(),
-                key.as_bytes(),
-            ]))
-        })
+        (target.api_protocol == ApiProtocol::Responses).then(|| Self(Self::identity(target)))
+    }
+
+    /// The model, endpoint and credential behind a target of any protocol.
+    pub(crate) fn identity(target: &RoutingTarget) -> [u8; 32] {
+        let (base, key) = (
+            target
+                .api_base_override
+                .as_ref()
+                .unwrap_or(&target.api_base),
+            target.api_key_override.as_ref().unwrap_or(&target.api_key),
+        );
+        fingerprint([
+            target.api_protocol.as_str().as_bytes(),
+            target.provider_name.as_bytes(),
+            target.service_id.as_bytes(),
+            target.account_label.as_deref().unwrap_or("").as_bytes(),
+            base.as_bytes(),
+            key.as_bytes(),
+        ])
     }
 }
 

@@ -342,7 +342,7 @@ pub fn get_or_create_correlation_key(home: &Path) -> Result<CorrelationKey> {
     with_install_lock(home, || {
         get_or_create_install_id_locked(home)?;
         let path = home.join(CORRELATION_KEY_FILENAME);
-        if let Some(secret) = read_correlation_secret(&path)? {
+        if let Some(secret) = read_private_key(&path, "correlation")? {
             return CorrelationKey::from_bytes(secret);
         }
 
@@ -358,16 +358,17 @@ pub fn get_or_create_correlation_key(home: &Path) -> Result<CorrelationKey> {
 /// atomically creating it only when continuation functionality is first used.
 pub fn get_or_create_continuation_key(home: &Path) -> Result<[u8; 32]> {
     ensure_home_directory(home)?;
+    let path = home.join(CONTINUATION_KEY_FILENAME);
+    // A published key is complete and never replaced, so only creating one
+    // needs the lock, which a read-only directory cannot provide.
+    if let Some(secret) = read_private_key(&path, "continuation")? {
+        return Ok(secret);
+    }
     with_install_lock(home, || {
         get_or_create_install_id_locked(home)?;
-        let path = home.join(CONTINUATION_KEY_FILENAME);
-        if let Some(encoded) = read_private_text(&path)? {
-            let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(encoded.trim())
-                .context("existing continuation key is not valid base64")?;
-            return decoded.try_into().map_err(|_| {
-                anyhow::anyhow!("existing continuation key must contain exactly 32 bytes")
-            });
+        // Another process may have created the key before this one got the lock.
+        if let Some(secret) = read_private_key(&path, "continuation")? {
+            return Ok(secret);
         }
 
         let secret: [u8; 32] = rand::random();
@@ -378,16 +379,16 @@ pub fn get_or_create_continuation_key(home: &Path) -> Result<[u8; 32]> {
     })
 }
 
-fn read_correlation_secret(path: &Path) -> Result<Option<[u8; 32]>> {
+fn read_private_key(path: &Path, name: &str) -> Result<Option<[u8; 32]>> {
     let Some(encoded) = read_private_text(path)? else {
         return Ok(None);
     };
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(encoded.trim())
-        .context("existing correlation key is not valid base64")?;
+        .with_context(|| format!("existing {name} key is not valid base64"))?;
     let secret = decoded
         .try_into()
-        .map_err(|_| anyhow::anyhow!("existing correlation key must contain exactly 32 bytes"))?;
+        .map_err(|_| anyhow::anyhow!("existing {name} key must contain exactly 32 bytes"))?;
     Ok(Some(secret))
 }
 
@@ -425,7 +426,16 @@ fn repair_private_permissions(_path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(_path, std::fs::Permissions::from_mode(0o600))
+        // A private file may lie on a read-only file system, where setting even
+        // the same mode fails.
+        std::fs::metadata(_path)
+            .and_then(|metadata| {
+                let private = metadata.permissions().mode() & 0o477 == 0o400;
+                if private {
+                    return Ok(());
+                }
+                std::fs::set_permissions(_path, std::fs::Permissions::from_mode(0o600))
+            })
             .with_context(|| format!("repairing permissions on {}", _path.display()))?;
     }
     Ok(())
@@ -613,6 +623,43 @@ mod tests {
         let error = get_or_create_continuation_key(&home).unwrap_err();
         assert!(error.to_string().contains("continuation key"));
         assert_eq!(std::fs::read(&path).unwrap(), invalid);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn existing_continuation_key_loads_without_writing_to_its_directory() {
+        let home = unique_tmp("continuation-key-read-only");
+        std::fs::write(
+            home.join(CONTINUATION_KEY_FILENAME),
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([7_u8; 32]),
+        )
+        .unwrap();
+
+        assert_eq!(get_or_create_continuation_key(&home).unwrap(), [7_u8; 32]);
+
+        // A superuser can write to every directory, so a write shows as a file.
+        let files = std::fs::read_dir(&home)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(files, [CONTINUATION_KEY_FILENAME]);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_key_permissions_are_repaired_only_when_needed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = unique_tmp("continuation-key-permissions");
+        let path = home.join(CONTINUATION_KEY_FILENAME);
+        get_or_create_continuation_key(&home).unwrap();
+        for (found, kept) in [(0o400, 0o400), (0o200, 0o600), (0o640, 0o600)] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(found)).unwrap();
+            get_or_create_continuation_key(&home).unwrap();
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, kept, "found {found:o}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 

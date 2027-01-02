@@ -228,8 +228,9 @@ pub struct PipelineContext {
     /// Most recent upstream target whose execution was started. A failed
     /// request has no [`ExecutionResult`], but settlement still needs the
     /// attempted provider/model identity for reliability and authoritative
-    /// receipt reconciliation.
-    last_attempted_target: Mutex<Option<RoutingTarget>>,
+    /// receipt reconciliation. Shared by server-tool prompt forks, because
+    /// only the fork observes the attempts of its model turn.
+    last_attempted_target: Arc<Mutex<Option<RoutingTarget>>>,
     /// Exact target instance that most recently produced a successful result
     /// or opened stream. Shared by server-tool prompt forks so duplicate
     /// provider/model/account tuples cannot be reconstructed ambiguously.
@@ -303,7 +304,7 @@ impl PipelineContext {
             delivery_attempt_id: NEXT_DELIVERY_ATTEMPT_ID.fetch_add(1, Ordering::Relaxed),
             router_identity: None,
             route_chain: None,
-            last_attempted_target: Mutex::new(None),
+            last_attempted_target: Arc::new(Mutex::new(None)),
             successful_target: Arc::new(Mutex::new(None)),
             provider_technical: Default::default(),
             observer_hop: Default::default(),
@@ -348,7 +349,7 @@ impl PipelineContext {
             delivery_attempt_id: self.delivery_attempt_id,
             router_identity: self.router_identity.clone(),
             route_chain: self.route_chain.clone(),
-            last_attempted_target: Mutex::new(None),
+            last_attempted_target: self.last_attempted_target.clone(),
             successful_target: self.successful_target.clone(),
             provider_technical: self.provider_technical.clone(),
             observer_hop: Default::default(),

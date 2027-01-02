@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or was answered from its last message alone after a fallback or on another
   protocol. Tool runners in the official SDKs, which use threads by default,
   recover by sending the full conversation.
+- A gateway whose configuration directory is read-only can use an existing
+  `continuation.key`. Loading it no longer needs the lock that creates it.
+- A streamed request with gateway tools that fails at every provider is recorded
+  against the last provider tried, not the first one in the route.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 

@@ -10,7 +10,8 @@ use futures::{Stream, StreamExt};
 use crate::gateway::model::error::ModelError;
 use bitrouter_ai::protocol::responses::video::VideoStreamStage;
 use bitrouter_ai::types::{
-    Content, FinishReason, GenerateResult, ReasoningTextKind, StreamPart, set_provider_metadata,
+    Content, FinishReason, GenerateResult, ProviderMetadata, ReasoningTextKind, StreamPart, Usage,
+    set_provider_metadata,
 };
 
 /// Consume through EOF so a late failure cannot become a successful result.
@@ -24,24 +25,36 @@ where
     S: Stream<Item = std::result::Result<StreamPart, E>> + Unpin,
     E: From<ModelError>,
 {
-    let mut content = Vec::new();
-    let mut native_ids = HashMap::<String, u64>::new();
-    let mut positions = HashMap::<usize, u64>::new();
-    let mut native_pending = None;
-    let mut videos = BTreeMap::<u64, (usize, bool)>::new();
-    let mut tool_indices = HashMap::<String, usize>::new();
-    let mut text_block: Option<(String, usize)> = None;
-    let mut reasoning_block: Option<(String, usize)> = None;
-    let mut reasoning_summaries = HashMap::<usize, String>::new();
-    let mut usage = None;
-    let mut usage_unavailable = false;
-    let mut finish_reason = None;
-    let mut response_id = None;
-    let mut provider_metadata = Default::default();
-
+    let mut collector = Collector::default();
     while let Some(part) = stream.next().await {
-        let part = part?;
-        if finish_reason.is_some()
+        collector.push(part?)?;
+    }
+    collector.finish().map_err(E::from)
+}
+
+/// Builds one model result from the parts of a single response.
+#[derive(Default)]
+pub(crate) struct Collector {
+    content: Vec<Content>,
+    native_ids: HashMap<String, u64>,
+    positions: HashMap<usize, u64>,
+    native_pending: Option<u64>,
+    videos: BTreeMap<u64, (usize, bool)>,
+    tool_indices: HashMap<String, usize>,
+    text_block: Option<(String, usize)>,
+    reasoning_block: Option<(String, usize)>,
+    reasoning_summaries: HashMap<usize, String>,
+    usage: Option<Usage>,
+    usage_unavailable: bool,
+    finish_reason: Option<FinishReason>,
+    response_id: Option<String>,
+    provider_metadata: ProviderMetadata,
+}
+
+impl Collector {
+    /// Add the next part. Only usage may follow the terminal part.
+    pub(crate) fn push(&mut self, part: StreamPart) -> Result<(), ModelError> {
+        if self.finish_reason.is_some()
             && !matches!(
                 part,
                 StreamPart::Usage { .. } | StreamPart::UsageUnavailable
@@ -49,23 +62,26 @@ where
         {
             return Err(invalid(
                 "model stream emitted content or another terminal after completion",
-            )
-            .into());
+            ));
         }
-        let before = content.len();
+        let before = self.content.len();
         match part {
             StreamPart::ResponsesOutputItemStart { output_index, id } => {
                 if output_index > u32::MAX as u64
                     || id.is_empty()
-                    || native_ids.get(&id).is_some_and(|old| *old != output_index)
-                    || native_ids
+                    || self
+                        .native_ids
+                        .get(&id)
+                        .is_some_and(|old| *old != output_index)
+                    || self
+                        .native_ids
                         .iter()
                         .any(|(old_id, index)| old_id != &id && *index == output_index)
                 {
-                    return Err(invalid("contradictory collected native item position").into());
+                    return Err(invalid("contradictory collected native item position"));
                 }
-                native_ids.insert(id, output_index);
-                native_pending = Some(output_index);
+                self.native_ids.insert(id, output_index);
+                self.native_pending = Some(output_index);
             }
             StreamPart::ResponsesVideo {
                 output_index,
@@ -73,7 +89,7 @@ where
                 stage,
             } => {
                 if output_index > u32::MAX as u64 || video.is_reference() || video.id().is_none() {
-                    return Err(invalid("invalid collected video output").into());
+                    return Err(invalid("invalid collected video output"));
                 }
                 if stage == VideoStreamStage::Added {
                     video.validate_partial().map_err(invalid)?;
@@ -81,47 +97,47 @@ where
                     video.validate_output().map_err(invalid)?;
                 }
                 let done = stage != VideoStreamStage::Added;
-                if let Some((index, closed)) = videos.get(&output_index).copied() {
-                    let Some(Content::ResponsesVideo { video: old }) = content.get_mut(index)
+                if let Some((index, closed)) = self.videos.get(&output_index).copied() {
+                    let Some(Content::ResponsesVideo { video: old }) = self.content.get_mut(index)
                     else {
-                        return Err(
-                            invalid("collected video lost its authoritative payload").into()
-                        );
+                        return Err(invalid("collected video lost its authoritative payload"));
                     };
                     if closed || !done || !old.accepts_completion(&video) {
-                        return Err(invalid("contradictory collected video snapshot").into());
+                        return Err(invalid("contradictory collected video snapshot"));
                     }
                     *old = video;
-                    videos.insert(output_index, (index, done));
+                    self.videos.insert(output_index, (index, done));
                 } else {
-                    let index = content.len();
-                    content.push(Content::ResponsesVideo { video });
-                    positions.insert(index, output_index);
-                    videos.insert(output_index, (index, done));
+                    let index = self.content.len();
+                    self.content.push(Content::ResponsesVideo { video });
+                    self.positions.insert(index, output_index);
+                    self.videos.insert(output_index, (index, done));
                 }
             }
-            StreamPart::ResponsesItem { item } => content.push(Content::ResponsesItem { item }),
+            StreamPart::ResponsesItem { item } => {
+                self.content.push(Content::ResponsesItem { item })
+            }
             StreamPart::TextStart { id } => {
-                text_block = Some((id, content.len()));
-                content.push(Content::Text {
+                self.text_block = Some((id, self.content.len()));
+                self.content.push(Content::Text {
                     text: String::new(),
                     provider_metadata: Default::default(),
                 });
             }
             StreamPart::TextDelta { text } => {
                 append_text(
-                    &mut content,
-                    text_block.as_ref().map(|(_, index)| *index),
+                    &mut self.content,
+                    self.text_block.as_ref().map(|(_, index)| *index),
                     text,
                     false,
                 )?;
             }
             StreamPart::TextEnd { id } => {
-                close_block(&mut text_block, &id)?;
+                close_block(&mut self.text_block, &id)?;
             }
             StreamPart::ReasoningStart { id, .. } => {
-                reasoning_block = Some((id, content.len()));
-                content.push(Content::Reasoning {
+                self.reasoning_block = Some((id, self.content.len()));
+                self.content.push(Content::Reasoning {
                     text: String::new(),
                     provider_metadata: Default::default(),
                     native: None,
@@ -129,20 +145,20 @@ where
             }
             StreamPart::ReasoningDelta { text, source_kind } => {
                 let index = append_text(
-                    &mut content,
-                    reasoning_block.as_ref().map(|(_, index)| *index),
+                    &mut self.content,
+                    self.reasoning_block.as_ref().map(|(_, index)| *index),
                     String::new(),
                     true,
                 )?;
                 if source_kind == Some(ReasoningTextKind::Summary) {
                     // Summary suffixes can arrive after reasoning-text deltas.
                     // Accumulate each lane independently until the block closes.
-                    reasoning_summaries
+                    self.reasoning_summaries
                         .entry(index)
                         .or_default()
                         .push_str(&text);
                 } else {
-                    append_text(&mut content, Some(index), text, true)?;
+                    append_text(&mut self.content, Some(index), text, true)?;
                 }
             }
             StreamPart::ReasoningEnd {
@@ -150,35 +166,34 @@ where
                 signature,
                 native,
             } => {
-                let index = close_block(&mut reasoning_block, &id)?;
+                let index = close_block(&mut self.reasoning_block, &id)?;
                 if let Some(index) = index
-                    && let Some(summary) = reasoning_summaries.remove(&index)
+                    && let Some(summary) = self.reasoning_summaries.remove(&index)
                 {
-                    prepend_reasoning_summary(&mut content, index, summary)?;
+                    prepend_reasoning_summary(&mut self.content, index, summary)?;
                 }
                 if let Some(native) = native {
                     let Some(Content::Reasoning {
                         native: saved,
                         text,
                         ..
-                    }) = index.and_then(|index| content.get_mut(index))
+                    }) = index.and_then(|index| self.content.get_mut(index))
                     else {
-                        return Err(invalid("native reasoning has no matching block").into());
+                        return Err(invalid("native reasoning has no matching block"));
                     };
                     if native.visible_text() != *text {
                         return Err(invalid(
                             "native reasoning text differs from the observed block",
-                        )
-                        .into());
+                        ));
                     }
                     *saved = Some(native);
                 }
                 if let Some(signature) = signature {
                     let Some(Content::Reasoning {
                         provider_metadata, ..
-                    }) = index.and_then(|index| content.get_mut(index))
+                    }) = index.and_then(|index| self.content.get_mut(index))
                     else {
-                        return Err(invalid("reasoning signature has no matching block").into());
+                        return Err(invalid("reasoning signature has no matching block"));
                     };
                     set_provider_metadata(
                         provider_metadata,
@@ -194,9 +209,9 @@ where
                 arguments,
                 provider_metadata,
             } => {
-                let index = *tool_indices.entry(id.clone()).or_insert_with(|| {
-                    let index = content.len();
-                    content.push(Content::ToolCall {
+                let index = *self.tool_indices.entry(id.clone()).or_insert_with(|| {
+                    let index = self.content.len();
+                    self.content.push(Content::ToolCall {
                         id,
                         name: String::new(),
                         arguments: String::new(),
@@ -211,13 +226,13 @@ where
                     arguments: current_arguments,
                     provider_metadata: current_metadata,
                     ..
-                }) = content.get_mut(index)
+                }) = self.content.get_mut(index)
                 else {
-                    return Err(invalid("tool delta has no matching call").into());
+                    return Err(invalid("tool delta has no matching call"));
                 };
                 if let Some(name) = name {
                     if !current_name.is_empty() && *current_name != name {
-                        return Err(invalid("tool delta changed the selected call name").into());
+                        return Err(invalid("tool delta changed the selected call name"));
                     }
                     *current_name = name;
                 }
@@ -226,7 +241,7 @@ where
                         .get(&namespace)
                         .is_some_and(|existing| *existing != value)
                     {
-                        return Err(invalid("tool delta changed native call metadata").into());
+                        return Err(invalid("tool delta changed native call metadata"));
                     }
                     current_metadata.insert(namespace, value);
                 }
@@ -257,7 +272,7 @@ where
                         );
                     }
                 }
-                content.push(Content::ToolCall {
+                self.content.push(Content::ToolCall {
                     id,
                     name,
                     arguments,
@@ -272,14 +287,14 @@ where
                 output,
                 dynamic,
                 provider_metadata,
-            } => content.push(Content::ToolResult {
+            } => self.content.push(Content::ToolResult {
                 call_id,
                 tool_name,
                 output,
                 dynamic,
                 provider_metadata,
             }),
-            StreamPart::File { media_type, data } => content.push(Content::File {
+            StreamPart::File { media_type, data } => self.content.push(Content::File {
                 media_type,
                 data,
                 filename: None,
@@ -289,8 +304,8 @@ where
                 source,
                 provider_metadata,
             } => {
-                let active = text_block.as_ref().and_then(|(id, index)| {
-                    content
+                let active = self.text_block.as_ref().and_then(|(id, index)| {
+                    self.content
                         .get_mut(*index)
                         .map(|content| (id.as_str(), content))
                 });
@@ -300,29 +315,29 @@ where
                 )
                 .map_err(|_| invalid("invalid collected native citation"))?
                 {
-                    content.push(Content::Source {
+                    self.content.push(Content::Source {
                         source,
                         provider_metadata,
                     });
                 }
             }
             StreamPart::Usage { usage: reported } => {
-                if !usage_unavailable {
-                    usage = Some(reported);
+                if !self.usage_unavailable {
+                    self.usage = Some(reported);
                 }
             }
             StreamPart::UsageUnavailable => {
-                usage_unavailable = true;
-                usage = None;
+                self.usage_unavailable = true;
+                self.usage = None;
             }
-            StreamPart::ResponseStarted { id, .. } => response_id = Some(id),
+            StreamPart::ResponseStarted { id, .. } => self.response_id = Some(id),
             StreamPart::ResponseMetadata {
                 provider_metadata: observed,
             } => {
                 for (namespace, fields) in observed {
                     for (key, value) in fields.as_object().into_iter().flatten() {
                         set_provider_metadata(
-                            &mut provider_metadata,
+                            &mut self.provider_metadata,
                             &namespace,
                             key,
                             value.clone(),
@@ -332,7 +347,7 @@ where
             }
             // Marks describe stream framing, which a collected result has not.
             StreamPart::MessagesResumption { .. } => {}
-            StreamPart::Finish { reason } => finish_reason = Some(reason),
+            StreamPart::Finish { reason } => self.finish_reason = Some(reason),
             StreamPart::ResponseCompleted {
                 id,
                 status,
@@ -342,83 +357,96 @@ where
                 source_protocol,
                 ..
             } => {
-                if response_id.as_ref().is_some_and(|started| *started != id) {
-                    return Err(
-                        invalid("terminal response id differs from the started response").into(),
-                    );
+                if self
+                    .response_id
+                    .as_ref()
+                    .is_some_and(|started| *started != id)
+                {
+                    return Err(invalid(
+                        "terminal response id differs from the started response",
+                    ));
                 }
-                finish_reason = Some(match status.as_str() {
+                self.finish_reason = Some(match status.as_str() {
                     "completed" => terminal_reason.unwrap_or(FinishReason::Stop),
                     "incomplete" => terminal_reason.unwrap_or(FinishReason::Length),
                     _ => {
-                        return Err(
-                            invalid("model stream has no successful terminal status").into()
-                        );
+                        return Err(invalid("model stream has no successful terminal status"));
                     }
                 });
-                response_id = Some(id);
+                self.response_id = Some(id);
                 if status == "incomplete"
                     && source_protocol == bitrouter_ai::types::ApiProtocol::Responses
                 {
                     set_provider_metadata(
-                        &mut provider_metadata,
+                        &mut self.provider_metadata,
                         "openai",
                         "incompleteFinish",
-                        serde_json::json!(if finish_reason == Some(FinishReason::ContentFilter) {
-                            "content_filter"
-                        } else {
-                            "length"
-                        }),
+                        serde_json::json!(
+                            if self.finish_reason == Some(FinishReason::ContentFilter) {
+                                "content_filter"
+                            } else {
+                                "length"
+                            }
+                        ),
                     );
                 }
                 if let Some(details) = incomplete_details {
                     set_provider_metadata(
-                        &mut provider_metadata,
+                        &mut self.provider_metadata,
                         "openai",
                         "incompleteDetails",
                         details,
                     );
                 }
-                if reported.is_some() && !usage_unavailable {
-                    usage = reported;
+                if reported.is_some() && !self.usage_unavailable {
+                    self.usage = reported;
                 }
             }
         }
-        for index in before..content.len() {
-            if let Some(position) = native_pending {
-                positions.entry(index).or_insert(position);
+        for index in before..self.content.len() {
+            if let Some(position) = self.native_pending {
+                self.positions.entry(index).or_insert(position);
             }
         }
+        Ok(())
     }
-    if finish_reason.is_none() {
-        return Err(invalid("model stream ended without a terminal part").into());
-    }
-    for (index, summary) in reasoning_summaries {
-        prepend_reasoning_summary(&mut content, index, summary)?;
-    }
-    if !videos.is_empty() {
-        if videos.values().any(|(_, closed)| !closed) || positions.len() != content.len() {
-            return Err(invalid("video stream has incomplete or unpositioned content").into());
+
+    /// The result of a response that has reached its terminal part.
+    pub(crate) fn finish(mut self) -> Result<GenerateResult, ModelError> {
+        if self.finish_reason.is_none() {
+            return Err(invalid("model stream ended without a terminal part"));
         }
-        let mut indexed: Vec<_> = content.into_iter().enumerate().collect();
-        indexed.sort_by_key(|(index, _)| (positions.get(index).copied(), *index));
-        content = indexed.into_iter().map(|(_, part)| part).collect();
+        for (index, summary) in self.reasoning_summaries {
+            prepend_reasoning_summary(&mut self.content, index, summary)?;
+        }
+        if !self.videos.is_empty() {
+            if self.videos.values().any(|(_, closed)| !closed)
+                || self.positions.len() != self.content.len()
+            {
+                return Err(invalid(
+                    "video stream has incomplete or unpositioned content",
+                ));
+            }
+            let mut indexed: Vec<_> = self.content.into_iter().enumerate().collect();
+            indexed.sort_by_key(|(index, _)| (self.positions.get(index).copied(), *index));
+            self.content = indexed.into_iter().map(|(_, part)| part).collect();
+        }
+        if self.finish_reason == Some(FinishReason::Stop)
+            && self.content.iter().any(
+                |item| matches!(item,Content::ResponsesVideo {video} if video.is_client_call()),
+            )
+        {
+            self.finish_reason = Some(FinishReason::ToolCalls);
+        }
+        Ok(GenerateResult {
+            content: self.content,
+            usage: self.usage,
+            finish_reason: self.finish_reason,
+            response_id: self.response_id,
+            stop_details: None,
+            provider_metadata: self.provider_metadata,
+        })
     }
-    if finish_reason == Some(FinishReason::Stop)
-        && content
-            .iter()
-            .any(|item| matches!(item,Content::ResponsesVideo {video} if video.is_client_call()))
-    {
-        finish_reason = Some(FinishReason::ToolCalls);
-    }
-    Ok(GenerateResult {
-        content,
-        usage,
-        finish_reason,
-        response_id,
-        stop_details: None,
-        provider_metadata,
-    })
 }
 
 fn invalid(message: &str) -> ModelError {
