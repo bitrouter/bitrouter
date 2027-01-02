@@ -7507,6 +7507,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "langchain/raven-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2027-01-02T02:32:21.099349032Z"
+      }
+    ],
+    "canonical_id": "langchain/raven-1",
+    "observed_at": "2027-01-02T02:32:21.099349032Z",
+    "source_url": "https://models.dev/experimental/v2.0/api.json"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "langchain/raven-1:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-17T02:08:58.361304956Z"

@@ -2131,6 +2131,26 @@
     },
     {
       "availability": {
+        "checked_at": "2027-01-01T02:34:43.118050795Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-speed Kimi model built for agile reasoning, rapid tool use, and efficient agentic workflows.",
+      "interfaces": [],
+      "name": "Kimi K3.2 Flash",
+      "provider_model_id": "moonshotai/kimi-k3.2-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
         "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
