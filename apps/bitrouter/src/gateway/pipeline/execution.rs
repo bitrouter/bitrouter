@@ -37,7 +37,7 @@ use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, Up
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::toolset::ToolContext;
+use crate::gateway::pipeline::server_tools::toolset::{HostTasks, ToolContext};
 use crate::gateway::pipeline::settlement::{
     DeliveryAcknowledgement, RequiredDeliveryHandshake, RequiredFinalizationContext,
     RequiredFinalizationReceipt, RequiredFinalizer, SettlementContext, SettlementRecorder,
@@ -733,6 +733,16 @@ impl Pipeline {
         self.pending_settlements.owned.as_ref()
     }
 
+    /// Where server tools start work that outlives their call. Shutdown waits
+    /// for it like for every other execution of this pipeline.
+    #[cfg(feature = "server-tools")]
+    fn host_tasks(&self) -> HostTasks {
+        HostTasks::new(
+            self.owned_tasks().cloned(),
+            self.detached_executions.clone(),
+        )
+    }
+
     /// The routing table backing this pipeline.
     pub fn routing_table(&self) -> &Arc<dyn RoutingTable> {
         &self.routing_table
@@ -999,7 +1009,7 @@ impl Pipeline {
                     ..
                 },
             ) if run_server_tools => {
-                let tool_ctx = ToolContext::from_pipeline(&ctx);
+                let tool_ctx = ToolContext::from_pipeline(&ctx, self.host_tasks());
                 let upstream = PipelineUpstream {
                     pipeline: self,
                     chain: &chain,
@@ -1368,7 +1378,7 @@ impl Pipeline {
                     server_tool_loop: Some(server_loop),
                     ..
                 } if run_server_tools => {
-                    let tool_ctx = ToolContext::from_pipeline(&ctx);
+                    let tool_ctx = ToolContext::from_pipeline(&ctx, self.host_tasks());
                     let upstream_impl: Arc<dyn UpstreamStream> = Arc::new(PipelineStreamUpstream {
                         pipeline: self.clone(),
                         chain: chain.clone(),

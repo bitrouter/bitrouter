@@ -88,6 +88,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `function_call`, which the client would run again, or lose its result.
 - Responses streams accept several open gateway tool calls, whose results can
   arrive in any order.
+- A gateway MCP tool call that times out or whose request is cancelled tells the
+  MCP server to stop. The server used to go on working.
+- Model calls of the advisor, sub-agent and fusion tools are recorded for usage
+  even if the request that asked for them is cancelled or the tool times out.
+- Failures of the built-in gateway tools have error status for the model, and a
+  call with broken JSON arguments returns an error. It used to run with empty
+  arguments.
+- Errors about an MCP server that cannot be started or reached no longer show
+  its command or address to callers and models. Details are in the log.
 - Request members that the gateway does not model are forwarded in a stable
   order. The order used to change between identical requests, which could miss
   the prompt cache.

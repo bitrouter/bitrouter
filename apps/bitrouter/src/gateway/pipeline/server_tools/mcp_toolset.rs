@@ -10,13 +10,18 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
-use super::toolset::{RouterToolset, ToolContext};
-use crate::gateway::error::Result;
+use super::toolset::{RouterToolset, ToolContext, parse_arguments};
+use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::mcp::{Executor as McpExecutor, McpRequest, RoutingTable as McpRoutingTable};
 use bitrouter_ai::types::{ProviderMetadata, Tool, ToolResultContentPart, ToolResultOutput};
+
+/// How long a call waits for the server.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Convert an MCP `tools/list` result into canonical IR function tools. Each
 /// MCP tool `{name, description?, inputSchema}` becomes a [`Tool::Function`];
@@ -172,8 +177,14 @@ impl RouterToolset for McpRouterToolset {
         arguments: &str,
         ctx: &ToolContext,
     ) -> Result<ToolResultOutput> {
-        let parsed: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+        let parsed = match parse_arguments(arguments) {
+            Ok(parsed) => parsed,
+            Err(value) => return Ok(ToolResultOutput::ErrorText { value }),
+        };
+        // The guard fires when this call ends early, by its limit or because the
+        // turn was cancelled. The task below outlives the call to tell the server.
+        let cancel = CancellationToken::new();
+        let _guard = cancel.clone().drop_guard();
         let params = serde_json::json!({
             "name": self.unprefixed(name),
             "arguments": parsed,
@@ -183,13 +194,28 @@ impl RouterToolset for McpRouterToolset {
             "tools/call",
             params,
             ctx.caller().clone(),
-        );
+        )
+        .with_cancel(cancel);
         let target = self
             .routing
             .resolve(&request.selector, ctx.caller())
             .await?;
-        let response = self.executor.execute(&target, &request).await?;
-        Ok(output_from_call(&response.result))
+        let executor = self.executor.clone();
+        let call = ctx
+            .tasks()
+            .run(async move { executor.execute(&target, &request).await });
+        match tokio::time::timeout(CALL_TIMEOUT, call).await {
+            Ok(Some(response)) => Ok(output_from_call(&response?.result)),
+            Ok(None) => Err(BitrouterError::internal(
+                "the tool call stopped unexpectedly",
+            )),
+            Err(_) => Ok(ToolResultOutput::ErrorText {
+                value: format!(
+                    "the tool did not answer within {} seconds",
+                    CALL_TIMEOUT.as_secs()
+                ),
+            }),
+        }
     }
 
     fn owns(&self, name: &str) -> bool {
@@ -209,6 +235,10 @@ impl RouterToolset for McpRouterToolset {
         Some(&self.server_name)
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_call_tests.rs"]
+mod call_tests;
 
 #[cfg(test)]
 mod tests {
@@ -351,6 +381,14 @@ mod tests {
             ToolResultOutput::Text {
                 value: "done".to_string()
             }
+        );
+
+        let broken = toolset
+            .call_tool("mcp__demo__search", "{\"q\":", &ctx)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&broken, ToolResultOutput::ErrorText { value } if value.starts_with("the arguments are not a JSON object"))
         );
     }
 }

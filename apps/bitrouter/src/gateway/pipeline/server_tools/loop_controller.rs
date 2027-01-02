@@ -245,25 +245,26 @@ impl ServerToolLoop {
                 true,
             );
         };
-        match tokio::time::timeout(
-            self.config.tool_timeout,
-            set.call_tool(&call.name, &call.arguments, ctx),
-        )
-        .await
-        {
-            Ok(Ok(out)) => (out, false),
-            Ok(Err(err)) => (
-                ToolResultOutput::ErrorText {
-                    value: err.to_string(),
-                },
-                true,
-            ),
-            Err(_) => (
+        // A tool has limits of its own, and one of them can end at the same
+        // moment as this one. This one goes first: a call without time left
+        // must not begin further work, and counts as an error.
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep(self.config.tool_timeout) => (
                 ToolResultOutput::ErrorText {
                     value: format!("tool '{}' timed out", call.name),
                 },
                 true,
             ),
+            output = set.call_tool(&call.name, &call.arguments, ctx) => match output {
+                Ok(out) => (out, false),
+                Err(err) => (
+                    ToolResultOutput::ErrorText {
+                        value: err.to_string(),
+                    },
+                    true,
+                ),
+            },
         }
     }
 
@@ -856,6 +857,70 @@ mod tests {
         assert_eq!(calls[0].name, "subagent");
         assert_eq!(calls[0].kind, ServerToolKind::Router);
         assert_eq!(calls[0].status, ServerToolStatus::Ok);
+        Ok(())
+    }
+
+    /// A tool that gets no answer and reports the end of its own limit, which
+    /// is as long as the loop's.
+    struct SlowToolset;
+
+    #[async_trait]
+    impl RouterToolset for SlowToolset {
+        async fn list_tools(&self, _ctx: &ToolContext) -> Result<Vec<Tool>> {
+            Ok(vec![Tool::Function {
+                name: "slow".to_string(),
+                description: None,
+                parameters: serde_json::json!({ "type": "object" }),
+                strict: None,
+                provider_metadata: ProviderMetadata::new(),
+            }])
+        }
+        async fn call_tool(
+            &self,
+            _name: &str,
+            _arguments: &str,
+            _ctx: &ToolContext,
+        ) -> Result<ToolResultOutput> {
+            tokio::time::sleep(ServerToolLoopConfig::default().tool_timeout).await;
+            Ok(ToolResultOutput::ErrorText {
+                value: "no answer".to_string(),
+            })
+        }
+        fn owns(&self, name: &str) -> bool {
+            name == "slow"
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_records_a_call_without_time_left_as_an_error() -> Result<()> {
+        let loop_ = ServerToolLoop::new(
+            ToolsetRegistry::new(vec![Arc::new(SlowToolset)]),
+            ServerToolLoopConfig::default(),
+            Arc::new(AllowAll),
+        );
+        let upstream = ScriptedUpstream::new(vec![
+            exec(vec![tool_call("slow")]),
+            exec(vec![tool_call("slow")]),
+            exec(vec![tool_call("slow")]),
+            exec(vec![text("done")]),
+        ]);
+        let result = loop_
+            .run_with_provenance(&base_prompt(), &tool_ctx(), &upstream)
+            .await?
+            .result;
+        let statuses: Vec<_> = result
+            .server_tool_calls
+            .iter()
+            .map(|call| call.status)
+            .collect();
+        assert_eq!(statuses, [ServerToolStatus::Error; 3]);
+        assert_eq!(
+            result
+                .result
+                .generation()
+                .and_then(|generation| generation.finish_reason.clone()),
+            Some(FinishReason::Other("tool_errors".to_string()))
+        );
         Ok(())
     }
 

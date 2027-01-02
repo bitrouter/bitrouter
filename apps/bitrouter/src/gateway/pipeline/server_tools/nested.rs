@@ -8,6 +8,7 @@
 //! [`NestedRunner`] (or wires a settlement recorder onto the sub-pipeline).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -17,6 +18,9 @@ use crate::gateway::pipeline::types::PipelineRequest;
 use bitrouter_ai::types::{
     Content, GenerationParams, Message, Prompt, ProviderMetadata, ResponseFormat, Role, Tool, Usage,
 };
+
+/// How long a server tool waits for one nested completion.
+const COMPLETION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One nested completion.
 #[derive(Clone, Debug)]
@@ -45,7 +49,7 @@ pub struct NestedOutcome {
 }
 
 /// Runs a nested completion, returning its outcome or a human-readable error
-/// (surfaced to the calling model as a tool result with `status: "error"`).
+/// (surfaced to the calling model as a failed tool result with `status: "error"`).
 #[async_trait]
 pub trait NestedRunner: Send + Sync {
     /// Run one nested completion. `ctx` is the per-request context of the
@@ -61,6 +65,9 @@ pub trait NestedRunner: Send + Sync {
 /// the caller carried on the [`ToolContext`]. It carries no identity or billing
 /// of its own; metering is whatever the sub-pipeline's settlement recorders do
 /// (a custom [`NestedRunner`] can add more).
+///
+/// A completion goes on when the call that asked for it ends early, so that it
+/// settles what the provider bills.
 pub struct PipelineNestedRunner {
     sub_pipeline: Arc<Pipeline>,
 }
@@ -91,11 +98,18 @@ impl NestedRunner for PipelineNestedRunner {
             stream: false,
         };
         let req = PipelineRequest::new(request.model.clone(), ctx.caller().clone(), prompt);
-        let resp = self
-            .sub_pipeline
-            .execute(req)
-            .await
-            .map_err(|e| e.to_string())?;
+        let pipeline = self.sub_pipeline.clone();
+        let completion = ctx.tasks().run(async move { pipeline.execute(req).await });
+        let resp = match tokio::time::timeout(COMPLETION_TIMEOUT, completion).await {
+            Ok(Some(result)) => result.map_err(|e| e.to_string())?,
+            Ok(None) => return Err("the model call stopped unexpectedly".to_owned()),
+            Err(_) => {
+                return Err(format!(
+                    "the model did not answer within {} seconds",
+                    COMPLETION_TIMEOUT.as_secs()
+                ));
+            }
+        };
         let generation = resp
             .result
             .generation()

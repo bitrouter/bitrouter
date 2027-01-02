@@ -378,7 +378,10 @@ mod tests {
             .await
             .err()
             .ok_or("discovery unexpectedly succeeded")?;
-        assert!(err.contains("mcp 'a'"), "unexpected: {err}");
+        assert!(
+            err.contains(r#"the tool server "a" is not available"#),
+            "unexpected: {err}"
+        );
         Ok(())
     }
 

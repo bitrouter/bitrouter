@@ -23,10 +23,17 @@ enum Failure {
     ErrorJson,
     /// The call itself fails, with no result.
     Transport,
+    /// The server never answers, so the call goes on until it is cancelled.
+    Silence,
 }
 
 impl Failure {
-    const ALL: [Self; 3] = [Self::ErrorText, Self::ErrorJson, Self::Transport];
+    const ALL: [Self; 4] = [
+        Self::ErrorText,
+        Self::ErrorJson,
+        Self::Transport,
+        Self::Silence,
+    ];
 
     fn call_result(self) -> Result<serde_json::Value> {
         match self {
@@ -36,6 +43,7 @@ impl Failure {
             })),
             Self::ErrorJson => Ok(image_error()),
             Self::Transport => Err(transport_error()),
+            Self::Silence => Err(BitrouterError::Cancelled),
         }
     }
 
@@ -50,6 +58,9 @@ impl Failure {
             },
             Self::Transport => ToolResultOutput::ErrorText {
                 value: transport_error().to_string(),
+            },
+            Self::Silence => ToolResultOutput::ErrorText {
+                value: "tool 'search' timed out".into(),
             },
         }
     }
@@ -85,6 +96,9 @@ impl McpExecutor for FailingServer {
             return Ok(McpResponse {
                 result: serde_json::json!({"tools": [{"name": "search"}]}),
             });
+        }
+        if matches!(self.0, Failure::Silence) {
+            request.cancel.cancelled().await;
         }
         self.0.call_result().map(|result| McpResponse { result })
     }
@@ -194,6 +208,21 @@ fn scripted_turns(streamed: bool) -> Vec<MockResponse> {
     ]
 }
 
+/// A loop with the one tool `search`, whose calls fail.
+fn failing_loop(failure: Failure) -> Arc<ServerToolLoop> {
+    let toolset = McpRouterToolset::new(
+        Arc::new(FailingServer(failure)),
+        Arc::new(OneServer),
+        "docs",
+        None,
+    );
+    Arc::new(ServerToolLoop::new(
+        ToolsetRegistry::new(vec![Arc::new(toolset)]),
+        ServerToolLoopConfig::default(),
+        Arc::new(AllowAll),
+    ))
+}
+
 /// Run a request whose MCP `search` call fails, with every turn routed to
 /// one `protocol` target. Returns the tool result the next turn was sent.
 async fn result_after_failure(
@@ -209,19 +238,8 @@ async fn result_after_failure(
         inner: MockExecutor::new(scripted_turns(streamed)),
         prompts: Default::default(),
     });
-    let toolset = McpRouterToolset::new(
-        Arc::new(FailingServer(failure)),
-        Arc::new(OneServer),
-        "docs",
-        None,
-    );
-    let server_loop = Arc::new(ServerToolLoop::new(
-        ToolsetRegistry::new(vec![Arc::new(toolset)]),
-        ServerToolLoopConfig::default(),
-        Arc::new(AllowAll),
-    ));
     let pipeline = pipeline_with(routes, executor.clone(), |builder| {
-        builder.server_tool_loop(server_loop);
+        builder.server_tool_loop(failing_loop(failure));
     });
 
     let answer = if streamed {
@@ -271,7 +289,51 @@ async fn result_after_failure(
     }
 }
 
-#[tokio::test]
+/// Three rounds of calls that fail end the response, also when each call
+/// fails because its time is over.
+#[tokio::test(start_paused = true)]
+async fn repeated_failures_stop_the_loop() -> Result<()> {
+    for failure in [Failure::Transport, Failure::Silence] {
+        for streamed in [false, true] {
+            let mut turns: Vec<_> = (0..3)
+                .flat_map(|_| scripted_turns(streamed).into_iter().take(1))
+                .collect();
+            turns.extend(scripted_turns(streamed).into_iter().skip(1));
+            let pipeline = pipeline_with(
+                routing_table(&["openai"]),
+                Arc::new(MockExecutor::new(turns)),
+                |builder| {
+                    builder.server_tool_loop(failing_loop(failure));
+                },
+            );
+
+            let mut reason = None;
+            if streamed {
+                let mut stream = pipeline.clone().execute_stream(stream_request()).await?;
+                while let Some(part) = stream.next().await {
+                    if let StreamPart::Finish { reason: last } = part? {
+                        reason = Some(last);
+                    }
+                }
+            } else {
+                let response = pipeline.execute(request()).await?;
+                reason = response
+                    .result
+                    .generation()
+                    .and_then(|result| result.finish_reason.clone());
+            }
+            pipeline.drain_pending_settlements().await;
+            assert_eq!(
+                reason,
+                Some(FinishReason::Other("tool_errors".into())),
+                "{failure:?} streamed={streamed}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn failed_router_call_reaches_targets_without_error_status() -> Result<()> {
     let protocols = [
         ApiProtocol::ChatCompletions,
@@ -293,7 +355,7 @@ async fn failed_router_call_reaches_targets_without_error_status() -> Result<()>
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn failed_router_call_keeps_error_status_on_messages() -> Result<()> {
     for failure in Failure::ALL {
         for streamed in [false, true] {

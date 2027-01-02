@@ -13,7 +13,9 @@ use async_trait::async_trait;
 use super::declarations::{ADVISOR_TOOL, ServerToolDeclarations, forwarded_tools};
 use super::nested::{NestedRequest, NestedRunner};
 use crate::gateway::error::Result;
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolContext};
+use crate::gateway::pipeline::server_tools::toolset::{
+    RouterToolset, ToolContext, parse_arguments,
+};
 use bitrouter_ai::types::{ProviderMetadata, Tool, ToolResultOutput};
 
 /// A [`RouterToolset`] exposing the `advisor` server tool.
@@ -29,7 +31,7 @@ impl AdvisorToolset {
 }
 
 fn error_output(message: impl Into<String>) -> ToolResultOutput {
-    ToolResultOutput::Json {
+    ToolResultOutput::ErrorJson {
         value: serde_json::json!({ "status": "error", "error": message.into() }),
     }
 }
@@ -74,8 +76,10 @@ impl RouterToolset for AdvisorToolset {
             return Ok(error_output("advisor was not declared on this request"));
         };
         let config = decls.advisor.clone().unwrap_or_default();
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+        let args = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(error) => return Ok(error_output(error)),
+        };
         let Some(prompt) = args.get("prompt").and_then(|v| v.as_str()) else {
             return Ok(error_output("advisor call is missing required `prompt`"));
         };
@@ -231,6 +235,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn broken_arguments_are_an_error_result() {
+        let decls = ServerToolDeclarations {
+            advisor: Some(AdvisorConfig::default()),
+            ..Default::default()
+        };
+        let toolset = AdvisorToolset::new(Arc::new(MockRunner {
+            seen: Mutex::new(Vec::new()),
+        }));
+        let out = toolset
+            .call_tool("advisor", r#"{"prompt":"#, &ctx_with(Some(decls)))
+            .await
+            .unwrap();
+        assert!(matches!(
+            &out,
+            ToolResultOutput::ErrorJson { value } if value["error"]
+                .as_str()
+                .is_some_and(|error| error.starts_with("the arguments are not a JSON object"))
+        ));
+    }
+
+    #[tokio::test]
     async fn missing_prompt_is_an_error_result() {
         let ts = AdvisorToolset::new(Arc::new(MockRunner {
             seen: Mutex::new(Vec::new()),
@@ -244,6 +269,8 @@ mod tests {
             .call_tool("advisor", "{}", &ctx_with(Some(decls)))
             .await
             .unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 }

@@ -153,6 +153,7 @@ impl<E: Executor> AggregatingExecutor<E> {
             caller: request.caller.clone(),
             headers: request.headers.clone(),
             client_context: request.client_context.clone(),
+            cancel: request.cancel.clone(),
         }
     }
 

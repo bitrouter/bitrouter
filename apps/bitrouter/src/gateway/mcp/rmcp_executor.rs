@@ -32,7 +32,7 @@
 use crate::skills::protocol::SkillEntryExt;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream, StreamExt};
@@ -40,10 +40,10 @@ use rmcp::ServiceExt;
 use rmcp::handler::client::ClientHandler;
 use rmcp::handler::client::progress::ProgressDispatcher;
 use rmcp::model::{
-    CallToolRequest, CallToolRequestParams, ClientInfo, ClientRequest, CustomRequest,
-    ElicitRequestParams, ElicitResult, ErrorCode, ErrorData as McpError, GetPromptRequestParams,
-    Implementation, ProgressNotificationParam, ProtocolVersion, ReadResourceRequestParams,
-    ServerResult,
+    CallToolRequest, CallToolRequestParams, CancelledNotificationParam, ClientInfo, ClientRequest,
+    CustomRequest, ElicitRequestParams, ElicitResult, ErrorCode, ErrorData as McpError,
+    GetPromptRequestParams, Implementation, ProgressNotificationParam, ProtocolVersion,
+    ReadResourceRequestParams, RequestId, ServerResult,
 };
 #[expect(
     deprecated,
@@ -260,6 +260,10 @@ type Pool = Mutex<HashMap<String, PooledConnection>>;
 /// without dropping events for the caching subscriber.
 const INVALIDATION_CHANNEL_CAPACITY: usize = 256;
 
+/// How long a cancelled call waits until its notification is written. A server
+/// that does not read its input must not hold up the shutdown.
+const CANCEL_NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// [`Executor`] that forwards [`McpRequest`]s to upstream MCP servers via
 /// rmcp.
 pub struct RmcpExecutor {
@@ -437,8 +441,15 @@ async fn connect(
             for (k, v) in env {
                 cmd.env(k, v);
             }
-            let transport = rmcp::transport::TokioChildProcess::new(cmd)
-                .map_err(|e| upstream(server_name, format!("spawning '{command}': {e}")))?;
+            let transport = rmcp::transport::TokioChildProcess::new(cmd).map_err(|error| {
+                tracing::warn!(
+                    server = server_name,
+                    command,
+                    %error,
+                    "cannot start the tool server"
+                );
+                unavailable(server_name)
+            })?;
             match lifecycle {
                 Some(lifecycle) => client.serve_with_lifecycle(transport, lifecycle).await,
                 None => client.serve(transport).await,
@@ -452,6 +463,15 @@ fn upstream(server: &str, msg: impl Into<String>) -> BitrouterError {
     BitrouterError::Upstream {
         status: 502,
         message: format!("mcp '{server}': {}", msg.into()),
+    }
+}
+
+/// A server that cannot be started, connected or reached. Callers and models
+/// read this text, so the command, address and cause go to the log only.
+fn unavailable(server: &str) -> BitrouterError {
+    BitrouterError::Upstream {
+        status: 502,
+        message: format!("the tool server \"{server}\" is not available"),
     }
 }
 
@@ -520,8 +540,9 @@ fn classify_transport_auth_error(
 ///
 /// Invalid params remains a downstream bad request: SEP-2640 requires that
 /// exact code for an unknown skill/resource, including when the lookup crossed
-/// this gateway. Transport auth challenges retain their typed form; other
-/// upstream failures become a generic 502.
+/// this gateway. Transport auth challenges retain their typed form, and a lost
+/// connection makes the server unavailable. Other upstream failures become a
+/// generic 502 with the text of the server.
 fn map_service_error(
     server: &str,
     method: &str,
@@ -537,26 +558,43 @@ fn map_service_error(
     {
         return auth;
     }
+    if matches!(
+        err,
+        rmcp::service::ServiceError::TransportSend(_)
+            | rmcp::service::ServiceError::TransportClosed
+    ) {
+        tracing::warn!(server, method, error = ?err, "cannot reach the tool server");
+        return unavailable(server);
+    }
     upstream(server, format!("{method}: {err}"))
 }
 
 /// Map a connect/initialize failure to a `BitrouterError`, preferring a typed
-/// `UpstreamAuth` when the underlying transport error is an auth challenge,
-/// else the generic 502.
+/// `UpstreamAuth` when the underlying transport error is an auth challenge.
+/// A JSON-RPC error is the answer of the server and keeps its message.
 fn map_initialize_error(server: &str, err: rmcp::service::ClientInitializeError) -> BitrouterError {
     if let rmcp::service::ClientInitializeError::TransportError { error, .. } = &err
         && let Some(auth) = classify_transport_auth_error(error)
     {
         return auth;
     }
-    upstream(server, format!("connect: {err}"))
+    if matches!(err, rmcp::service::ClientInitializeError::JsonRpcError(_)) {
+        return upstream(server, format!("connect: {err}"));
+    }
+    tracing::warn!(server, error = ?err, "cannot connect to the tool server");
+    unavailable(server)
 }
 
 #[async_trait]
 impl Executor for RmcpExecutor {
     async fn execute(&self, target: &McpTarget, request: &McpRequest) -> Result<McpResponse> {
         let (server_name, transport) = direct_target(target)?;
-        let conn = self.connection_for(server_name, transport).await?;
+        // Nobody else stops a server that never finishes its handshake.
+        let conn = tokio::select! {
+            biased;
+            () = request.cancel.cancelled() => return Err(BitrouterError::Cancelled),
+            conn = self.connection_for(server_name, transport) => conn?,
+        };
         let peer = conn.service.peer().clone();
         let result = dispatch(&peer, server_name, request).await?;
         Ok(McpResponse { result })
@@ -956,6 +994,29 @@ fn validate_skills_metadata(server: &str, result: &serde_json::Value, method: &s
     Ok(())
 }
 
+/// Tell the server that nobody waits for the result of request `id`. Without
+/// this notification it goes on working.
+async fn notify_cancelled(peer: &Peer<RoleClient>, server: &str, id: RequestId) {
+    let notification = CancelledNotificationParam::new(Some(id), Some("cancelled".to_string()));
+    match tokio::time::timeout(
+        CANCEL_NOTIFICATION_TIMEOUT,
+        peer.notify_cancelled(notification),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            tracing::debug!(server, %error, "cannot tell the tool server about a cancelled call");
+        }
+        Err(_) => {
+            tracing::debug!(
+                server,
+                "the tool server does not read the notification of a cancelled call"
+            );
+        }
+    }
+}
+
 async fn dispatch(
     peer: &Peer<RoleClient>,
     server: &str,
@@ -1031,10 +1092,23 @@ async fn dispatch(
             // and reports a bare `UnexpectedResponse` for tasks. Sending the
             // request directly lets `map_call_tool_result` give both this path
             // and the streaming path the same explanation.
-            let result = peer
-                .send_request(ClientRequest::CallToolRequest(CallToolRequest::new(params)))
+            let handle = peer
+                .send_cancellable_request(
+                    ClientRequest::CallToolRequest(CallToolRequest::new(params)),
+                    PeerRequestOptions::no_options(),
+                )
                 .await
                 .map_err(|e| map_service_error(server, method, e))?;
+            let id = handle.id.clone();
+            let result = tokio::select! {
+                result = handle.await_response() => {
+                    result.map_err(|e| map_service_error(server, method, e))?
+                }
+                () = request.cancel.cancelled() => {
+                    notify_cancelled(peer, server, id).await;
+                    return Err(BitrouterError::Cancelled);
+                }
+            };
             map_call_tool_result(server, result)
         }
         "resources/list" => list_all_preserving!(list_resources, resources),
@@ -1149,6 +1223,10 @@ mod tests {
     use super::*;
     use crate::gateway::caller::CallerContext;
     use std::collections::HashMap;
+
+    /// Names the server, and neither its command nor the cause.
+    const GHOST_UNAVAILABLE: &str =
+        r#"upstream error (502): the tool server "ghost" is not available"#;
 
     fn req(server: &str, method: &str) -> McpRequest {
         McpRequest::direct(
@@ -1430,10 +1508,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.status(), 502, "unexpected error: {err}");
-        assert!(
-            err.to_string().contains("mcp 'ghost'"),
-            "error should be server-tagged: {err}"
-        );
+        assert_eq!(err.to_string(), GHOST_UNAVAILABLE);
     }
 
     /// Stdio with a command that does not exist — the spawn itself fails.
@@ -1454,6 +1529,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.status(), 502, "unexpected error: {err}");
+        assert_eq!(err.to_string(), GHOST_UNAVAILABLE);
     }
 
     #[tokio::test]
@@ -1572,6 +1648,49 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_lost_connection_names_only_the_server() {
+        use rmcp::service::{ClientInitializeError, ServiceError};
+        use rmcp::transport::DynamicTransportError;
+
+        let refused = || {
+            DynamicTransportError::from_parts(
+                "test",
+                std::any::TypeId::of::<()>(),
+                Box::new(std::io::Error::other(
+                    "error sending request for url (http://10.0.0.7:9000/mcp)",
+                )),
+            )
+        };
+        for error in [
+            ServiceError::TransportSend(refused()),
+            ServiceError::TransportClosed,
+        ] {
+            let mapped = map_service_error("ghost", "tools/call", error);
+            assert_eq!(mapped.to_string(), GHOST_UNAVAILABLE);
+        }
+        let mapped = map_initialize_error(
+            "ghost",
+            ClientInitializeError::TransportError {
+                error: refused(),
+                context: "send initialize request".into(),
+            },
+        );
+        assert_eq!(mapped.to_string(), GHOST_UNAVAILABLE);
+    }
+
+    #[test]
+    fn an_error_the_server_answers_keeps_its_message() {
+        use rmcp::service::{ClientInitializeError, ServiceError};
+
+        let answer = || McpError::internal_error("index is rebuilding", None);
+        let called = map_service_error("docs", "tools/call", ServiceError::McpError(answer()));
+        let connected = map_initialize_error("docs", ClientInitializeError::JsonRpcError(answer()));
+        for error in [called, connected] {
+            assert!(error.to_string().contains("index is rebuilding"), "{error}");
+        }
     }
 
     #[test]

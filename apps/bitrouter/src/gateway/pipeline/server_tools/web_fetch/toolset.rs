@@ -13,7 +13,9 @@ use crate::gateway::error::Result;
 use crate::gateway::pipeline::server_tools::declarations::{
     ServerToolDeclarations, WEB_FETCH_TOOL,
 };
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolContext};
+use crate::gateway::pipeline::server_tools::toolset::{
+    RouterToolset, ToolContext, parse_arguments,
+};
 use bitrouter_ai::types::{ProviderMetadata, Tool, ToolResultOutput};
 
 /// A [`RouterToolset`] exposing the `web_fetch` server tool over one or more
@@ -58,7 +60,7 @@ impl WebFetchToolset {
 }
 
 fn error_output(message: impl Into<String>) -> ToolResultOutput {
-    ToolResultOutput::Json {
+    ToolResultOutput::ErrorJson {
         value: serde_json::json!({ "status": "error", "error": message.into() }),
     }
 }
@@ -102,8 +104,10 @@ impl RouterToolset for WebFetchToolset {
         let decl = ServerToolDeclarations::from_context(ctx)
             .and_then(|d| d.web_fetch)
             .unwrap_or_default();
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+        let args = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(error) => return Ok(error_output(error)),
+        };
         let Some(url) = args.get("url").and_then(|v| v.as_str()) else {
             return Ok(error_output("web_fetch call is missing required `url`"));
         };
@@ -286,7 +290,9 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 
     #[tokio::test]
@@ -349,7 +355,9 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 
     #[tokio::test]

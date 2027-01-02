@@ -34,6 +34,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::stream::{self, BoxStream, StreamExt};
+#[cfg(any(feature = "mcp", test))]
+use tokio_util::sync::CancellationToken;
 
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::BitrouterError;
@@ -145,6 +147,10 @@ pub struct McpRequest {
     /// may inspect it for policy/telemetry; executors must not replay it as the
     /// client identity of BitRouter's separate upstream hop.
     pub client_context: Option<McpClientContext>,
+    /// Fires when nobody waits for the result any more. An executor then tells
+    /// the upstream server to stop a running `tools/call`.
+    #[cfg(any(feature = "mcp", test))]
+    pub cancel: CancellationToken,
 }
 
 /// Self-contained identity and capability context supplied by a downstream
@@ -174,6 +180,8 @@ impl McpRequest {
             caller,
             headers: http::HeaderMap::new(),
             client_context: None,
+            #[cfg(any(feature = "mcp", test))]
+            cancel: CancellationToken::new(),
         }
     }
 
@@ -190,6 +198,8 @@ impl McpRequest {
             caller,
             headers: http::HeaderMap::new(),
             client_context: None,
+            #[cfg(any(feature = "mcp", test))]
+            cancel: CancellationToken::new(),
         }
     }
 
@@ -204,6 +214,13 @@ impl McpRequest {
     /// Attach the downstream stateless lifecycle context for hook inspection.
     pub fn with_client_context(mut self, context: McpClientContext) -> Self {
         self.client_context = Some(context);
+        self
+    }
+
+    /// Let the caller stop the request through `cancel`.
+    #[cfg(feature = "server-tools")]
+    pub fn with_cancel(mut self, cancel: CancellationToken) -> Self {
+        self.cancel = cancel;
         self
     }
 }

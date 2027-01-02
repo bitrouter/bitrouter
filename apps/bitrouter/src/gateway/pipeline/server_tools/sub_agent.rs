@@ -12,7 +12,9 @@ use async_trait::async_trait;
 use super::declarations::{SUBAGENT_TOOL, ServerToolDeclarations, forwarded_tools};
 use super::nested::{NestedRequest, NestedRunner};
 use crate::gateway::error::Result;
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolContext};
+use crate::gateway::pipeline::server_tools::toolset::{
+    RouterToolset, ToolContext, parse_arguments,
+};
 use bitrouter_ai::types::{ProviderMetadata, Tool, ToolResultOutput};
 
 /// A [`RouterToolset`] exposing the `subagent` server tool.
@@ -28,7 +30,7 @@ impl SubAgentToolset {
 }
 
 fn error_output(message: impl Into<String>) -> ToolResultOutput {
-    ToolResultOutput::Json {
+    ToolResultOutput::ErrorJson {
         value: serde_json::json!({ "status": "error", "error": message.into() }),
     }
 }
@@ -73,8 +75,10 @@ impl RouterToolset for SubAgentToolset {
             return Ok(error_output("subagent was not declared on this request"));
         };
         let config = decls.subagent.clone().unwrap_or_default();
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+        let args = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(error) => return Ok(error_output(error)),
+        };
         let task_name = args
             .get("task_name")
             .and_then(|v| v.as_str())
@@ -199,6 +203,8 @@ mod tests {
             .call_tool("subagent", "{}", &ctx_with(decls))
             .await
             .unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 }

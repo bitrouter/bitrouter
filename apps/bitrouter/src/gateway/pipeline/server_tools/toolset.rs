@@ -2,15 +2,64 @@
 //! several toolsets and resolves an intercepted tool call to its owner.
 
 use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio_util::task::TaskTracker;
+use tracing::Instrument;
 
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::Result;
 use crate::gateway::extensions::plugin::PluginId;
 use crate::gateway::pipeline::context::PipelineContext;
+use crate::gateway::pipeline::owned_tasks::OwnedTasks;
+use crate::gateway::pipeline::tasks::with_telemetry_context;
 use bitrouter_ai::types::{Tool, ToolResultOutput};
+
+/// Runs work that must end properly even if nobody waits for it any more, such
+/// as a nested completion that still has to settle.
+#[derive(Clone)]
+pub(crate) struct HostTasks {
+    owned: Option<Arc<OwnedTasks>>,
+    detached: TaskTracker,
+}
+
+impl HostTasks {
+    pub(crate) fn new(owned: Option<Arc<OwnedTasks>>, detached: TaskTracker) -> Self {
+        Self { owned, detached }
+    }
+
+    /// The work runs to its end even when this future is dropped. `None`: it
+    /// panicked or was aborted.
+    ///
+    /// Shutdown waits for the work without a limit of its own, so the work must
+    /// end by itself.
+    pub(crate) async fn run<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Option<T> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        // A spawned task does not inherit the current span.
+        let work = async move {
+            let _ = sender.send(work.await);
+        }
+        .instrument(tracing::Span::current());
+        match &self.owned {
+            Some(owned) => owned.spawn_execution(work),
+            None => {
+                self.detached.spawn(with_telemetry_context(work));
+            }
+        }
+        receiver.await.ok()
+    }
+}
+
+impl std::fmt::Debug for HostTasks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostTasks").finish_non_exhaustive()
+    }
+}
 
 /// An owned, cheap-to-clone snapshot of the per-request context handed to a
 /// [`RouterToolset`]. Carries the [`CallerContext`] and the request's
@@ -23,14 +72,16 @@ use bitrouter_ai::types::{Tool, ToolResultOutput};
 pub struct ToolContext {
     caller: CallerContext,
     metadata: HashMap<PluginId, serde_json::Value>,
+    tasks: HostTasks,
 }
 
 impl ToolContext {
     /// Snapshot the live pipeline context for a server-tool execution.
-    pub fn from_pipeline(ctx: &PipelineContext) -> Self {
+    pub(crate) fn from_pipeline(ctx: &PipelineContext, tasks: HostTasks) -> Self {
         Self {
             caller: ctx.caller().clone(),
             metadata: ctx.metadata().clone(),
+            tasks,
         }
     }
 
@@ -44,6 +95,23 @@ impl ToolContext {
     pub fn get_metadata(&self, plugin_id: &PluginId) -> Option<&serde_json::Value> {
         self.metadata.get(plugin_id)
     }
+
+    /// Where a call starts work that outlives it.
+    pub(crate) fn tasks(&self) -> &HostTasks {
+        &self.tasks
+    }
+}
+
+/// Read the arguments of a model-issued call. A model may send nothing for a
+/// tool that needs nothing. Everything else that is not a JSON object is an
+/// error the model can correct.
+pub(super) fn parse_arguments(arguments: &str) -> std::result::Result<serde_json::Value, String> {
+    if arguments.trim().is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(arguments)
+        .map(serde_json::Value::Object)
+        .map_err(|error| format!("the arguments are not a JSON object: {error}"))
 }
 
 /// A set of tools that BitRouter advertises to the model and executes itself.
@@ -119,7 +187,11 @@ mod fixtures {
     impl ToolContext {
         /// Build a server-tool fixture context from explicit caller and metadata.
         pub fn new(caller: CallerContext, metadata: HashMap<PluginId, serde_json::Value>) -> Self {
-            Self { caller, metadata }
+            Self {
+                caller,
+                metadata,
+                tasks: HostTasks::new(None, TaskTracker::new()),
+            }
         }
     }
 }
@@ -176,5 +248,64 @@ mod tests {
         assert!(owned.contains("fetch"));
         assert!(reg.resolve("search").is_some());
         assert!(reg.resolve("missing").is_none());
+    }
+
+    #[test]
+    fn arguments_are_empty_or_a_json_object() {
+        assert_eq!(parse_arguments(""), Ok(serde_json::json!({})));
+        assert_eq!(
+            parse_arguments(r#"{"q":"rust"}"#),
+            Ok(serde_json::json!({ "q": "rust" }))
+        );
+        for broken in [r#"{"q":"#, r#"["rust"]"#, "null"] {
+            assert!(
+                parse_arguments(broken)
+                    .is_err_and(|error| error.starts_with("the arguments are not a JSON object: ")),
+                "{broken} was accepted"
+            );
+        }
+    }
+
+    /// Start work, drop the future that waits for it, then let the work end.
+    async fn abandon(tasks: &HostTasks) -> tokio::sync::oneshot::Receiver<()> {
+        let (finish, gate) = tokio::sync::oneshot::channel::<()>();
+        let (finished, done) = tokio::sync::oneshot::channel();
+        let mut waiting = Box::pin(tasks.run(async move {
+            let _ = gate.await;
+            let _ = finished.send(());
+        }));
+        assert!(futures::poll!(waiting.as_mut()).is_pending());
+        drop(waiting);
+        finish.send(()).unwrap();
+        done
+    }
+
+    #[tokio::test]
+    async fn work_goes_on_when_nobody_waits_for_it() {
+        let tracker = TaskTracker::new();
+        let done = abandon(&HostTasks::new(None, tracker.clone())).await;
+        tracker.close();
+        tracker.wait().await;
+        done.await.unwrap();
+
+        let owner = Arc::new(OwnedTasks::default());
+        let tracker = TaskTracker::new();
+        let done = abandon(&HostTasks::new(Some(owner.clone()), tracker.clone())).await;
+        assert!(tracker.is_empty(), "the owned lifecycle keeps the work");
+        owner.close_sources();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        assert!(matches!(
+            owner.drain_until(deadline).await,
+            Ok(crate::gateway::pipeline::owned_tasks::Drain::Joined(summary))
+                if summary.joined == 1 && summary.is_clean()
+        ));
+        done.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn work_that_panics_has_no_result() {
+        let tasks = HostTasks::new(None, TaskTracker::new());
+        assert_eq!(tasks.run(async { 7 }).await, Some(7));
+        assert_eq!(tasks.run(async { panic!("broken tool") }).await, None::<()>);
     }
 }

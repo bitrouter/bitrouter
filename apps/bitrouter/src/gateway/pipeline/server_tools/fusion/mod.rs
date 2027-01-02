@@ -19,7 +19,9 @@ use self::engine::run_fusion;
 use crate::gateway::error::Result;
 use crate::gateway::pipeline::server_tools::declarations::ServerToolDeclarations;
 use crate::gateway::pipeline::server_tools::nested::NestedRunner;
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolContext};
+use crate::gateway::pipeline::server_tools::toolset::{
+    RouterToolset, ToolContext, parse_arguments,
+};
 use bitrouter_ai::types::{ProviderMetadata, Tool, ToolResultOutput};
 
 /// The `bitrouter:fusion` server tool, generic over a [`NestedRunner`] so each
@@ -40,7 +42,7 @@ impl FusionToolset {
 }
 
 fn error_output(message: impl Into<String>) -> ToolResultOutput {
-    ToolResultOutput::Json {
+    ToolResultOutput::ErrorJson {
         value: serde_json::json!({ "status": "error", "error": message.into() }),
     }
 }
@@ -88,8 +90,10 @@ impl RouterToolset for FusionToolset {
         let Some(config) = ServerToolDeclarations::from_context(ctx).and_then(|d| d.fusion) else {
             return Ok(error_output("fusion was not declared on this request"));
         };
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
+        let args = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(error) => return Ok(error_output(error)),
+        };
         let Some(prompt) = args.get("prompt").and_then(|v| v.as_str()) else {
             return Ok(error_output("fusion call is missing required `prompt`"));
         };
@@ -198,7 +202,9 @@ mod tests {
     async fn missing_prompt_is_an_error_result() {
         let ts = FusionToolset::new(Arc::new(StubRunner));
         let out = ts.call_tool("fusion", "{}", &ctx_declared()).await.unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 
     #[tokio::test]
@@ -208,6 +214,8 @@ mod tests {
             .call_tool("fusion", r#"{"prompt":"hi"}"#, &ctx_undeclared())
             .await
             .unwrap();
-        assert!(matches!(&out, ToolResultOutput::Json { value } if value["status"] == "error"));
+        assert!(
+            matches!(&out, ToolResultOutput::ErrorJson { value } if value["status"] == "error")
+        );
     }
 }
