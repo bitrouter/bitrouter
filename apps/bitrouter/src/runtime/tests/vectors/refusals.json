@@ -1,0 +1,508 @@
+[
+  {
+    "name": "an unknown kind",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_paused"}}
+      ]}
+    ],
+    "reason": "unknown variant `turn_paused`"
+  },
+  {
+    "name": "an unknown member of a payload",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ], "compressed": false}
+    ],
+    "reason": "unknown field `compressed`"
+  },
+  {
+    "name": "an unknown member of a record",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}, "time": 0}
+      ]}
+    ],
+    "reason": "unknown field `time`"
+  },
+  {
+    "name": "an unknown member of a change",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"], "reason": "new"}}
+      ]}
+    ],
+    "reason": "unknown field `reason`"
+  },
+  {
+    "name": "an unknown member of a change without members",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_yielded", "reason": "new"}}
+      ]}
+    ],
+    "reason": "unknown field `reason`"
+  },
+  {
+    "name": "an unknown member of a turn from elsewhere",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 1, "change": {"kind": "conversation_seeded", "messages": [], "open": {"turn_id": "t1", "from": 0, "not_started": [], "steps": 1}}}
+      ]}
+    ],
+    "reason": "unknown field `steps`"
+  },
+  {
+    "name": "a missing member",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": []}}
+      ]}
+    ],
+    "reason": "missing field `placed`"
+  },
+  {
+    "name": "another version",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "reason": "unsupported version \"1.0.0\""
+  },
+  {
+    "name": "a gap between records",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "reason": "record 3 does not follow record 1"
+  },
+  {
+    "name": "a record that comes twice",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "reason": "record 1 does not follow record 1"
+  },
+  {
+    "name": "a turn that opens without being counted",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "reason": "names turn 0 instead of 1"
+  },
+  {
+    "name": "a record of another turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 2, "change": {"kind": "turn_resumed", "crashes": 1}}
+      ]}
+    ],
+    "reason": "names turn 2 instead of 1"
+  },
+  {
+    "name": "a steer without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "input_accepted", "id": "s1", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "also"}]}]}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a reply without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "step_ended", "content": [{"type": "text", "text": "done"}], "finish_reason": "stop"}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "the end of a turn without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_committed", "stop": "end_turn", "steps": 0}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a failure without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_failed", "message": "gone", "crash_loop": false}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a yield without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_yielded"}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a hand-off without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_handed_off"}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a resume without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "turn_resumed", "crashes": 1}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "a new history without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "history_replaced", "messages": [{"role": "user", "content": [{"type": "text", "text": "new"}]}], "open_from": 0}}
+      ]}
+    ],
+    "reason": "record 2: no turn is open"
+  },
+  {
+    "name": "an intent without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}, {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "reason": "record 2: no unanswered call \"a\" can start"
+  },
+  {
+    "name": "a result without an open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}, {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]}
+    ],
+    "reason": "record 2: no unanswered call \"a\" has a result"
+  },
+  {
+    "name": "a second open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "t2", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t2", "messages": [], "placed": ["t2"]}}
+      ]}
+    ],
+    "reason": "record 4: turn t1 is still open"
+  },
+  {
+    "name": "a starting conversation that is not the start",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_committed", "stop": "cancelled", "steps": 0}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}}
+      ]}
+    ],
+    "reason": "record 4: only the first record can start the conversation"
+  },
+  {
+    "name": "an intent for an unknown call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a", "b"]}}
+      ]}
+    ],
+    "reason": "record 4: no unanswered call \"b\" can start"
+  },
+  {
+    "name": "an intent for an answered call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "reason": "record 6: no unanswered call \"a\" can start"
+  },
+  {
+    "name": "an intent for a call that the provider ran",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}", "provider_executed": true}], "finish_reason": "tool_calls"}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "reason": "record 4: no unanswered call \"a\" can start"
+  },
+  {
+    "name": "a result for an unknown call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_result", "call_id": "b", "output": {"type": "text", "value": "ok"}}}
+      ]}
+    ],
+    "reason": "record 4: no unanswered call \"b\" has a result"
+  },
+  {
+    "name": "a result for an answered call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]}
+    ],
+    "reason": "record 6: no unanswered call \"a\" has a result"
+  },
+  {
+    "name": "a turn that ends with an unanswered call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_committed", "stop": "end_turn", "steps": 1}}
+      ]}
+    ],
+    "reason": "record 4: the turn ends without a result for call \"a\""
+  },
+  {
+    "name": "a turn that fails with an unanswered call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_failed", "message": "gone", "crash_loop": false}}
+      ]}
+    ],
+    "reason": "record 4: the turn ends without a result for call \"a\""
+  },
+  {
+    "name": "an unknown input that is placed",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["s1"]}}
+      ]}
+    ],
+    "reason": "record 3: no input \"s1\" is waiting"
+  },
+  {
+    "name": "an input that is placed twice",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "reason": "record 3: no input \"t1\" is waiting"
+  },
+  {
+    "name": "an unknown input that is taken back",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_withdrawn", "id": "s1"}}
+      ]}
+    ],
+    "reason": "record 3: no input \"s1\" is waiting"
+  },
+  {
+    "name": "two waiting inputs with one ID",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "s1", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "also"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "input_accepted", "id": "s1", "input": "follow_up", "messages": [{"role": "user", "content": [{"type": "text", "text": "then"}]}]}}
+      ]}
+    ],
+    "reason": "record 4: input \"s1\" waits already"
+  },
+  {
+    "name": "a steer with a used ID",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "s1", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "also"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "input_withdrawn", "id": "s1"}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "input_accepted", "id": "s1", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "also"}]}]}}
+      ]}
+    ],
+    "reason": "record 5: the turn already had a steer \"s1\""
+  },
+  {
+    "name": "a follow-up whose ID is no turn ID",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "no spaces", "input": "follow_up", "messages": [{"role": "user", "content": [{"type": "text", "text": "then"}]}]}}
+      ]}
+    ],
+    "reason": "record 1: "
+  },
+  {
+    "name": "a new history that ends before the open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "history_replaced", "messages": [{"role": "user", "content": [{"type": "text", "text": "new"}]}], "open_from": 2}}
+      ]}
+    ],
+    "reason": "record 3: the open turn starts after the last message"
+  },
+  {
+    "name": "a turn from elsewhere that starts after the messages",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 1, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}], "open": {"turn_id": "t1", "from": 2, "not_started": []}}}
+      ]}
+    ],
+    "reason": "record 1: the open turn starts after the last message"
+  },
+  {
+    "name": "a turn from elsewhere with an unknown call",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 1, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}], "open": {"turn_id": "t1", "from": 0, "not_started": ["a"]}}}
+      ]}
+    ],
+    "reason": "record 1: call \"a\" is not waiting for a result"
+  }
+]

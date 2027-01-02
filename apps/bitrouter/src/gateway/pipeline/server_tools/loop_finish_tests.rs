@@ -7,6 +7,7 @@ use crate::gateway::{
     pipeline::server_tools::{approval::AllowAll, toolset::RouterToolset},
 };
 use anyhow::{Context, ensure};
+use bitrouter_ai::types::UsageOrigin;
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,

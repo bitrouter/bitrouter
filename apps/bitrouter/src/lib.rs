@@ -55,6 +55,8 @@ pub(crate) mod providers;
 pub(crate) mod reload;
 pub(crate) mod remote_control;
 pub(crate) mod request_checks;
+#[cfg(feature = "server-tools")]
+pub mod runtime;
 mod runtime_crypto;
 pub(crate) mod session_identity;
 pub(crate) mod skills;

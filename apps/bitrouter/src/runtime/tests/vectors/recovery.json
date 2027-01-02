@@ -1,0 +1,688 @@
+[
+  {
+    "name": "an empty conversation has nothing to continue",
+    "payloads": [],
+    "state": {"turn": 0, "seq": 0},
+    "next": {}
+  },
+  {
+    "name": "messages from elsewhere without an open turn are only history",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}, {"role": "assistant", "content": [{"type": "text", "text": "done"}]}]}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]}
+      ],
+      "turn": 0,
+      "seq": 1
+    },
+    "next": {}
+  },
+  {
+    "name": "a turn that ended is not continued",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "text", "text": "done"}], "finish_reason": "stop", "usage": {"prompt_tokens": 10, "completion_tokens": 1, "reasoning_tokens": 0, "origin": "provider_reported"}}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]}
+      ],
+      "last_turn": {"turn_id": "t1", "end": {"kind": "committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}},
+      "last_usage": {"prompt_tokens": 10, "completion_tokens": 1, "reasoning_tokens": 0, "origin": "provider_reported"},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {}
+  },
+  {
+    "name": "a turn that failed keeps what it added",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "half"}]}], "placed": []}},
+        {"spec_version": "1.0.0-beta.1", "seq": 7, "turn": 1, "change": {"kind": "turn_failed", "message": "gone", "crash_loop": false}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_write", "output": {"type": "text", "value": "ok"}}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "half"}]}
+      ],
+      "last_turn": {"turn_id": "t1", "end": {"kind": "failed", "message": "gone"}},
+      "turn": 1,
+      "seq": 7
+    },
+    "next": {}
+  },
+  {
+    "name": "calls of a reply that did not end properly have results and never ran",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "text", "text": "let me"}, {"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "length"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "error_text", "value": "Not run: the reply did not end properly."}}},
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "turn_committed", "stop": "max_output_tokens", "finish_reason": "length", "steps": 1}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "let me"}, {"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_write", "output": {"type": "error_text", "value": "Not run: the reply did not end properly."}}]}
+      ],
+      "last_turn": {"turn_id": "t1", "end": {"kind": "committed", "stop": "max_output_tokens", "finish_reason": "length", "steps": 1}},
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {}
+  },
+  {
+    "name": "a process that died during a request makes it again and tells the model",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]}
+    ],
+    "state": {
+      "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
+      "open": {"turn_id": "t1", "from": 0, "steps": 0, "crashes": 0, "put_down": false},
+      "turn": 1,
+      "seq": 2
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "a call without an intent did not run",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": false}]},
+      "turn": 1,
+      "seq": 3
+    },
+    "next": {"turn": "t1", "crashes": 1, "starts": [{"call": "a", "rerun": false}]}
+  },
+  {
+    "name": "an idempotent call that may have run runs again",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_put", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}},
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "tool_intent", "calls": ["b"]}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_put", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_read", "output": {"type": "text", "value": "ok"}}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "b", "started": true}]},
+      "turn": 1,
+      "seq": 6
+    },
+    "next": {"turn": "t1", "crashes": 1, "starts": [{"call": "b", "rerun": true}]}
+  },
+  {
+    "name": "an effect that may have happened is not repeated",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": true}]},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "asks": ["a"],
+      "results": [
+        {"call": "a", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}
+      ],
+      "request": {"step": 2, "messages": [{"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_write", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}]}, {"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "an effect that may have happened is repeated if the host says so",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "ambiguous": "rerun",
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": true}]},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "asks": ["a"],
+      "starts": [{"call": "a", "rerun": true}]
+    }
+  },
+  {
+    "name": "every unanswered call is treated by what is known about it",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a", "b"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "b", "output": {"type": "text", "value": "ok"}}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_read", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "b", "tool_name": "slow_read", "output": {"type": "text", "value": "ok"}}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": true}]},
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {"turn": "t1", "crashes": 1, "starts": [{"call": "a", "rerun": true}]}
+  },
+  {
+    "name": "calls behind an effect in doubt go on without it",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": true}, {"call": "b", "started": false}]},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "asks": ["a"],
+      "results": [
+        {"call": "a", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}
+      ],
+      "starts": [{"call": "b", "rerun": false}]
+    }
+  },
+  {
+    "name": "a call whose tool is gone may have run",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "gone", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "gone", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]}
+    ],
+    "ambiguous": "rerun",
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "gone", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "gone", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": true}, {"call": "b", "started": false}]},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "results": [
+        {"call": "a", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}},
+        {"call": "b", "output": {"type": "error_text", "value": "unknown tool: gone"}}
+      ],
+      "starts": [{"call": "b", "rerun": false}],
+      "request": {"step": 2, "messages": [{"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "gone", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}, {"type": "tool_result", "call_id": "b", "tool_name": "gone", "output": {"type": "error_text", "value": "unknown tool: gone"}}]}, {"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "a turn that yielded was not interrupted",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}},
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "turn_yielded"}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_read", "output": {"type": "text", "value": "ok"}}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": true},
+      "turn": 1,
+      "seq": 6
+    },
+    "next": {"turn": "t1", "crashes": 0, "request": {"step": 2, "messages": []}}
+  },
+  {
+    "name": "a turn that was handed off was not interrupted, but its effect is in doubt",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "turn_handed_off"}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 0, "put_down": true, "unanswered": [{"call": "a", "started": true}]},
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 0,
+      "asks": ["a"],
+      "results": [
+        {"call": "a", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}
+      ],
+      "request": {"step": 2, "messages": [{"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "tool_name": "slow_write", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}]}]}
+    }
+  },
+  {
+    "name": "a later interruption is not told again",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_resumed", "crashes": 1}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}], "placed": []}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 0, "crashes": 1, "put_down": false},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {"turn": "t1", "crashes": 2, "request": {"step": 1, "messages": []}}
+  },
+  {
+    "name": "an interruption that the model does not know yet is told after a hand-off",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_resumed", "crashes": 1}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "turn_handed_off"}}
+      ]}
+    ],
+    "state": {
+      "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
+      "open": {"turn_id": "t1", "from": 0, "steps": 0, "crashes": 1, "put_down": true},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "the third process that dies in a turn is the last",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "turn_resumed", "crashes": 2}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_read", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 0, "steps": 1, "crashes": 2, "put_down": false, "unanswered": [{"call": "a", "started": true}, {"call": "b", "started": false}]},
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 3,
+      "results": [
+        {"call": "a", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}},
+        {"call": "b", "output": {"type": "error_text", "value": "Not run: the turn was stopped first."}}
+      ],
+      "error": "crash_loop"
+    }
+  },
+  {
+    "name": "a steer that waits is placed after the notice",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "s1", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "also"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "input_accepted", "id": "s2", "input": "steer", "messages": [{"role": "user", "content": [{"type": "text", "text": "not this"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "input_withdrawn", "id": "s2"}}
+      ]}
+    ],
+    "state": {
+      "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
+      "open": {"turn_id": "t1", "from": 0, "steps": 0, "crashes": 0, "put_down": false},
+      "steers": ["s1"],
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}, {"role": "user", "content": [{"type": "text", "text": "also"}]}]}
+    }
+  },
+  {
+    "name": "a follow-up that waits starts a turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "t2", "input": "follow_up", "messages": [{"role": "user", "content": [{"type": "text", "text": "then"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "text", "text": "done"}], "finish_reason": "stop"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "turn_committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]}
+      ],
+      "follow_ups": ["t2"],
+      "last_turn": {"turn_id": "t1", "end": {"kind": "committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}},
+      "turn": 1,
+      "seq": 5
+    },
+    "next": {
+      "turn": "t2",
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "then"}]}]}
+    }
+  },
+  {
+    "name": "the open turn comes before a follow-up",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "input_accepted", "id": "t2", "input": "follow_up", "messages": [{"role": "user", "content": [{"type": "text", "text": "then"}]}]}}
+      ]}
+    ],
+    "state": {
+      "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
+      "open": {"turn_id": "t1", "from": 0, "steps": 0, "crashes": 0, "put_down": false},
+      "follow_ups": ["t2"],
+      "turn": 1,
+      "seq": 3
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "a turn continues on the history that was put in place of its own",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}], "finish_reason": "tool_calls"}},
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "tool_intent", "calls": ["a"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 5, "turn": 1, "change": {"kind": "tool_result", "call_id": "a", "output": {"type": "text", "value": "ok"}}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 6, "turn": 1, "change": {"kind": "history_replaced", "messages": [{"role": "user", "content": [{"type": "text", "text": "old"}]}, {"role": "user", "content": [{"type": "text", "text": "new"}]}], "open_from": 1}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "old"}]},
+        {"role": "user", "content": [{"type": "text", "text": "new"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 1, "steps": 1, "crashes": 0, "put_down": false},
+      "turn": 1,
+      "seq": 6
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 1,
+      "request": {"step": 2, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  },
+  {
+    "name": "a turn from elsewhere was put down, and its calls may have run unless it says otherwise",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 1, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "before"}]}, {"role": "assistant", "content": [{"type": "text", "text": "yes"}]}, {"role": "user", "content": [{"type": "text", "text": "go"}]}, {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "c", "name": "slow_write", "arguments": "{}"}]}], "open": {"turn_id": "t1", "from": 2, "not_started": ["c"]}}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "before"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "yes"}]},
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_read", "arguments": "{}"}, {"type": "tool_call", "id": "b", "name": "slow_write", "arguments": "{}"}, {"type": "tool_call", "id": "c", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 2, "steps": 0, "crashes": 0, "put_down": true, "unanswered": [{"call": "a", "started": true}, {"call": "b", "started": true}, {"call": "c", "started": false}]},
+      "turn": 1,
+      "seq": 1
+    },
+    "next": {
+      "turn": "t1",
+      "crashes": 0,
+      "asks": ["b"],
+      "results": [
+        {"call": "b", "output": {"type": "error_text", "value": "The gateway stopped while this tool was running, so it may have partly run. Check its effects before running it again."}}
+      ],
+      "starts": [{"call": "a", "rerun": true}]
+    }
+  },
+  {
+    "name": "an old call ID says nothing about the open turn",
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 1, "turn": 0, "change": {"kind": "conversation_seeded", "messages": [{"role": "user", "content": [{"type": "text", "text": "before"}]}, {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}, {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "output": {"type": "text", "value": "old"}}]}, {"role": "assistant", "content": [{"type": "text", "text": "yes"}]}]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 2, "turn": 0, "change": {"kind": "input_accepted", "id": "t1", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "go"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 3, "turn": 1, "change": {"kind": "turn_progress", "turn_id": "t1", "messages": [], "placed": ["t1"]}}
+      ]},
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 4, "turn": 1, "change": {"kind": "step_ended", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}], "finish_reason": "tool_calls"}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "before"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]},
+        {"role": "tool", "content": [{"type": "tool_result", "call_id": "a", "output": {"type": "text", "value": "old"}}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "yes"}]},
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "tool_call", "id": "a", "name": "slow_write", "arguments": "{}"}]}
+      ],
+      "open": {"turn_id": "t1", "from": 4, "steps": 1, "crashes": 0, "put_down": false, "unanswered": [{"call": "a", "started": false}]},
+      "turn": 1,
+      "seq": 4
+    },
+    "next": {"turn": "t1", "crashes": 1, "starts": [{"call": "a", "rerun": false}]}
+  },
+  {
+    "name": "a checkpoint stands for the records before it",
+    "checkpoint": {
+      "spec_version": "1.0.0-beta.1",
+      "runtime_version": "0.0.0",
+      "tool_schema_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "model": "scripted",
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]}
+      ],
+      "follow_ups": [{"turn_id": "t3", "messages": [{"role": "user", "content": [{"type": "text", "text": "later"}]}]}],
+      "last_turn": {"turn_id": "t2", "end": {"kind": "committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}},
+      "last_usage": {"prompt_tokens": 10, "completion_tokens": 1, "reasoning_tokens": 0, "origin": "provider_reported"},
+      "turn": 2,
+      "seq": 9
+    },
+    "payloads": [
+      {"records": [
+        {"spec_version": "1.0.0-beta.1", "seq": 10, "turn": 2, "change": {"kind": "input_accepted", "id": "t4", "input": "prompt", "messages": [{"role": "user", "content": [{"type": "text", "text": "more"}]}]}},
+        {"spec_version": "1.0.0-beta.1", "seq": 11, "turn": 3, "change": {"kind": "turn_progress", "turn_id": "t4", "messages": [], "placed": ["t4"]}}
+      ]}
+    ],
+    "state": {
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "go"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+        {"role": "user", "content": [{"type": "text", "text": "more"}]}
+      ],
+      "open": {"turn_id": "t4", "from": 2, "steps": 0, "crashes": 0, "put_down": false},
+      "follow_ups": ["t3"],
+      "last_turn": {"turn_id": "t2", "end": {"kind": "committed", "stop": "end_turn", "finish_reason": "stop", "steps": 1}},
+      "last_usage": {"prompt_tokens": 10, "completion_tokens": 1, "reasoning_tokens": 0, "origin": "provider_reported"},
+      "turn": 3,
+      "seq": 11
+    },
+    "next": {
+      "turn": "t4",
+      "crashes": 1,
+      "request": {"step": 1, "messages": [{"role": "user", "content": [{"type": "text", "text": "Resuming after an unexpected interruption."}]}]}
+    }
+  }
+]

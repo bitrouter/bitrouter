@@ -16,11 +16,12 @@ use async_trait::async_trait;
 use futures::StreamExt;
 
 use super::classify::{RouterCall, permits_tool_execution};
-use super::loop_controller::{ServerToolLoop, add_usage};
+use super::loop_controller::ServerToolLoop;
 use super::toolset::ToolContext;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::pipeline::executor::StreamPartStream;
 use crate::gateway::pipeline::stream::UsageAccumulator;
+use crate::runtime::usage::add_usage;
 use bitrouter_ai::types::{
     Content, FinishReason, Message, Prompt, ProviderMetadata, Role, StreamPart, ToolCallBoundary,
     Usage,
