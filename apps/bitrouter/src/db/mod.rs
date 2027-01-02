@@ -37,9 +37,9 @@ use crate::gateway::error::Result;
 /// - A SQLite **file** URL gets `?mode=rwc` appended when it carries no
 ///   explicit `mode=`, so a fresh `sqlite://./bitrouter.db` is created
 ///   instead of failing with `SQLITE_CANTOPEN`.
-/// - A SQLite **in-memory** URL is pinned to a single pooled connection —
-///   otherwise each connection in the pool would see its own empty
-///   database.
+/// - A SQLite **in-memory** URL is pinned to a single pooled connection that
+///   never expires. Another connection in the pool would see its own empty
+///   database, and closing the only one discards the data.
 pub async fn connect(url: &str) -> Result<DatabaseConnection> {
     connect_inner(url, None).await
 }
@@ -480,6 +480,31 @@ mod tests {
         assert!(is_sqlite_memory("sqlite://:memory:"));
         assert!(!is_sqlite_memory("sqlite://./bitrouter.db"));
         assert!(!is_sqlite_memory("postgres://host/db"));
+    }
+
+    #[tokio::test]
+    async fn only_in_memory_sqlite_pools_disable_connection_expiry() -> anyhow::Result<()> {
+        use sea_orm::sqlx::sqlite::SqlitePoolOptions;
+        for url in [
+            "sqlite::memory:",
+            "sqlite://:memory:",
+            "sqlite://pool-options?mode=memory",
+        ] {
+            let db = connect(url).await?;
+            let options = db.get_sqlite_connection_pool().options();
+            assert_eq!(options.get_max_connections(), 1, "{url}");
+            assert_eq!(options.get_idle_timeout(), None, "{url}");
+            assert_eq!(options.get_max_lifetime(), None, "{url}");
+        }
+
+        let dir = tempfile::tempdir()?;
+        let db = connect(&format!("sqlite://{}/file.db", dir.path().display())).await?;
+        let options = db.get_sqlite_connection_pool().options();
+        let defaults = SqlitePoolOptions::new();
+        assert!(defaults.get_idle_timeout().is_some() && defaults.get_max_lifetime().is_some());
+        assert_eq!(options.get_idle_timeout(), defaults.get_idle_timeout());
+        assert_eq!(options.get_max_lifetime(), defaults.get_max_lifetime());
+        Ok(())
     }
 
     #[test]

@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or was answered from its last message alone after a fallback or on another
   protocol. Tool runners in the official SDKs, which use threads by default,
   recover by sending the full conversation.
+- In-memory SQLite databases, such as `sqlite::memory:`, keep their data while
+  the gateway runs. The connection pool used to close their only connection
+  after 10 idle minutes or 30 minutes in total, which erased every table.
+  File-backed SQLite and PostgreSQL are unaffected.
 
 ## [1.0.0-beta.9](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.8...v1.0.0-beta.9)
 
